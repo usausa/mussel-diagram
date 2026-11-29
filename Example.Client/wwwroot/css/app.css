@@ -125,6 +125,27 @@ body {
     background-color: var(--mussel-tooltip-border, #d0d7de);
 }
 
+.selection-buttons {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--mussel-tooltip-border, #d0d7de);
+    background-color: var(--mud-palette-surface);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+.diagram-menu-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    width: 100%;
+}
+
+.diagram-menu-key {
+    color: var(--mud-palette-text-secondary);
+}
+
 .card-band {
     fill: var(--example-green-stroke);
 }

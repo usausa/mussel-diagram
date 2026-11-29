@@ -10,4 +10,5 @@ global using System.Threading.Tasks;
 
 global using MusselDiagram;
 
+global using Example.Client.Components.Samples;
 global using Example.Client.Models;

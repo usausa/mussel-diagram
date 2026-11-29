@@ -5,6 +5,7 @@ import {
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, checkConnection, canNest, searchTypes, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
+    isMenuKey, screenRect, clipRect, barPlacement,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -711,4 +712,45 @@ test('a route comes back from the path of a link, and a dragged label finds its 
     assert.equal(labelAlong('source', 120, 150), 120);
     assert.equal(labelAlong('target', 120, 150), 30);
     assert.deepEqual(pointAlong(route, 'middle', 0, 0.8), { x: 100, y: 20, tx: 0, ty: 1 });
+});
+
+test('the menu keys are the context menu key and shift f10', () => {
+    assert.equal(isMenuKey(keyName({ key: 'ContextMenu' }, false)), true);
+    assert.equal(isMenuKey(keyName({ key: 'F10', shiftKey: true }, false)), true);
+    assert.equal(isMenuKey(keyName({ key: 'F10', shiftKey: true }, true)), true);
+    assert.equal(isMenuKey(keyName({ key: 'F10' }, false)), false);
+    assert.equal(isMenuKey(keyName({ key: 'F10', shiftKey: true, ctrlKey: true }, false)), false);
+    assert.equal(isMenuKey(null), false);
+});
+
+test('a rectangle on the screen follows the view and the gesture', () => {
+    const bounds = { x: 10, y: 20, w: 30, h: 40 };
+    const view = { x: 5, y: 6, zoom: 2 };
+    assert.deepEqual(screenRect(bounds, view, null), { left: 25, top: 46, right: 85, bottom: 126 });
+    assert.deepEqual(screenRect(bounds, view, { k: 1.5, x: 10, y: -4 }), { left: 47.5, top: 65, right: 137.5, bottom: 185 });
+});
+
+test('a rectangle is clipped to the view and is null outside it', () => {
+    const size = { width: 800, height: 600 };
+    assert.deepEqual(clipRect({ left: -20, top: 100, right: 50, bottom: 700 }, size), { left: 0, top: 100, right: 50, bottom: 600 });
+    assert.equal(clipRect({ left: 810, top: 100, right: 900, bottom: 200 }, size), null);
+    assert.equal(clipRect({ left: 100, top: -90, right: 200, bottom: -10 }, size), null);
+});
+
+test('the selection bar sits 32 pixels above the middle of the selection', () => {
+    const size = { width: 800, height: 600 };
+    assert.deepEqual(barPlacement({ left: 100, top: 200, right: 200, bottom: 260 }, 80, 30, size), { left: 110, top: 138 });
+});
+
+test('the selection bar goes below the selection when there is no room above', () => {
+    const size = { width: 800, height: 600 };
+    assert.deepEqual(barPlacement({ left: 100, top: 40, right: 200, bottom: 100 }, 80, 30, size), { left: 110, top: 132 });
+    assert.deepEqual(barPlacement({ left: 100, top: 20, right: 200, bottom: 590 }, 80, 30, size), { left: 110, top: 8 });
+});
+
+test('the selection bar is pushed inside the view from the sides', () => {
+    const size = { width: 800, height: 600 };
+    assert.deepEqual(barPlacement({ left: -50, top: 200, right: 10, bottom: 260 }, 80, 30, size), { left: 8, top: 138 });
+    assert.deepEqual(barPlacement({ left: 780, top: 200, right: 820, bottom: 260 }, 80, 30, size), { left: 712, top: 138 });
+    assert.deepEqual(barPlacement({ left: 100, top: 200, right: 200, bottom: 260 }, 900, 30, size), { left: 8, top: 138 });
 });

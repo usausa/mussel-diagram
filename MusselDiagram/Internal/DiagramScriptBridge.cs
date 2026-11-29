@@ -46,6 +46,10 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     public Task OnBadgeClickedAsync(string id, int index) => RunAsync(() => view.OnBadgeClickedAsync(id, index));
 
     [JSInvokable]
+    public Task OnContextMenuAsync(string? id, string[]? selection, int selectionNumber, double x, double y, double left, double top, double width, double height, string input) =>
+        RunAsync(selectionNumber, () => view.OnContextMenuAsync(id, selection, new DiagramPoint(x, y), new DiagramAnchor(left, top, width, height), InputOf(input)));
+
+    [JSInvokable]
     public Task<JsonElement> SearchTypesAsync(string query) => RunAsync(() => Task.FromResult(ScriptJson.ToElement(view.SearchTypes(query))));
 
     [JSInvokable]
@@ -99,6 +103,14 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
         view.SelectionNumber = selectionNumber;
         return RunAsync(operation);
     }
+
+    private static DiagramInput InputOf(string input) => input switch
+    {
+        "pen" => DiagramInput.Pen,
+        "touch" => DiagramInput.Touch,
+        "keyboard" => DiagramInput.Keyboard,
+        _ => DiagramInput.Mouse
+    };
 
     private static async Task StartAsync(Func<Task> operation) => await operation().ConfigureAwait(true);
 

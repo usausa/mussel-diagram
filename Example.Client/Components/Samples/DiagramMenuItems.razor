@@ -1,0 +1,24 @@
+@ChildContent
+@foreach (var (group, index) in Groups.Select(static (x, i) => (x, i)))
+{
+    @if (index > 0)
+    {
+        <MudDivider />
+    }
+    @foreach (var entry in group)
+    {
+        <MudMenuItem data-command="@entry.Command" OnClick="@(() => RunAsync(entry))">
+            <span class="diagram-menu-item"><span>@entry.Label</span><span class="diagram-menu-key">@entry.Key</span></span>
+        </MudMenuItem>
+    }
+}
+@if (Arrange is { Count: > 0 } arrange)
+{
+    <MudDivider />
+    <MudMenu Label="整列" Dense="true" data-command="arrange">
+        @foreach (var entry in arrange)
+        {
+            <MudMenuItem data-command="@entry.Command" OnClick="@(() => RunAsync(entry))">@entry.Label</MudMenuItem>
+        }
+    </MudMenu>
+}

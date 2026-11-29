@@ -1,0 +1,9 @@
+<MudMenu @ref="menu" Open="open" OpenChanged="OnOpenChangedAsync" PositionAtCursor="true" Dense="true" AriaLabel="図のメニュー" ListClass="diagram-menu">
+    <ActivatorContent></ActivatorContent>
+    <ChildContent>
+        @if ((View is not null) && (request is { } current))
+        {
+            <DiagramMenuItems View="View" SelectedIds="current.SelectedIds" Position="current.Position" Ran="@(() => ran = true)">@ChildContent?.Invoke(current.SelectedIds)</DiagramMenuItems>
+        }
+    </ChildContent>
+</MudMenu>

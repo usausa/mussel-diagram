@@ -5,7 +5,7 @@
 <div class="diagram-page diagram-with-palette">
     <aside class="diagram-sidebar">
         <div class="diagram-actions">
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(run is { Running: true })" OnClick="RunAsync" data-action="run">実行</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(run is { Running: true })" OnClick="@(() => RunAsync(null))" data-action="run">実行</MudButton>
         </div>
         @if (view is not null)
         {
@@ -14,9 +14,22 @@
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
-        <MusselDiagramView @ref="view" Diagram="diagram" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" Issues="issues" Overlays="overlays" BadgeKinds="WorkflowDiagrams.BadgeKinds" BadgeClicked="OnBadgeClicked" Connected="OnConnected" SelectionChanged="OnSelectionChanged" class="example-workflow">
+        <MusselDiagramView @ref="view" Diagram="diagram" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Issues="issues" Overlays="overlays" BadgeKinds="WorkflowDiagrams.BadgeKinds" BadgeClicked="OnBadgeClicked" Connected="OnConnected" SelectionChanged="OnSelectionChanged" class="example-workflow">
             <AgentTemplate />
+            <SelectionButtons>
+                @if (StartNode(context.SelectedIds) is { } start)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" Disabled="@(run is { Running: true })" aria-label="ここから実行" title="ここから実行" data-action="run-from" OnClick="@(() => RunAsync(start))" />
+                }
+            </SelectionButtons>
         </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view">
+            @if (StartNode(context) is { } start)
+            {
+                <MudMenuItem Disabled="@(run is { Running: true })" data-command="run-from" OnClick="@(() => RunAsync(start))">ここから実行</MudMenuItem>
+                <MudDivider />
+            }
+        </DiagramMenu>
     </div>
     <aside class="diagram-panel" data-panel="settings">
         @if (Selected is { } node)

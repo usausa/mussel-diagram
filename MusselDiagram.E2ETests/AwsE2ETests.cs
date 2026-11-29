@@ -195,6 +195,8 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
 
         await page.Mouse.ClickAsync(labelX, labelY);
         await Expect(view.Locator(".mussel-diagram-overlay rect.mussel-diagram-selection-overlay")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(view.Locator(".mussel-diagram-overlay rect.mussel-diagram-selection-overlay")).ToHaveCountAsync(0);
 
         var links = view.Locator("g.mussel-diagram-link");
         await Expect(links).ToHaveCountAsync(5);

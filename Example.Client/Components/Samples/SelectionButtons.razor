@@ -1,0 +1,14 @@
+<DiagramSelectionTemplate Context="selection">
+    <div class="selection-buttons" role="toolbar" aria-label="選んだ要素の操作">
+        @ChildContent?.Invoke(selection)
+        <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" Disabled="@(!Enabled(DiagramCommands.Copy))" aria-label="コピー" title="コピー (Ctrl+C)" data-action="selection-copy" OnClick="@(() => RunAsync(DiagramCommands.Copy))" />
+        <MudIconButton Icon="@Icons.Material.Filled.ControlPointDuplicate" Size="Size.Small" Disabled="@(!Enabled(DiagramCommands.Duplicate))" aria-label="複製" title="複製 (Ctrl+D)" data-action="selection-duplicate" OnClick="@(() => RunAsync(DiagramCommands.Duplicate))" />
+        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Disabled="@(!Enabled(DiagramCommands.Delete))" aria-label="削除" title="削除 (Delete)" data-action="selection-delete" OnClick="@(() => RunAsync(DiagramCommands.Delete))" />
+        @if (View is not null)
+        {
+            <MudMenu Icon="@Icons.Material.Filled.MoreHoriz" Size="Size.Small" Dense="true" AriaLabel="ほかの操作" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" ListClass="diagram-menu" data-action="selection-more">
+                <DiagramMenuItems View="View" SelectedIds="selection.SelectedIds" />
+            </MudMenu>
+        }
+    </div>
+</DiagramSelectionTemplate>

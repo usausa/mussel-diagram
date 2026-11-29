@@ -8,6 +8,8 @@ public sealed partial class LargePage
 
     private MusselDiagramView? view;
 
+    private DiagramMenu? menu;
+
     private DiagramBackgroundDragMode dragMode;
 
     private DiagramTool tool;
@@ -27,4 +29,6 @@ public sealed partial class LargePage
     }
 
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
+
+    private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;
 }

@@ -580,6 +580,14 @@
     color: var(--mussel-muted-text, #6e7781);
 }
 
+.mussel-diagram-selection-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    visibility: hidden;
+}
+
 .mussel-diagram-drop-preview {
     fill: var(--mussel-diagram-node-fill);
     fill-opacity: 0.6;

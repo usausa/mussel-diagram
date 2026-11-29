@@ -422,6 +422,9 @@ const PORT_RADIUS = 4;
 const ARROW_DELAY = 140;
 const ARROW_OFFSET = 16;
 const ARROW_SIZE = 7;
+const BAR_GAP = 32;
+const BAR_MARGIN = 8;
+const KEY_MENU_WINDOW = 1000;
 const EDGE_ZONE = 40;
 const EDGE_SPEED = 16;
 const GRID_MINIMUM = 8;
@@ -579,6 +582,40 @@ export function elementBounds(table, ids) {
     const left = Math.min(...boxes.map((b) => b.x));
     const top = Math.min(...boxes.map((b) => b.y));
     return { x: left, y: top, width: Math.max(...boxes.map((b) => b.x + b.w)) - left, height: Math.max(...boxes.map((b) => b.y + b.h)) - top };
+}
+
+export function isMenuKey(name) {
+    return (name === 'ContextMenu') || (name === 'Shift+F10');
+}
+
+export function screenRect(bounds, view, gesture) {
+    const k = gesture?.k ?? 1;
+    const x = gesture?.x ?? 0;
+    const y = gesture?.y ?? 0;
+    return {
+        left: (((bounds.x * view.zoom) + view.x) * k) + x,
+        top: (((bounds.y * view.zoom) + view.y) * k) + y,
+        right: ((((bounds.x + bounds.w) * view.zoom) + view.x) * k) + x,
+        bottom: ((((bounds.y + bounds.h) * view.zoom) + view.y) * k) + y,
+    };
+}
+
+export function clipRect(rect, size) {
+    const left = Math.max(0, rect.left);
+    const top = Math.max(0, rect.top);
+    const right = Math.min(size.width, rect.right);
+    const bottom = Math.min(size.height, rect.bottom);
+    return (left <= right) && (top <= bottom) ? { left, top, right, bottom } : null;
+}
+
+export function barPlacement(rect, width, height, size) {
+    const left = Math.max(BAR_MARGIN, Math.min(((rect.left + rect.right) / 2) - (width / 2), size.width - width - BAR_MARGIN));
+    const above = rect.top - BAR_GAP - height;
+    if (above >= BAR_MARGIN) {
+        return { left, top: above };
+    }
+    const below = rect.bottom + BAR_GAP;
+    return { left, top: (below + height) <= (size.height - BAR_MARGIN) ? below : BAR_MARGIN };
 }
 
 export function wheelAction(event, options) {
@@ -1889,6 +1926,10 @@ class DiagramController {
         this.commandsInFlight = new Set();
         this.selectionsInFlight = new Set();
         this.commandChain = Promise.resolve();
+        this.selectionMark = 0;
+        this.bar = null;
+        this.barBounds = undefined;
+        this.keyMenu = null;
         this.listeners = [];
         this.listen(root, 'wheel', (e) => this.onWheel(e), { passive: false });
         this.listen(root, 'pointerdown', (e) => this.onPointerDown(e));
@@ -1911,10 +1952,15 @@ class DiagramController {
         this.listen(root, 'blur', () => this.setSpace(false));
         this.listen(root, 'dblclick', (e) => this.onDoubleClick(e));
         this.listen(root, 'contextmenu', (e) => this.onContextMenu(e));
-        this.versionObserver = new MutationObserver(() => this.settlePending());
+        this.versionObserver = new MutationObserver(() => {
+            this.settlePending();
+            this.barBounds = undefined;
+            this.placeSelectionBar();
+        });
         this.versionObserver.observe(root, { attributes: true, attributeFilter: ['data-version'] });
         this.resizeObserver = new ResizeObserver(() => this.onResize());
         this.resizeObserver.observe(root);
+        this.connectBar();
         this.applyView();
         this.notifyViewport();
         controllers.set(root, this);
@@ -1936,6 +1982,7 @@ class DiagramController {
             this.labels.writeAll(true);
         }
         this.options = options;
+        this.connectBar();
         const zoom = this.view.zoom * (this.gesture?.k ?? 1);
         if ((zoom < options.minZoom) || (zoom > options.maxZoom)) {
             this.foldGesture();
@@ -2091,6 +2138,7 @@ class DiagramController {
             this.drawSelection();
         }
         this.placeEditor();
+        this.placeSelectionBar();
     }
 
     updateGrid() {
@@ -2206,6 +2254,7 @@ class DiagramController {
             point,
         };
         this.stage.style.transform = `matrix(${this.gesture.k},0,0,${this.gesture.k},${this.gesture.x},${this.gesture.y})`;
+        this.placeSelectionBar();
     }
 
     foldGesture(round = true) {
@@ -2295,6 +2344,9 @@ class DiagramController {
     }
 
     onPointerDown(event) {
+        if (this.bar?.element.contains(event.target)) {
+            return;
+        }
         this.hideReason();
         if (this.picker) {
             if (this.picker.element.contains(event.target)) {
@@ -2374,7 +2426,9 @@ class DiagramController {
             return;
         }
         if (this.press?.pointerId !== event.pointerId) {
-            if (!this.press && !this.drag && !this.pan) {
+            if (this.bar?.element.contains(event.target)) {
+                this.clearHover();
+            } else if (!this.press && !this.drag && !this.pan) {
                 this.updateHover(event);
             }
             return;
@@ -2444,6 +2498,13 @@ class DiagramController {
             this.finishDrag();
         } else if (!press.consumed) {
             this.focusPressed(press);
+            if (press.long && (press.hit.kind === 'background') && this.options.contextMenu && this.dotnet) {
+                if (this.options.selectionEnabled) {
+                    this.setSelection([]);
+                }
+                this.requestMenu(null, { x: press.x, y: press.y }, 'touch');
+                return;
+            }
             this.click(press);
             this.notifyClick(press, false);
         }
@@ -2578,6 +2639,7 @@ class DiagramController {
         const to = this.options.panEnabled ? mid : pinch.mid;
         this.gesture = { k, x: to.x - (pinch.mid.x * k), y: to.y - (pinch.mid.y * k), point: to };
         this.stage.style.transform = `matrix(${k},0,0,${k},${this.gesture.x},${this.gesture.y})`;
+        this.placeSelectionBar();
     }
 
     endPinch() {
@@ -2591,8 +2653,189 @@ class DiagramController {
     }
 
     onContextMenu(event) {
-        if (this.press?.touch || this.pinch || (this.touches.size > 0)) {
+        if (this.press?.touch || this.pinch || (this.touches.size > 0) || (event.pointerType === 'touch')) {
             event.preventDefault();
+            return;
+        }
+        const target = event.target;
+        if (!this.options.contextMenu || !this.dotnet || this.bar?.element.contains(target) || this.picker?.element.contains(target) || target?.closest?.(INPUT_SELECTOR)) {
+            return;
+        }
+        event.preventDefault();
+        if (this.drag || this.pan || this.external || (target === this.cover)) {
+            return;
+        }
+        if (this.press) {
+            clearTimeout(this.press.timer);
+            this.press = null;
+        }
+        const hit = this.pressTarget(event);
+        const id = hit.kind === 'background' ? null : hit.id;
+        if (this.options.selectionEnabled) {
+            const selectable = (id !== null) && (this.table.boxes.get(id) ?? this.table.links.get(id))?.selectable;
+            if (!selectable) {
+                this.setSelection([]);
+            } else if (!this.selection.has(id)) {
+                this.setSelection([id]);
+            }
+        }
+        this.requestMenu(id, { x: event.clientX, y: event.clientY }, event.pointerType === 'pen' ? 'pen' : 'mouse');
+    }
+
+    swallowKeyMenu() {
+        this.releaseKeyMenu();
+        const swallow = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.releaseKeyMenu();
+        };
+        document.addEventListener('contextmenu', swallow, true);
+        this.keyMenu = { swallow, timer: setTimeout(() => this.releaseKeyMenu(), KEY_MENU_WINDOW) };
+    }
+
+    releaseKeyMenu() {
+        const keyMenu = this.keyMenu;
+        if (!keyMenu) {
+            return;
+        }
+        this.keyMenu = null;
+        clearTimeout(keyMenu.timer);
+        document.removeEventListener('contextmenu', keyMenu.swallow, true);
+    }
+
+    requestMenu(id, client, input) {
+        this.foldGesture();
+        const origin = this.root.getBoundingClientRect();
+        this.sendMenu(id, this.toWorld({ x: client.x - origin.left, y: client.y - origin.top }), { left: client.x, top: client.y, width: 0, height: 0 }, input);
+    }
+
+    requestKeyMenu() {
+        this.foldGesture();
+        const origin = this.root.getBoundingClientRect();
+        const bounds = this.selection.size > 0 ? this.selectionBounds() : null;
+        if (bounds) {
+            const visible = clipRect(screenRect(bounds, this.view, null), this.size);
+            const center = this.centerPoint();
+            const anchor = visible
+                ? { left: origin.left + visible.left, top: origin.top + visible.top, width: visible.right - visible.left, height: visible.bottom - visible.top }
+                : { left: origin.left + center.x, top: origin.top + center.y, width: 0, height: 0 };
+            this.sendMenu(null, { x: bounds.x + (bounds.w / 2), y: bounds.y + (bounds.h / 2) }, anchor, 'keyboard');
+            return;
+        }
+        const point = this.pointerInView() ?? this.centerPoint();
+        this.sendMenu(null, this.toWorld(point), { left: origin.left + point.x, top: origin.top + point.y, width: 0, height: 0 }, 'keyboard');
+    }
+
+    sendMenu(id, world, anchor, input) {
+        const selection = this.selectionArgument();
+        this.selectionNumber++;
+        this.answered(this.dotnet.invokeMethodAsync('OnContextMenuAsync', id, selection, this.selectionNumber, world.x, world.y, anchor.left, anchor.top, anchor.width, anchor.height, input)).catch(() => {
+            this.sentSelection = null;
+        });
+    }
+
+    selectionBounds() {
+        if (this.barBounds === undefined) {
+            this.barBounds = this.measureSelection();
+        }
+        return this.barBounds;
+    }
+
+    measureSelection() {
+        let left = Number.POSITIVE_INFINITY;
+        let top = Number.POSITIVE_INFINITY;
+        let right = Number.NEGATIVE_INFINITY;
+        let bottom = Number.NEGATIVE_INFINITY;
+        const include = (x, y, w, h) => {
+            left = Math.min(left, x);
+            top = Math.min(top, y);
+            right = Math.max(right, x + w);
+            bottom = Math.max(bottom, y + h);
+        };
+        for (const id of this.selection) {
+            const box = this.table.boxes.get(id);
+            if (box) {
+                include(box.x, box.y, box.w, box.h);
+                continue;
+            }
+            if (!this.table.links.has(id)) {
+                continue;
+            }
+            const known = this.marked.get(id);
+            const element = known?.isConnected ? known : this.element(id);
+            const points = routePoints(element?.querySelector('.mussel-diagram-link-line')?.getAttribute('d'));
+            if (points.length > 0) {
+                for (const point of points) {
+                    include(point.x, point.y, 0, 0);
+                }
+                continue;
+            }
+            const ends = elementBounds(this.table, [id]);
+            if (ends) {
+                include(ends.x, ends.y, ends.width, ends.height);
+            }
+        }
+        return left <= right ? { x: left, y: top, w: right - left, h: bottom - top } : null;
+    }
+
+    connectBar() {
+        const element = this.options.selectionBar ? this.root.querySelector(':scope > .mussel-diagram-selection-bar') : null;
+        if (element === (this.bar?.element ?? null)) {
+            return;
+        }
+        this.disconnectBar();
+        if (!element) {
+            return;
+        }
+        const bar = { element, width: 0, height: 0, shown: false, transform: '', mutations: null, sizes: null };
+        bar.mutations = new MutationObserver(() => this.placeSelectionBar());
+        bar.mutations.observe(element, { attributes: true, attributeFilter: ['data-selection'], childList: true, subtree: true });
+        bar.sizes = new ResizeObserver((entries) => {
+            const size = entries[entries.length - 1].borderBoxSize?.[0];
+            bar.width = size ? size.inlineSize : element.offsetWidth;
+            bar.height = size ? size.blockSize : element.offsetHeight;
+            this.placeSelectionBar();
+        });
+        bar.sizes.observe(element);
+        this.bar = bar;
+    }
+
+    disconnectBar() {
+        const bar = this.bar;
+        if (!bar) {
+            return;
+        }
+        this.bar = null;
+        bar.mutations.disconnect();
+        bar.sizes.disconnect();
+        bar.element.style.transform = '';
+        bar.element.style.visibility = '';
+    }
+
+    placeSelectionBar() {
+        if (this.options.selectionBar && !this.bar?.element.isConnected) {
+            this.connectBar();
+        }
+        const bar = this.bar;
+        if (!bar) {
+            return;
+        }
+        const ready = (bar.width > 0) && (bar.height > 0) && (Number(bar.element.getAttribute('data-selection')) >= this.selectionMark);
+        const idle = !this.drag && !this.editor && !this.picker && !this.external;
+        const bounds = ready && idle && (this.selection.size > 0) ? this.selectionBounds() : null;
+        const rect = bounds ? screenRect(bounds, this.view, this.gesture) : null;
+        const shown = Boolean(rect) && (clipRect(rect, this.size) !== null);
+        if (shown) {
+            const { left, top } = barPlacement(rect, bar.width, bar.height, this.size);
+            const transform = `translate(${left}px,${top}px)`;
+            if (bar.transform !== transform) {
+                bar.transform = transform;
+                bar.element.style.transform = transform;
+            }
+        }
+        if (bar.shown !== shown) {
+            bar.shown = shown;
+            bar.element.style.visibility = shown ? 'visible' : '';
         }
     }
 
@@ -2658,6 +2901,7 @@ class DiagramController {
         if (seen < this.selectionNumber) {
             return;
         }
+        this.selectionMark = seen;
         const known = (id) => this.table.boxes.has(id) || this.table.links.has(id);
         this.selection = new Set(ids.filter(known));
         this.awaitedSelection = new Set(ids.filter((id) => !known(id)));
@@ -2686,6 +2930,7 @@ class DiagramController {
 
     sendSelection(ids) {
         this.selectionNumber++;
+        this.selectionMark = this.selectionNumber;
         this.track(this.answered(this.dotnet.invokeMethodAsync('OnSelectionChangedAsync', ids, this.selectionNumber)).catch(() => {
             this.sentSelection = null;
         }), this.selectionsInFlight);
@@ -2762,6 +3007,8 @@ class DiagramController {
         this.layers.selection.replaceChildren(...frames);
         this.layers.handles.replaceChildren(...handles);
         this.drawArrows();
+        this.barBounds = undefined;
+        this.placeSelectionBar();
     }
 
     drawArrows() {
@@ -2960,6 +3207,7 @@ class DiagramController {
                 this.root.classList.add(this.drag.cursor);
             }
             this.captureCover(press.pointerId);
+            this.placeSelectionBar();
         }
         return started;
     }
@@ -4085,6 +4333,7 @@ class DiagramController {
         };
         document.addEventListener('pointerdown', this.picker.outside, true);
         this.renderPicker();
+        this.placeSelectionBar();
         search.focus({ preventScroll: true });
     }
 
@@ -4254,6 +4503,7 @@ class DiagramController {
         this.picker.element.remove();
         this.picker = null;
         this.layers.preview.replaceChildren();
+        this.placeSelectionBar();
     }
 
     currentSelection() {
@@ -4454,7 +4704,7 @@ class DiagramController {
     }
 
     onKeyDown(event) {
-        if (this.picker?.element.contains(event.target)) {
+        if (this.picker?.element.contains(event.target) || this.bar?.element.contains(event.target)) {
             return;
         }
         if (!event.isComposing && (event.keyCode !== 229) && (event.key !== 'Escape')) {
@@ -4471,6 +4721,14 @@ class DiagramController {
                     return;
                 }
             }
+        }
+        if (this.options.contextMenu && this.dotnet && !event.isComposing && isMenuKey(keyName(event, this.mac)) && !event.target?.closest?.(INPUT_SELECTOR)) {
+            event.preventDefault();
+            this.swallowKeyMenu();
+            if (!this.drag && !this.pan && !this.pinch && !this.external && !this.press) {
+                this.requestKeyMenu();
+            }
+            return;
         }
         if (this.editor && (event.target === this.editor.input)) {
             return;
@@ -4753,7 +5011,7 @@ class DiagramController {
 
     onDoubleClick(event) {
         const under = document.elementFromPoint(event.clientX, event.clientY) ?? event.target;
-        if (this.drag || this.editor || this.picker || under.closest?.(NO_DRAG_SELECTOR)) {
+        if (this.drag || this.editor || this.picker || under.closest?.(NO_DRAG_SELECTOR) || this.bar?.element.contains(under)) {
             return;
         }
         const hit = this.pressTarget({ target: under, clientX: event.clientX, clientY: event.clientY });
@@ -4867,6 +5125,7 @@ class DiagramController {
             }
         });
         this.placeEditor();
+        this.placeSelectionBar();
         input.focus({ preventScroll: true });
         input.select();
     }
@@ -5085,6 +5344,7 @@ class DiagramController {
         this.editor = null;
         editor.label?.removeAttribute('data-editing');
         editor.input.remove();
+        this.placeSelectionBar();
     }
 
     spliceAt(clientPoint, node, exceptId) {
@@ -5137,6 +5397,7 @@ class DiagramController {
         document.body.append(ghost);
         this.external = { type, value: value ?? null, ghost, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, panReady: false };
         this.root.classList.add('mussel-diagram-dropping');
+        this.placeSelectionBar();
         return this.external;
     }
 
@@ -5281,6 +5542,7 @@ class DiagramController {
         external.ghost.remove();
         this.external = null;
         this.root.classList.remove('mussel-diagram-dropping');
+        this.placeSelectionBar();
         if (external.panned) {
             this.notifyViewport();
         }
@@ -5388,6 +5650,8 @@ class DiagramController {
         this.hideReason();
         this.versionObserver.disconnect();
         this.resizeObserver.disconnect();
+        this.disconnectBar();
+        this.releaseKeyMenu();
         for (const remove of this.listeners) {
             remove();
         }

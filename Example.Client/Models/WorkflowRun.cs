@@ -12,11 +12,13 @@ public sealed class WorkflowRun
 
     private readonly Dictionary<string, int> runs = new(StringComparer.Ordinal);
 
-    public WorkflowRun(Diagram diagram)
+    public WorkflowRun(Diagram diagram, string? from = null)
     {
         var snapshot = diagram.Snapshot;
         var starts = diagram.Schema.NodeTypes.Where(static x => x.Start).Select(static x => x.Name).ToHashSet(StringComparer.Ordinal);
-        var queue = new Queue<string>(snapshot.Nodes.Where(x => starts.Contains(x.Type)).OrderBy(static x => x.Bounds.Y).ThenBy(static x => x.Bounds.X).Select(static x => x.Id));
+        var queue = from is null
+            ? new Queue<string>(snapshot.Nodes.Where(x => starts.Contains(x.Type)).OrderBy(static x => x.Bounds.Y).ThenBy(static x => x.Bounds.X).Select(static x => x.Id))
+            : new Queue<string>([from]);
         var visited = new HashSet<string>(StringComparer.Ordinal);
         while (queue.TryDequeue(out var id))
         {

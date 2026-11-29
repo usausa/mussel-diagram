@@ -64,6 +64,10 @@ internal sealed record ScriptOptions
     public required bool TooltipEnabled { get; init; }
 
     public required bool HostSearch { get; init; }
+
+    public required bool ContextMenu { get; init; }
+
+    public required bool SelectionBar { get; init; }
 }
 
 internal sealed record ScriptBounds(double X, double Y, double Width, double Height);

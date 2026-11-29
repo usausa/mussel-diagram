@@ -52,6 +52,7 @@ public sealed partial class MusselDiagramView
     private DiagramCommandRegistry CreateCommands()
     {
         commands = new DiagramCommandRegistry((selection, argument) => new DiagramCommandContext(this, selection ?? SelectedIds, argument));
+        commands.Changed += (_, _) => selectionBar?.Refresh();
         Register(DiagramCommands.Undo, ["Ctrl+Z"], _ => Editable && Diagram.CanUndo, _ => RestoreAsync(true));
         Register(DiagramCommands.Redo, ["Ctrl+Y", "Ctrl+Shift+Z"], _ => Editable && Diagram.CanRedo, _ => RestoreAsync(false));
         Register(DiagramCommands.Delete, ["Delete", "Backspace"], c => Editable && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false));

@@ -80,11 +80,14 @@ public sealed partial class MusselDiagramView
 
     public ValueTask ClearSelectionAsync() => SelectAsync([]);
 
-    internal Task OnSelectionChangedAsync(IEnumerable<string> ids)
+    internal async Task OnSelectionChangedAsync(IEnumerable<string> ids)
     {
         string[] list = [.. ids];
         scriptSelection = list;
-        return SetSelectionAsync([.. list.Where(IsSelectable)]);
+        if (!await SetSelectionAsync([.. list.Where(IsSelectable)]).ConfigureAwait(true))
+        {
+            selectionBar?.Refresh();
+        }
     }
 
     internal async Task ReportAsync(Task task)
@@ -187,14 +190,15 @@ public sealed partial class MusselDiagramView
 
     private bool IsSelectable(string id) => Snapshot.Find(id) is DiagramBox or DiagramLink;
 
-    private async Task SetSelectionAsync(IReadOnlyList<string> ids)
+    private async Task<bool> SetSelectionAsync(IReadOnlyList<string> ids)
     {
         if (ids.SequenceEqual(SelectedIds, StringComparer.Ordinal))
         {
-            return;
+            return false;
         }
 
         SelectedIds = ids;
+        selectionBar?.Refresh();
         if (HasCulledShown())
         {
             StateHasChanged();
@@ -202,6 +206,7 @@ public sealed partial class MusselDiagramView
 
         await SelectionChanged.InvokeAsync(SelectedIds).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
+        return true;
     }
 
     private void OnDiagramChanged(object? sender, DiagramChangedEventArgs e)

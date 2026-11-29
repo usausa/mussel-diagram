@@ -11,6 +11,8 @@ public sealed partial class AwsPage
 
     private MusselDiagramView? view;
 
+    private DiagramMenu? menu;
+
     private DiagramBackgroundDragMode dragMode;
 
     private DiagramTool tool;
@@ -85,4 +87,6 @@ public sealed partial class AwsPage
     private void Apply(DiagramIconSet icons) => diagram.Schema = AwsDiagrams.CreateSchema(icons);
 
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
+
+    private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;
 }

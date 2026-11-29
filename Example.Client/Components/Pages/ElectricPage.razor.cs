@@ -10,6 +10,8 @@ public sealed partial class ElectricPage : IDisposable
 
     private MusselDiagramView? view;
 
+    private DiagramMenu? menu;
+
     private DiagramBackgroundDragMode dragMode;
 
     private DiagramTool tool;
@@ -71,6 +73,8 @@ public sealed partial class ElectricPage : IDisposable
     private void OnSelectionChanged(IReadOnlyList<string> ids) => selection = ids;
 
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
+
+    private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;
 
     private string? TypeName(DiagramNode node) =>
         diagram.Schema.NodeTypes.FirstOrDefault(x => String.Equals(x.Name, node.Type, StringComparison.Ordinal))?.DisplayName;

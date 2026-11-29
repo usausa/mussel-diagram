@@ -8,6 +8,8 @@ public sealed partial class HomePage
 
     private MusselDiagramView? view;
 
+    private DiagramMenu? menu;
+
     private DiagramBackgroundDragMode dragMode;
 
     private DiagramTool tool;
@@ -56,4 +58,6 @@ public sealed partial class HomePage
     private void OnSelectionChanged(IReadOnlyList<string> ids) => selection = ids;
 
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
+
+    private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;
 }

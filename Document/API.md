@@ -33,7 +33,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `Issues` | `IReadOnlyList<DiagramIssue>?` | `null` | Issues to show on the elements |
 | `Overlays` | `IReadOnlyDictionary<string, DiagramOverlay>?` | `null` | State overlays by element ID |
 | `BadgeKinds` | `IReadOnlyList<DiagramBadgeKind>?` | `null` | Badge kinds of the overlays |
-| `ChildContent` | `RenderFragment?` | `null` | `DiagramTemplate` elements |
+| `ChildContent` | `RenderFragment?` | `null` | `DiagramTemplate` and `DiagramSelectionTemplate` elements |
 
 ### Events
 
@@ -43,6 +43,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `ViewportChanged` | `DiagramViewport` | `Zoom`, `Center` and `VisibleBounds`, when panning and zooming stop |
 | `ElementClicked`, `ElementDoubleClicked` | `DiagramElementPointerEventArgs` | `ElementId`, `Position`, `ShiftKey`, `CtrlKey`, `AltKey`, `MetaKey` |
 | `BackgroundClicked`, `BackgroundDoubleClicked` | `DiagramPointerEventArgs` | `Position` and the modifier keys |
+| `ContextMenuRequested` | `DiagramContextMenuEventArgs` | `ElementId`, `SelectedIds`, `Position`, `Anchor`, `Input` and `Version`; see Menus and selection buttons |
 | `BadgeClicked` | `DiagramBadgeClickedEventArgs` | `ElementId` and `Badge`, for kinds with `Clickable` |
 | `Moving`, `Moved` | `DiagramMovingEventArgs`, `DiagramMovedEventArgs` | `ElementIds`, `Offset`, `ParentChanged` and `NewParentId` (`null` for the top level) |
 | `Resizing`, `Resized` | `DiagramResizingEventArgs`, `DiagramResizedEventArgs` | `ElementId` and `Bounds` |
@@ -82,6 +83,20 @@ The arguments of the before events (`…ing`) have `Cancel` and `Reason` (`strin
 
 `DiagramTemplate` has `Type` (the type name) and `ChildContent` (`RenderFragment<DiagramTemplateContext>`). `DiagramTemplateContext`: `Element` (the node), `Width`, `Height`, `Label`, `Texts` and `Data`. The origin is the top left of the element.  
 Templates are for node types. The view still draws the ports and the tooltip. A template renders again only when its node changes. An element with `data-slot="<slot name>"` is edited in place, and an element with the class `mussel-diagram-shape` gets the built-in looks (states, issues and render overrides).  
+
+### Menus and selection buttons
+
+```razor
+<MusselDiagramView @ref="view" Diagram="diagram" ContextMenuRequested="OpenMenu">
+    <DiagramSelectionTemplate Context="selection">
+        <button @onclick="DeleteAsync">Delete @selection.SelectedIds.Count</button>
+    </DiagramSelectionTemplate>
+</MusselDiagramView>
+```
+
+`ContextMenuRequested` comes for a right-click, a long press on the background released without moving, and the ContextMenu and Shift+F10 keys. Before it, a right-click on an element that is not selected selects only that element, and a right-click or a long press on the background clears the selection. A view without a handler keeps the menu of the browser and the long press as before.  
+`DiagramContextMenuEventArgs`: `ElementId` (the element under the pointer; `null` for the background and the keys), `SelectedIds`, `Position` (in the diagram; the middle of the selection for the keys), `Anchor` (`DiagramAnchor` with `Left`, `Top`, `Width` and `Height` in the viewport: the pointer, or the visible bounds of the selection for the keys), `Input` (`DiagramInput`: `Mouse`, `Pen`, `Touch` or `Keyboard`) and `Version` (`DiagramSnapshot.Version` at that moment). Commands act on the selection and the diagram when they run; compare `SelectedIds` and `Version` to tell an old menu.  
+`DiagramSelectionTemplate` has `ChildContent` (`RenderFragment<DiagramSelectionContext>`). `DiagramSelectionContext`: `SelectedIds`, `Elements` and `Bounds` (in the diagram). The view places it 32 px above the middle of the selection, below it when there is no room, at the same size at any zoom, and hides it while dragging, editing text and choosing a type, and while the selection is outside the view. It renders again when the selection, the diagram or the states of the commands change. Pressing it starts no selection or drag, and keys pressed there are not commands.  
 
 ## 🧰 MusselDiagramPalette
 
@@ -425,4 +440,4 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 
 ## 🚧 Not supported yet
 
-Automatic layout, editing waypoints, labels of nodes and groups that move on their own, elements on group frames, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, context menus, keyboard navigation between elements, screen readers, hover-only ports, page frames, and switching icons for dark backgrounds.
+Automatic layout, editing waypoints, labels of nodes and groups that move on their own, elements on group frames, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, keyboard navigation between elements, screen readers, hover-only ports, page frames, and switching icons for dark backgrounds.

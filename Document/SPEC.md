@@ -59,7 +59,7 @@ Each is used on its own.
 
 - A view works alone. Without a palette, the app adds elements through the API
 - A palette places into the one view passed as its parameter. It can be anywhere on the page, and drags start outside the view
-- Each view has a command registry. The keys of the view and the toolbar and menus of the app run the same commands. There are no toolbar, menu or property panel components
+- Each view has a command registry. The keys of the view and the toolbar and menus of the app run the same commands. There are no toolbar, menu or property panel components; the view reports a menu that is asked for and places a template of the app beside the selection (Selection and moving)
 - A `ReadOnly` view takes no editing operations (move, resize, connect, delete, drop, text editing). Panning, zooming, selection, hover and tooltips stay. All but hover can be turned off with their `…Enabled`
 
 The view takes its size from its parent element. When the parent is resized, it redraws and keeps the center and the zoom.
@@ -524,7 +524,7 @@ Pointer Events take the mouse, the pen and touch together. The view has `touch-a
 |---|---|---|
 | Left mouse button, pen | Drag for box selection | Click to select, drag to move |
 | Middle mouse button, Space+left | Drag to pan | Drag to pan |
-| One finger | Drag to pan. After a long press (400 ms), drag for box selection | Tap to select, drag to move, long press to add to or remove from the selection |
+| One finger | Drag to pan. After a long press (400 ms), drag for box selection, or release without moving for a menu (Menus and selection buttons) | Tap to select, drag to move, long press to add to or remove from the selection |
 | Two fingers | Pinch to zoom, move to pan | The same as on the background |
 
 - Nothing is a drag until the pointer moves 4 px on screen (8 px for touch). A release before that is a click (a tap)
@@ -539,7 +539,22 @@ Pointer Events take the mouse, the pen and touch together. The view has `touch-a
 | Double-click | On an editable slot, starts editing its text (Commands and keys). On a node, or a link whose type declares slots, whose first editable slot is empty, edits that slot. Elsewhere, `ElementDoubleClicked` (`BackgroundDoubleClicked` for the background) reports it |
 | Hover | Shows the tooltip of the element with `<title>`: the text that a function of the schema makes from the data, otherwise the full text of a shortened label |
 
-Context menus on right-click and long press are planned for the next version.
+### Menus and selection buttons
+
+The view reports with `ContextMenuRequested` that a menu is asked for, and the app opens its own menu. A view without a handler keeps the menu of the browser on right-click and the behaviour of long presses.
+
+| Input | Selection | Place reported |
+|---|---|---|
+| Right-click on an element | Selects only that element when it is not selected, otherwise keeps the selection | The pointer |
+| Right-click on the background | Clears the selection | The pointer |
+| Long press on the background, released without moving | Clears the selection | The point pressed |
+| ContextMenu, Shift+F10 | Keeps the selection | The bounds of the selection in the view, otherwise the pointer or the middle of the view |
+
+- `DiagramContextMenuEventArgs` has `ElementId` (null for the background and the keys), `SelectedIds`, `Position` (in the diagram; the middle of the selection for the keys), `Anchor` (`DiagramAnchor`, the rectangle in the viewport for a popup), `Input` (`Mouse`, `Pen`, `Touch`, `Keyboard`) and `Version` (of the snapshot at that moment). Commands act on the selection and the diagram of the moment they run, and the app compares `SelectedIds` and `Version` to tell an old menu
+- Over the view the menu of the browser does not open, except over inputs (the text editor, the type picker and inputs in templates) and the selection template. A long press on an element still adds to or removes from the selection, and with `Tool` `Pan` a long press opens no menu
+- `DiagramSelectionTemplate` renders the buttons of the app for the selection (`DiagramSelectionContext`: `SelectedIds`, `Elements`, `Bounds`). JS places one 32 px above the middle of the bounds of the selection, outside the handles and the connect arrows, below when there is no room above, and inside the view from the sides. Its size does not change with the zoom, and it follows panning and zooming
+- It is hidden while dragging, editing text and choosing a type, and while the selection is outside the view. It renders again when the selection, the diagram or the states of the commands change, and shows only once it has rendered for the current selection
+- Pressing the selection template starts no selection, drag or pan, and keys pressed there are not commands
 
 ### Keys
 
@@ -976,7 +991,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 - The enabled and checked states are checked again whenever the selection, the diagram or the state of the view changes, and `Changed` reports it (to enable and disable toolbars and menus). `Changed` also comes after `Add`, `Remove`, `SetKeys` and `SetExecute`, and when the view gets another `Diagram` whose options differ
 - `ExecuteAsync` (a name and an argument) runs a command. Only `Group` and `CreateOverlayGroup` (a type), and `QuickAdd` and `Paste` (a position) take an argument
 - Display names follow the texts of the language (Languages)
-- There are no toolbar, menu, context menu or command palette components. The app builds them from the registry
+- There are no toolbar, menu, context menu or command palette components. The app builds them from the registry, and the view reports where a context menu is asked for (Selection and moving)
 
 ### Keys
 

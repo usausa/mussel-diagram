@@ -14,6 +14,8 @@ public sealed partial class WorkflowPage : IDisposable
 
     private MusselDiagramView? view;
 
+    private DiagramMenu? menu;
+
     private DiagramBackgroundDragMode dragMode;
 
     private DiagramTool tool;
@@ -63,10 +65,12 @@ public sealed partial class WorkflowPage : IDisposable
 
     private void OnSelectionChanged(IReadOnlyList<string> ids) => selection = ids;
 
-    private async Task RunAsync()
+    private string? StartNode(IReadOnlyList<string> ids) => (ids.Count == 1) && (diagram.Find(ids[0]) is DiagramNode node) ? node.Id : null;
+
+    private async Task RunAsync(string? from)
     {
         var token = stop.Token;
-        var current = new WorkflowRun(diagram);
+        var current = new WorkflowRun(diagram, from);
         run = current;
         current.Start();
         overlays = current.Overlays();
@@ -109,4 +113,6 @@ public sealed partial class WorkflowPage : IDisposable
     private void Update(DiagramNode node, object data) => diagram.Replace(node with { Data = data });
 
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
+
+    private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;
 }

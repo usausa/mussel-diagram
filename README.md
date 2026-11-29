@@ -97,7 +97,7 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 | **Editing** | Move, resize, connect and reconnect, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, group and ungroup, and text editing in place |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, and a router that can be replaced |
 | **Palette** | Categories, search, dragging from the palette and from lists of the app, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown |
-| **Commands** | A registry of commands with keys for toolbars and menus of the app |
+| **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection |
 | **Export** | SVG, PNG and JPEG, with images and fonts embedded |
 | **Touch** | Pan, pinch zoom, long press and dragging from the palette |
 | **Languages** | English and Japanese built in, others as data of the same shape |

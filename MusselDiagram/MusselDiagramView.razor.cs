@@ -586,7 +586,9 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         DropEnabled = DropEnabled && !ReadOnly,
         TextEditEnabled = TextEditEnabled && !ReadOnly,
         TooltipEnabled = TooltipEnabled,
-        HostSearch = SearchNormalizer is not null
+        HostSearch = SearchNormalizer is not null,
+        ContextMenu = ContextMenuRequested.HasDelegate,
+        SelectionBar = SelectionTemplate is not null
     };
 
     private Task ReleaseAsync()

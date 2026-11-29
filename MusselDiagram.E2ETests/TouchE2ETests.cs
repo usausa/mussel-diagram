@@ -67,6 +67,27 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ALongPressOnTheBackgroundOpensTheMenuThere(string mode)
+    {
+        await OpenAsync(mode);
+        await TouchAsync("touchStart", (250, 170));
+        await TouchAsync("touchEnd");
+        await Expect(opened!.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
+
+        await LongPressAsync((700, 470));
+
+        var menu = opened.Page.Locator(".mud-popover-open .diagram-menu");
+        await Expect(menu.Locator("[role='menuitem']").First).ToBeFocusedAsync();
+        await Expect(menu.Locator("[data-command='SelectAll']")).ToBeVisibleAsync();
+        await Expect(opened.View.Locator("[data-selected]")).ToHaveCountAsync(0);
+        await opened.Page.WaitForFunctionAsync("() => (document.querySelector('.mud-popover-open .diagram-menu')?.getBoundingClientRect().left ?? -10000) > -1000");
+        var box = await menu.BoundingBoxAsync() ?? throw new InvalidOperationException("The menu is not shown.");
+        Assert.InRange(box.X, origin.X + 692, origin.X + 708);
+        Assert.InRange(box.Y, origin.Y + 462, origin.Y + 478);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task AShortHoldIsStillATap(string mode)
     {
         await OpenAsync(mode);

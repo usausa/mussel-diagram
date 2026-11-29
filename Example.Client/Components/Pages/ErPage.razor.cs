@@ -8,6 +8,8 @@ public sealed partial class ErPage : IDisposable
 
     private MusselDiagramView? view;
 
+    private DiagramMenu? menu;
+
     private DiagramBackgroundDragMode dragMode;
 
     private DiagramTool tool;
@@ -72,4 +74,6 @@ public sealed partial class ErPage : IDisposable
         diagram.Replace(table with { Data = new TableData(columns), Bounds = table.Bounds with { Height = ErDiagrams.HeightOf(columns.Count) } });
 
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
+
+    private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;
 }
