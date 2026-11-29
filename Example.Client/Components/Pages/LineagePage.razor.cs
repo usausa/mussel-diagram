@@ -1,0 +1,80 @@
+namespace Example.Client.Components.Pages;
+
+using Microsoft.AspNetCore.Components;
+
+public sealed partial class LineagePage
+{
+    private readonly Diagram diagram = LineageDiagrams.Create();
+
+    private MusselDiagramView? view;
+
+    private DiagramMenu? menu;
+
+    private DiagramBackgroundDragMode dragMode;
+
+    private DiagramTool tool;
+
+    private double zoom = 1;
+
+    private LineageTrace? trace;
+
+    private Dictionary<string, DiagramOverlay> overlays = [];
+
+    [CascadingParameter]
+    private GridMode Grid { get; set; }
+
+    protected override void OnInitialized() => overlays = LineageDiagrams.Overlays(diagram.Snapshot, null);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && (view is not null))
+        {
+            StateHasChanged();
+            await view.ZoomToFitAsync();
+        }
+    }
+
+    private static IEnumerable<(string Title, string List, IReadOnlyList<LineagePoint> Points)> Lists(LineageTrace trace) =>
+    [
+        ("すぐ前", "before", trace.Before),
+        ("すぐ後", "after", trace.After),
+        (String.Create(CultureInfo.InvariantCulture, $"上流 {trace.Upstream.Count}"), "upstream", trace.Upstream),
+        (String.Create(CultureInfo.InvariantCulture, $"下流 {trace.Downstream.Count}"), "downstream", trace.Downstream)
+    ];
+
+    private void OnElementClicked(DiagramElementPointerEventArgs e) => Show(LineageDiagrams.PointAt(diagram.Snapshot, e.ElementId, e.Position));
+
+    private void OnSelectionChanged(IReadOnlyList<string> ids)
+    {
+        if (ids.Count != 1)
+        {
+            Show(null);
+        }
+        else if (!String.Equals(trace?.Focus.ElementId, ids[0], StringComparison.Ordinal))
+        {
+            Show(LineageDiagrams.PointAt(diagram.Snapshot, ids[0], null));
+        }
+    }
+
+    private void Show(LineagePoint? point)
+    {
+        trace = point is null ? null : LineageDiagrams.Trace(diagram.Snapshot, point);
+        overlays = LineageDiagrams.Overlays(diagram.Snapshot, trace);
+    }
+
+    private async Task FocusAsync(LineagePoint point)
+    {
+        Show(point);
+        if (view is not null)
+        {
+            await view.SelectAsync([point.ElementId]);
+            await view.CenterOnAsync(point.ElementId);
+        }
+    }
+
+    private string Name(LineagePoint point) => LineageDiagrams.NameOf(diagram.Snapshot, point);
+
+    private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
+
+    private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;
+}

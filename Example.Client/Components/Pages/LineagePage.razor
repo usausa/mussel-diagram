@@ -1,0 +1,44 @@
+@page "/lineage"
+
+<PageTitle>データの系統 - MusselDiagram</PageTitle>
+
+<div class="diagram-page diagram-with-palette">
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" ReadOnly="true" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Overlays="overlays" BadgeKinds="LineageDiagrams.BadgeKinds" ElementClicked="OnElementClicked" SelectionChanged="OnSelectionChanged" class="example-lineage">
+            <LineageTemplates />
+            <SelectionButtons />
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" />
+    </div>
+    <aside class="diagram-panel" data-panel="lineage">
+        @if (trace is { } shown)
+        {
+            <div class="lineage-selection">
+                <div class="lineage-kind">@LineageDiagrams.KindOf(diagram.Snapshot, shown.Focus)</div>
+                <div class="lineage-focus">@Name(shown.Focus)</div>
+            </div>
+            @foreach (var (title, list, points) in Lists(shown))
+            {
+                <div class="lineage-section" data-list="@list">
+                    <div class="lineage-heading">@title</div>
+                    @if (points.Count == 0)
+                    {
+                        <div class="lineage-empty">なし</div>
+                    }
+                    else
+                    {
+                        <ul class="lineage-list">
+                            @foreach (var point in points)
+                            {
+                                <li>
+                                    <button type="button" class="lineage-item" data-element="@point.ElementId" data-row="@point.RowId" @onclick="() => FocusAsync(point)">@Name(point)</button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
+        }
+    </aside>
+</div>

@@ -314,6 +314,178 @@ body {
     border-bottom: 1px solid var(--mussel-tooltip-border, #d0d7de);
 }
 
+.lineage-header {
+    fill: var(--example-er-header);
+}
+
+.lineage-header[data-kind="job"] {
+    fill: var(--example-teal-fill);
+}
+
+.lineage-header[data-kind="report"] {
+    fill: var(--example-green-fill);
+}
+
+.lineage-name {
+    fill: var(--mussel-diagram-text-color);
+    font-weight: 600;
+}
+
+.lineage-line {
+    stroke: var(--example-node-stroke);
+    stroke-width: 1;
+}
+
+.lineage-band {
+    fill: transparent;
+}
+
+.lineage-column {
+    fill: var(--mussel-diagram-text-color);
+}
+
+.lineage-detail {
+    fill: var(--mussel-muted-text, #6e7781);
+    font-size: 11px;
+    text-anchor: end;
+}
+
+.example-lineage .mussel-diagram-state-lineage-selected > .mussel-diagram-shape {
+    stroke: var(--mussel-diagram-text-color);
+    stroke-width: 2.5;
+}
+
+.example-lineage .mussel-diagram-state-lineage-up > .mussel-diagram-shape {
+    stroke: var(--example-blue-stroke);
+    stroke-width: 2.5;
+}
+
+.example-lineage .mussel-diagram-state-lineage-down > .mussel-diagram-shape {
+    stroke: var(--example-orange-stroke);
+    stroke-width: 2.5;
+}
+
+.example-lineage .mussel-diagram-state-lineage-both > .mussel-diagram-shape {
+    stroke: var(--example-purple-stroke);
+    stroke-width: 2.5;
+}
+
+.example-lineage .mussel-diagram-state-lineage-up > .mussel-diagram-link-line {
+    stroke: var(--example-blue-stroke);
+    stroke-width: 2;
+}
+
+.example-lineage .mussel-diagram-state-lineage-down > .mussel-diagram-link-line {
+    stroke: var(--example-orange-stroke);
+    stroke-width: 2;
+}
+
+.example-lineage .mussel-diagram-state-lineage-both > .mussel-diagram-link-line {
+    stroke: var(--example-purple-stroke);
+    stroke-width: 2;
+}
+
+.example-lineage .mussel-diagram-state-selected-0 [data-row="0"] > .lineage-band,
+.example-lineage .mussel-diagram-state-selected-1 [data-row="1"] > .lineage-band,
+.example-lineage .mussel-diagram-state-selected-2 [data-row="2"] > .lineage-band,
+.example-lineage .mussel-diagram-state-selected-3 [data-row="3"] > .lineage-band,
+.example-lineage .mussel-diagram-state-selected-4 [data-row="4"] > .lineage-band,
+.example-lineage .mussel-diagram-state-selected-5 [data-row="5"] > .lineage-band,
+.example-lineage .mussel-diagram-state-selected-6 [data-row="6"] > .lineage-band,
+.example-lineage .mussel-diagram-state-selected-7 [data-row="7"] > .lineage-band {
+    fill: var(--mussel-diagram-text-color);
+    fill-opacity: 0.15;
+}
+
+.example-lineage .mussel-diagram-state-up-0 [data-row="0"] > .lineage-band,
+.example-lineage .mussel-diagram-state-up-1 [data-row="1"] > .lineage-band,
+.example-lineage .mussel-diagram-state-up-2 [data-row="2"] > .lineage-band,
+.example-lineage .mussel-diagram-state-up-3 [data-row="3"] > .lineage-band,
+.example-lineage .mussel-diagram-state-up-4 [data-row="4"] > .lineage-band,
+.example-lineage .mussel-diagram-state-up-5 [data-row="5"] > .lineage-band,
+.example-lineage .mussel-diagram-state-up-6 [data-row="6"] > .lineage-band,
+.example-lineage .mussel-diagram-state-up-7 [data-row="7"] > .lineage-band {
+    fill: var(--example-blue-stroke);
+    fill-opacity: 0.25;
+}
+
+.example-lineage .mussel-diagram-state-down-0 [data-row="0"] > .lineage-band,
+.example-lineage .mussel-diagram-state-down-1 [data-row="1"] > .lineage-band,
+.example-lineage .mussel-diagram-state-down-2 [data-row="2"] > .lineage-band,
+.example-lineage .mussel-diagram-state-down-3 [data-row="3"] > .lineage-band,
+.example-lineage .mussel-diagram-state-down-4 [data-row="4"] > .lineage-band,
+.example-lineage .mussel-diagram-state-down-5 [data-row="5"] > .lineage-band,
+.example-lineage .mussel-diagram-state-down-6 [data-row="6"] > .lineage-band,
+.example-lineage .mussel-diagram-state-down-7 [data-row="7"] > .lineage-band {
+    fill: var(--example-orange-stroke);
+    fill-opacity: 0.25;
+}
+
+.example-lineage .mussel-diagram-state-both-0 [data-row="0"] > .lineage-band,
+.example-lineage .mussel-diagram-state-both-1 [data-row="1"] > .lineage-band,
+.example-lineage .mussel-diagram-state-both-2 [data-row="2"] > .lineage-band,
+.example-lineage .mussel-diagram-state-both-3 [data-row="3"] > .lineage-band,
+.example-lineage .mussel-diagram-state-both-4 [data-row="4"] > .lineage-band,
+.example-lineage .mussel-diagram-state-both-5 [data-row="5"] > .lineage-band,
+.example-lineage .mussel-diagram-state-both-6 [data-row="6"] > .lineage-band,
+.example-lineage .mussel-diagram-state-both-7 [data-row="7"] > .lineage-band {
+    fill: var(--example-purple-stroke);
+    fill-opacity: 0.25;
+}
+
+.lineage-selection {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.lineage-kind {
+    color: var(--mussel-muted-text, #6e7781);
+    font-size: 12px;
+}
+
+.lineage-focus {
+    font-size: 16px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.lineage-heading {
+    margin-bottom: 4px;
+    font-weight: 600;
+}
+
+.lineage-empty {
+    color: var(--mussel-muted-text, #6e7781);
+}
+
+.lineage-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lineage-item {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+    padding: 4px 6px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.lineage-item:hover {
+    background: rgba(127, 127, 127, 0.12);
+}
+
 .example-monitor .mussel-diagram-state-warning > .mussel-diagram-shape {
     stroke: var(--mussel-diagram-warning-color);
     stroke-width: 2.5;

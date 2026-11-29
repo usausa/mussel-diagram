@@ -1,0 +1,16 @@
+@{
+    var rows = LineageDiagrams.RowsOf(Item.Data);
+}
+<rect class="mussel-diagram-shape" width="@Item.Width" height="@Item.Height" />
+<rect class="lineage-header" data-kind="@Kind" width="@Item.Width" height="@LineageDiagrams.HeaderHeight" />
+<text class="lineage-name" data-slot="name" x="10" y="25">@Item.Label</text>
+@for (var i = 0; i < rows.Count; i++)
+{
+    var row = rows[i];
+    <g class="lineage-row" data-row="@i" transform="@RowTransform(i)">
+        <rect class="lineage-band" width="@Item.Width" height="@LineageDiagrams.RowHeight" />
+        <line class="lineage-line" x1="0" y1="0" x2="@Item.Width" y2="0" />
+        <text class="lineage-column" x="10" y="14">@row.Name</text>
+        <text class="lineage-detail" x="@(Item.Width - 10)" y="14">@row.Detail</text>
+    </g>
+}
