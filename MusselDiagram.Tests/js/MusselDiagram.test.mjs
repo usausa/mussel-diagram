@@ -5,7 +5,7 @@ import {
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, checkConnection, canNest, searchTypes, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
-    isMenuKey, screenRect, clipRect, barPlacement,
+    isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -753,4 +753,38 @@ test('the selection bar is pushed inside the view from the sides', () => {
     assert.deepEqual(barPlacement({ left: -50, top: 200, right: 10, bottom: 260 }, 80, 30, size), { left: 8, top: 138 });
     assert.deepEqual(barPlacement({ left: 780, top: 200, right: 820, bottom: 260 }, 80, 30, size), { left: 712, top: 138 });
     assert.deepEqual(barPlacement({ left: 100, top: 200, right: 200, bottom: 260 }, 900, 30, size), { left: 8, top: 138 });
+});
+
+test('the nearest point of a frame is on the closest side', () => {
+    const frame = { x: 0, y: 0, w: 400, h: 200 };
+    assert.deepEqual(nearestOnFrame(frame, { x: 200, y: 30 }), { side: 'top', ratio: 0.5, x: 200, y: 0, distance: 30 });
+    assert.deepEqual(nearestOnFrame(frame, { x: 390, y: 60 }), { side: 'right', ratio: 0.3, x: 400, y: 60, distance: 10 });
+    assert.deepEqual(nearestOnFrame(frame, { x: 100, y: 230 }), { side: 'bottom', ratio: 0.25, x: 100, y: 200, distance: 30 });
+    assert.deepEqual(nearestOnFrame(frame, { x: -50, y: 250 }), { side: 'bottom', ratio: 0, x: 0, y: 200, distance: Math.hypot(50, 50) });
+});
+
+test('a preview keeps the proportions of the default size inside 18 by 12', () => {
+    assert.deepEqual(previewBox(32, 32), { x: 6, y: 6, w: 12, h: 12 });
+    assert.deepEqual(previewBox(120, 80), { x: 3, y: 6, w: 18, h: 12 });
+    assert.deepEqual(previewBox(120, 60), { x: 3, y: 7.5, w: 18, h: 9 });
+    assert.deepEqual(previewBox(40, 120), { x: 10, y: 6, w: 4, h: 12 });
+    assert.deepEqual(previewBox(800, 8), { x: 3, y: 11, w: 18, h: 2 });
+    assert.deepEqual(previewBox(0, 60), { x: 3, y: 6, w: 18, h: 12 });
+});
+
+test('an attachment point is on its side at its ratio', () => {
+    const frame = { x: 10, y: 20, w: 400, h: 200 };
+    assert.deepEqual(attachmentPoint(frame, 'top', 0.25), { x: 110, y: 20 });
+    assert.deepEqual(attachmentPoint(frame, 'right', 0.5), { x: 410, y: 120 });
+    assert.deepEqual(attachmentPoint(frame, 'bottom', 1), { x: 410, y: 220 });
+    assert.deepEqual(attachmentPoint(frame, 'left', 0), { x: 10, y: 20 });
+});
+
+test('the inner bounds of a group leave out the attached children', () => {
+    const vpc = { ...box('vpc', 0, 0), kind: 'group', w: 400, h: 200 };
+    const gw = { ...box('gw', 180, -20), w: 40, h: 40, parent: 'vpc', attachment: { side: 'top', ratio: 0.5 } };
+    const table = new DiagramTable({ version: 1, boxes: [vpc, { ...box('a', 40, 80), parent: 'vpc' }, gw], links: [] });
+    const alone = new DiagramTable({ version: 1, boxes: [vpc, gw], links: [] });
+    assert.deepEqual(table.innerBounds('vpc', [20, 40, 20, 20]), { left: 20, top: 40, right: 160, bottom: 150 });
+    assert.equal(alone.innerBounds('vpc', [20, 40, 20, 20]), null);
 });

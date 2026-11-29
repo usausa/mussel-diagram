@@ -193,6 +193,8 @@ body {
     --example-aws-cloud: #242f3e;
     --example-aws-text: #000000;
     --example-aws-arrow: #000000;
+    --example-aws-callout: #000000;
+    --example-aws-callout-text: #ffffff;
     --example-blue-fill: #e3f2fd;
     --example-blue-stroke: #1e88e5;
     --example-green-fill: #f1f8e9;
@@ -217,6 +219,8 @@ body {
     --example-aws-cloud: #ffffff;
     --example-aws-text: #ffffff;
     --example-aws-arrow: #8fa7c4;
+    --example-aws-callout: #ffffff;
+    --example-aws-callout-text: #000000;
     --example-blue-fill: #1b3047;
     --example-blue-stroke: #64b5f6;
     --example-green-fill: #253219;

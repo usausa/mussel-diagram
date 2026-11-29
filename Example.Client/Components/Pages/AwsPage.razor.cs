@@ -86,6 +86,8 @@ public sealed partial class AwsPage
 
     private void Apply(DiagramIconSet icons) => diagram.Schema = AwsDiagrams.CreateSchema(icons);
 
+    private void Renumber() => AwsDiagrams.Renumber(diagram);
+
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
 
     private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;

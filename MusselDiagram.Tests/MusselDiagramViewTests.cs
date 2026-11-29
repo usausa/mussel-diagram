@@ -794,7 +794,7 @@ public sealed class MusselDiagramViewTests : BunitContext
 
         var bridge = new DiagramScriptBridge(cut.Instance);
         await Assert.ThrowsAsync<OperationCanceledException>(() => cut.InvokeAsync(() => bridge.OnSelectionChangedAsync(["a"], 1)));
-        await Assert.ThrowsAsync<JSDisconnectedException>(() => cut.InvokeAsync(() => bridge.CommitMoveAsync(["a"], 10, 0, false, null, null, cut.Instance.ScriptVersion, 0, null, 1)));
+        await Assert.ThrowsAsync<JSDisconnectedException>(() => cut.InvokeAsync(() => bridge.CommitMoveAsync(["a"], 10, 0, false, null, null, cut.Instance.ScriptVersion, 0, null, 1, null, 0)));
         var ended = await Task.WhenAny(Renderer.UnhandledException, Task.Delay(500, Xunit.TestContext.Current.CancellationToken)).ConfigureAwait(true);
 
         Assert.NotSame(Renderer.UnhandledException, ended);
@@ -902,7 +902,7 @@ public sealed class MusselDiagramViewTests : BunitContext
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => cut.InvokeAsync(() => place
             ? bridge.CommitPlaceAsync("broken", 0, 0, 80, 40, null, "a", null, "flow", 0, [], 1)
-            : bridge.CommitDropAsync("broken", 0, 0, 80, 40, null, null, null, default, 0, [], 1)));
+            : bridge.CommitDropAsync("broken", 0, 0, 80, 40, null, null, null, default, 0, [], 1, null, 0)));
         var ended = await Task.WhenAny(Renderer.UnhandledException, Task.Delay(500, Xunit.TestContext.Current.CancellationToken)).ConfigureAwait(true);
 
         Assert.Same(Renderer.UnhandledException, ended);

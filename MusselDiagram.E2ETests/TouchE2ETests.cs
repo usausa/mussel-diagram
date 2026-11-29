@@ -133,21 +133,21 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     {
         await OpenAsync(mode);
         var nodes = opened!.View.Locator("g.mussel-diagram-node");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         var item = await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
         var from = (X: item.X + (item.Width / 2) - origin.X, Y: item.Y + (item.Height / 2) - origin.Y);
 
         await TouchAsync("touchStart", from);
         await MoveAsync([from], [(from.X + 60, from.Y)]);
         await TouchAsync("touchEnd");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         await Task.Delay(1000, TestContext.Current.CancellationToken);
 
         await TouchAsync("touchStart", from);
         await Task.Delay(600, TestContext.Current.CancellationToken);
         await MoveAsync([from], [(120, 520)]);
         await TouchAsync("touchEnd");
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
     }
 
     [Theory]

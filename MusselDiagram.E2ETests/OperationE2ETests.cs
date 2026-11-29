@@ -125,7 +125,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         opened = await app.OpenAsync(string.Empty, mode);
         var picker = opened.View.Locator(".mussel-diagram-picker");
         var nodes = opened.View.Locator("g.mussel-diagram-node");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
 
         await DragAsync(430, 190, 270, 330, false, null);
         await Expect(picker).ToBeVisibleAsync();
@@ -137,7 +137,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(picker.Locator(".mussel-diagram-picker-item")).ToHaveCountAsync(1);
         await opened.Page.Keyboard.PressAsync("Enter");
 
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(8);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-type='triangle']")).ToHaveCountAsync(2);
     }

@@ -80,7 +80,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 
 | Element | Holds |
 |---|---|
-| Node (`DiagramNode`) | ID, type, position and size, parent, label, icon, look, data |
+| Node (`DiagramNode`) | ID, type, position and size, parent, place on the frame of the parent (`Attachment`), label, icon, look, data |
 | Group (`DiagramGroup`) | ID, type, kind (`Kind`), label, icon, look, data. A tree group (`Tree`) has a position, a size and a parent, and can have children. An overlay group (`Overlay`) has a list of members |
 | Link (`DiagramLink`) | ID, type, source and target, route, label, look, data |
 | Shared item (`DiagramSharedItem`) | ID, type, label, data. The view does not draw it |
@@ -133,6 +133,15 @@ Changing parents:
 - Overlay groups are never parents or drop targets. Their members change through commands (Commands and keys) and the API
 - `Move` in the API does not change the parent. `SetParent` changes the parent, and `SetMembers` the members
 - Types that stay inside their parent, and limits on where elements can move, are in Types and rules
+
+### Elements on a frame
+
+- A node with `Attachment` (`DiagramAttachment`: a side and a ratio from 0 to 1 along it) sits on the frame of its parent tree group, with its center on that point. The diagram computes its position
+- Only node types with `Attachable` can be on a frame, and only on the frame of the parent tree group (Nesting rules). An unknown side or a ratio outside 0 to 1 throws
+- Elements on a frame are left out of the size of their group. A manually sized group does not grow for them, and a group sized to its contents does not count them
+- Moving the group moves them, and resizing it keeps their side and ratio
+- `Move` puts the node on the nearest point of the frame of its parent. `SetParent` to another tree group keeps the side and the ratio, and `SetParent` to the top level takes it off the frame
+- Moving them in the view is in Selection and moving, and pasting in Commands and keys
 
 ### Stacking order
 
@@ -223,7 +232,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Label slots | Labels in Model | Nodes, groups, links |
 | Ports | Ports below | Nodes, groups |
 | Data | The `JsonTypeInfo<T>` of the data type, the default data, and a function that returns the IDs of the shared items the data refers to | All |
-| Nesting | Allowed parent types, whether it can be at the top level, whether it stays inside its parent (Nesting rules) | Nodes, groups |
+| Nesting | Allowed parent types, whether it can be at the top level, whether it stays inside its parent, whether a node can be on the frame of its parent (Nesting rules) | Nodes, groups |
 | Counts | Maximum count, required, undeletable (Counts and permissions) | Nodes, groups, shared items |
 | Start | Start mark (Counts and permissions) | Nodes, groups |
 | Permissions | Select, move, resize, delete, connect, edit text | Nodes, groups, links |
@@ -289,6 +298,7 @@ When reconnecting, the link being moved does not count for limits, duplicates or
 | Allowed parent types | Nodes, groups | Any tree group when not declared |
 | Top level | Nodes, groups | Whether it can be at the top level. Yes by default |
 | Stay inside parent | Nodes, groups | The parent does not change, and the element cannot leave a manually sized parent, inside its frame minus the padding of the type (a node in a loop) |
+| On the frame | Nodes | Whether it can be on the frame of its parent tree group (`Attachable`, Model). No by default |
 
 - An element enters a parent only when the declarations of both the parent and the child allow it. This decides drops and the parent after a move (Model)
 - Allowed member types are used by the commands that change the members of an overlay group
@@ -390,6 +400,7 @@ From back to front:
 - Templates are for node types. A template renders again only when its node changes. The view still draws the ports and the tooltip
 - In a template, an element with the class `mussel-diagram-shape` gets the built-in looks of states, issues and render overrides, and an element with `data-slot` set to a slot name is edited in place (Commands and keys)
 - Icons are `<symbol>` elements drawn with `<use>`. When the `Icon` of an element is an image URL, it is drawn with `<image>`
+- An icon with a form for dark backgrounds is drawn with two `<use>`, and only the one for the theme shows (`.mussel-dark`). The palette and badges do the same, and an export has the one that shows
 - A group draws its frame, fill and header (icon and name). The fill is not hit-tested; the frame, the header and the ports are (the type can make the fill hit-tested too)
 - Group headers and presets for AWS are in AWS architecture diagrams
 
@@ -491,6 +502,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - Elements that cannot move (lock, permissions) stay even when selected. An element that stays inside its parent moves only inside a manually sized parent, within its frame minus the padding of the type (Types and rules)
 - Snapping and guides work while moving (Snapping and guides). On release, the parent is decided again (Model) and the move is committed as one change (Commit and validation)
 - When the release will give a new parent, that group shows the drop target look while moving
+- While one node of a type with `Attachable` is dragged and the pointer is within 16 px on screen of the frame of a tree group that accepts it, the node snaps onto that frame and slides along it, and the group shows the drop target look. Released there, the node goes on the frame; released elsewhere, it moves as usual and comes off its frame. When several elements move, an element on a frame moves only with its parent and does not snap
 - Releasing a single node without links on a link splices it into the link (Palette)
 - While dragging, JS moves the elements and their links at once. With more moving elements than `LivePreviewLimit` (default 32), only the frame of their bounds moves, and they are drawn after the release
 - When the pointer comes within 40 px of an edge of the view while dragging, the view pans, faster nearer the edge, up to 16 px per frame
@@ -498,8 +510,8 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 ### Resizing
 
 - A resizable element shows handles at its corners and the middle of its sides when selected (on each selected element). Only the element of the handle changes
-- An element never gets smaller than the minimum size of its type, or 10 when the type has none. A tree group never gets smaller than the bounds of its children plus its padding. The children neither move nor change size
-- Groups sized to their contents and overlay groups show no handles
+- An element never gets smaller than the minimum size of its type, or 10 when the type has none. A tree group never gets smaller than the bounds of its children without the elements on its frame plus its padding. The children neither move nor change size, except that the elements on its frame follow it (Model)
+- Groups sized to their contents, overlay groups and elements on a frame show no handles
 - Ports follow by ratio. While resizing, the edges snap to the grid and the guides
 - Keeping the aspect ratio and locking an axis are planned for the next version
 
@@ -734,7 +746,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 
 - The items come from the schema of the diagram of the view passed as a parameter (`View`), and are built again when the schema changes
 - There is one item per type, for node and tree group types. Which types appear is in Palette filtering (Types and rules). Link types are chosen with the `LinkType` of the view, and shared item types never appear
-- An item shows the icon of the type (otherwise a small version of its shape) and the display name. A display name that does not fit is shortened, with the full text in `title`
+- An item shows the icon of the type (otherwise a small version of its shape, with the proportions of the default size of the type in an 18 × 12 box, at least 2 px thick) and the display name. A display name that does not fit is shortened, with the full text in `title`
 - Items are grouped under category headers, and a click on a header opens or closes it. The order, the display names and whether a category starts closed are in the category list of the schema. Categories not in the list come after it, and types without a category come first, without a header. Within a category, the order is the order in the schema
 - `Categories` limits the categories shown (for tabs per category in the app, for example)
 - The items of closed categories, and items outside the visible part, are not drawn. Item icons reference the same `<symbol>` as the view, and an icon is placed in the view when its item is drawn
@@ -756,7 +768,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 |---|---|
 | Press | With the mouse and the pen, pressing an item and moving 4 px starts a drag. On touch, moving after a long press (400 ms) starts it, and moving before that scrolls the palette |
 | Outside the view | The icon of the item follows the pointer |
-| Over the view | A semi-transparent preview of the element (the shape and icon of the type) is drawn at its real size for the zoom. The center of the preview follows the pointer, with snapping and guides (Snapping and guides). For a type drawn by a template, the preview is a frame of the default size with the icon |
+| Over the view | A semi-transparent preview of the element (the shape and icon of the type) is drawn at its real size for the zoom. The center of the preview follows the pointer, with snapping and guides (Snapping and guides). For a type drawn by a template, the preview is a frame of the default size with the icon. A type that can be on a frame snaps onto a frame as when moving (Selection and moving) |
 | Target highlight | The group that will be the parent, and a link to splice into, show the drop target look. Where the element cannot be placed, the "not allowed" look and the reason show |
 | Release | Where the element can be placed, it is added. Outside the view, over the palette, and where it cannot be placed, nothing happens |
 
@@ -769,7 +781,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 
 ### Parent and where an element can be placed
 
-- The parent is the innermost tree group under the pointer at the release that accepts the type (as for moving, Model). Locked groups are never parents. Without such a group, the element goes to the top level
+- The parent is the innermost tree group under the pointer at the release that accepts the type (as for moving, Model). Locked groups are never parents. Without such a group, the element goes to the top level. An element that snapped onto a frame goes on it, and that group is the parent
 - The following checks run in order, and the first one that fails gives the reason. JS checks while dragging, and C# at commit
 
 | Order | Check | Reason |
@@ -790,7 +802,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - Splicing works only when both new links, from the old source to the node and from the node to the old target, pass the connection rules with the link type of the old link. The connection points of the node, on the incoming and on the outgoing side, are the first declared ones that can connect
 - When splicing works, the link is highlighted. On release, the target of the old link moves to the node, and a link of the same type goes from the node to the old target (with the default data of the type). The old link keeps its ID and data
 - When splicing does not work, the link is not highlighted, and the release places the node normally
-- While Alt is held, nothing is spliced. Groups are never spliced
+- While Alt is held, or while the node snaps onto a frame, nothing is spliced. Groups are never spliced
 
 ### Type picker
 
@@ -825,9 +837,10 @@ A small list that opens over the view to find and choose a type. It has a search
 
 ### Importing icon sets
 
-- An icon set is a prefix and its icons (ID, SVG content or a function that reads the SVG file, width and height, name, category, search words). It is added to the schema, and the icon of a type and the `Icon` of an element refer to an icon as `prefix:ID`
+- An icon set is a prefix and its icons (ID, SVG content or a function that reads the SVG file, the same for dark backgrounds, width and height, name, category, search words). It is added to the schema, and the icon of a type and the `Icon` of an element refer to an icon as `prefix:ID`
 - The core reads Iconify JSON (the prefix, the content and size of the icons, the categories, and aliases, also of aliases, whose rotations and flips add up and whose width, height, left and top come from the nearest alias that has them) and sets of SVG files (a zip or a folder, where a file longer than 4 Mi characters is reported as `UnreadableIcon`). A function can make the ID, the name and the category from the relative path of a file (by default, the file name is the ID and the name, and the folder name is the category). In a folder, the folders inside that cannot be opened are skipped
 - A set of SVG files can also be taken as a list without reading them (`FromFiles`): the app passes the relative paths and a function that reads a file. An icon is read and sanitized the first time something shows it. An icon that cannot be read (or is longer than 4 Mi characters) is not drawn and not reported
+- The function can mark a file as the form for dark backgrounds of the icon with the same ID (`Dark`). It is read along with that icon and drawn with it (Rendering)
 - It reads only the streams and files the app passes, never the network. No icon sets are bundled
 - Imported SVG is sanitized (Saving and export). The IDs inside an icon get a prefix per icon
 - When the app passes a base type (shape, default size, label slots, ports, rules), a type is made for each chosen icon. The type name is `prefix:ID` of the icon by default, and the display name, the category and the search words come from the icon. The app adds the types to the schema and replaces it
@@ -1044,6 +1057,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 - Cut is a copy and a delete in one change (`Deleting`, `Deleted`)
 - Paste adds the copied elements with new IDs and selects them
   - The parent is the parent in the copy. Otherwise it is the original parent (when it still exists, is an unlocked tree group, and the nesting rules allow it), otherwise the top level
+  - An element on a frame stays on the frame of its copied parent. Copied without its parent, it is pasted as an ordinary element
   - Without a position, each paste moves the position right and down by 2 grid spacings more from the copied position
   - Paste in place (`PasteInPlace`) adds them at the copied position, and does not move the next paste further
   - A shared item with the same ID in the diagram is referred to. Otherwise it is added with the same ID
@@ -1106,7 +1120,7 @@ The core saves and loads diagrams as JSON. The view exports SVG, PNG and JPEG.
 | `version` | The version of the save format (now 1) |
 | `nodes`, `groups`, `links`, `sharedItems` | Arrays of elements, in stacking order (Model) |
 
-- The fields of an element have short lower-case names (`id`, `type`, `x`, `y`, `width`, `height`, `parent`, `label`, `texts`, `icon`, `look`, `data` and so on). Fields without a value, and default values, are not written. The details are in [API.md](API.md)
+- The fields of an element have short lower-case names (`id`, `type`, `x`, `y`, `width`, `height`, `parent`, `attachment`, `label`, `texts`, `icon`, `look`, `data` and so on). Fields without a value, and default values, are not written. The details are in [API.md](API.md)
 - Data is written with the `JsonTypeInfo<T>` of the data type registered for the type. `JsonElement` data is written as it is
 - Unknown fields are skipped when reading
 
@@ -1118,12 +1132,13 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 |---|---|
 | Duplicate IDs | The first one stays, and the later ones are dropped |
 | An end referring to an element that does not exist | The link is dropped |
-| A parent that does not exist or is not a tree group, and parent cycles | The element goes to the top level |
+| A parent that does not exist or is not a tree group, and parent cycles | The element goes to the top level, off any frame |
 | Members referring to elements that do not exist, or that are not nodes or tree groups | Those members are removed. An overlay group with no members left is dropped. A member listed twice keeps its first place, without an issue |
 | A group whose kind does not match its type | Treated like an unregistered type |
 | A box outside ±1e12, or a size of 0 or less | A size of 0 or less or larger than 2e12 becomes the default size of the type, and the box moves inside the limits |
 | Data the data type cannot read | Kept as `JsonElement` (a warning) |
 | Values of a look that cannot be used (color syntax, widths, names of markers and so on) | Those values are removed (a warning) |
+| A place on a frame with an unknown side or a ratio outside 0 to 1 | The place is removed (a warning) |
 | A `null` in a list of elements | Skipped, without an issue |
 
 - Links to ports that no longer exist stay. They are drawn towards the outline of the element, and the whole-diagram check reports them as errors (Types and rules)
@@ -1234,10 +1249,10 @@ AWS architecture diagrams are drawn with the general features of the library. Th
 | Auto Scaling group | An overlay group (across Availability Zones and subnets) |
 | Arrows | Link types: open arrows (at one end, both ends, none), orthogonal routes, ends attached to whole elements (Link routes) |
 | Extra text such as CIDR blocks | A label slot of the group type |
-| Light and dark backgrounds | The theme (`.mussel-dark`). CSS variables switch the line and name of AWS Cloud and the color of the arrows |
+| Light and dark backgrounds | The theme (`.mussel-dark`). CSS variables switch the line and name of AWS Cloud and the colors of the arrows and the numbered callouts, and icons with a form for dark backgrounds switch to it (Rendering) |
 | Names of up to 2 lines, with AWS and Amazon on the line of the next word | `MaxLines` and `KeepWithNext` of the name slot |
-
-Planned for the next version: elements on a frame that move with it (an Internet gateway on the top edge of a VPC, for example), a fill behind an icon, switching icons for light and dark backgrounds, and numbered callouts.
+| An icon on the frame of a group (an Internet gateway on the top edge of a VPC, for example), with the frame hidden behind it | A node type with `Attachable` (Model). The fill of its `Look` is `var(--mussel-diagram-background)` |
+| Numbered callouts | Node types: a circle with a bold number, without resizing or links. `CreateContent` gives the next number, and a command of the app numbers them again |
 
 ### Group headers
 
@@ -1266,15 +1281,16 @@ A group type declares the form of its header.
 | Resource `Res_<service>_<resource>_48.svg` | `aws:Res_<service>_<resource>` (for example `aws:Res_Amazon-EC2_Instance`) | 48 px |
 | Group `<name>_32.svg` | `aws:<name>` | 40 px |
 
-- The category comes from the name of the category folder of services and resources
-- Only SVG is read. Category icons and icons for dark backgrounds (`_Dark` and `Res_48_Dark`) are not read (switching icons for light and dark backgrounds is planned for the next version)
+- The category comes from the name of the category folder of services and resources (not from the folders of the light and dark forms)
+- Only SVG is read, and category icons are not read. Icons for dark backgrounds (`_Dark`, and the files in `Res_48_Dark`) are read as the form for dark backgrounds of the icon with the same ID (Palette)
 - The types of icons removed in a release become unregistered types (Types and rules). Reporting removed or renamed icons is planned for the next version
 
 ### Types in the Example
 
 - Groups: the 20 groups and the 7 colors of custom groups in the official guide (Release 24-2026.07.31), as presets. Lines are 1.25 pt (about 1.67 px) without fill, and names are 12 pt (16 px) Arial, black (white on dark backgrounds). Availability Zone has two types, a tree group and an overlay group
-- Icon nodes: a type for each icon, made from base types for services and resources (Palette)
+- Icon nodes: a type for each icon, made from base types for services and resources (Palette). Resources can be put on the frame of a group, with the background color behind them
 - Arrows: three link types, with open arrows at one end, at both ends and at none. Lines are 1.25 pt and black (#8FA7C4 on dark backgrounds)
+- Numbered callouts: large (0.36 in, 14 pt bold) and small (0.30 in, 11 pt bold), a black circle with a white number (white with black on dark backgrounds). A new callout gets the largest number plus one, and a button in the panel numbers them 1, 2, … in the order of their numbers, as one change
 - Examples of nesting rules (a subnet only inside a VPC or an Availability Zone, and so on)
 
 ### Documentation and images

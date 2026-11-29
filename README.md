@@ -83,7 +83,7 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 | Part | Detail |
 |---|---|
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-diagram-*` for the diagram, and the dark `mussel-dark` |
-| Types | Rectangles, ellipses, diamonds and paths, icons, colors, strokes and dashes, presets, group headers and label slots with formats |
+| Types | Rectangles, ellipses, diamonds and paths, icons with forms for dark backgrounds, colors, strokes and dashes, presets, group headers and label slots with formats |
 | Templates | Razor templates for node types that need their own drawing |
 | Grid | Dots or lines behind the diagram |
 | States | Selection, connection candidates, drop targets, errors and warnings, and states and badges of the app as overlays |
@@ -92,7 +92,7 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 
 | Category | Detail |
 |---|---|
-| **Model** | Nodes, ports, links, tree groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
+| **Model** | Nodes, ports, links, tree groups, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
 | **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
 | **Editing** | Move, resize, connect and reconnect, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, group and ungroup, and text editing in place |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, and a router that can be replaced |
@@ -113,7 +113,7 @@ The icons are not included. Download them and place them in the Example:
 3. Build and run the Example. The build copies the service, resource and group icons to the output folder, and the AWS page reads each icon when it is shown.
 
 A zip can also be chosen with the file button on the page.  
-Copy `Example.Client/Models/AwsDiagrams.cs` to use the same group looks, arrows and rules in an application.  
+Copy `Example.Client/Models/AwsDiagrams.cs` to use the same group looks, arrows, numbered callouts and rules in an application.  
 
 ## 📖 API
 

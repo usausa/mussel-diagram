@@ -204,7 +204,7 @@ All elements are records, and an ID is created when none is given.
 |---|---|
 | `DiagramElement` | The abstract base of the elements: `Id`, `Type`, `Data` |
 | `DiagramBox` | The abstract base of nodes and groups: `Bounds` (`DiagramRect`), `ParentId`, `Label`, `Texts`, `Icon`, `Look` (`DiagramBoxLook`), `Locked`, `Permissions` |
-| `DiagramNode` | A `DiagramBox` |
+| `DiagramNode` | A `DiagramBox` with `Attachment` (`DiagramAttachment?`: `Side` and `Ratio` from 0 to 1), its place on the frame of its parent tree group |
 | `DiagramGroup` | A `DiagramBox` with `Kind` (`DiagramGroupKind`: `Tree` or `Overlay`) and `MemberIds`. Overlay groups have no `Bounds` or `ParentId` of their own; their `Bounds` is computed |
 | `DiagramLink` | A `DiagramElement` with `Source`, `Target` (`DiagramLinkEnd` with `ElementId` and `PortId`), `Route` (`DiagramPoint` list), `RouteState` (`DiagramRouteState`: `Provisional`, `Routed` or `Failed`), `RouteError`, `Label`, `Texts`, `LabelPositions` (`DiagramLinkLabelPosition` by slot name: `Along`, a ratio of the length at `Middle` and the distance from the end at `Source` and `Target`, and `Offset`), `Look` (`DiagramLinkLook`), `Locked`, `Permissions` |
 | `DiagramBoxLook` | `Fill`, `Stroke`, `StrokeWidth`, `Dash`, `TextColor`. `null` uses the look of the type |
@@ -238,7 +238,7 @@ An immutable record.
 |---|---|
 | `DiagramType` | The abstract base of the types: `Name`, `DisplayName`, `Category`, `SearchWords`, `DataType` (`JsonTypeInfo?`), `DefaultData`, `GetReferences` (the shared item IDs in the data), `Permissions` (all by default) |
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
-| `DiagramNodeType` | A `DiagramBoxType` |
+| `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent) |
 | `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Sizing` (`DiagramGroupSizing`: `Manual` or `Content`), `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers` and `FillHitTest` |
 | `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
@@ -278,9 +278,9 @@ An immutable record.
 | Name | Description |
 |---|---|
 | `DiagramIconSet` | `Prefix` and `Icons` |
-| `DiagramIcon` | `Id`, `Body` (the SVG content), `Load` (a function that reads the SVG file, used in place of `Body` the first time the icon is shown), `Width`, `Height`, `Name`, `Category`, `SearchWords` |
+| `DiagramIcon` | `Id`, `Body` (the SVG content), `Load` (a function that reads the SVG file, used in place of `Body` the first time the icon is shown), `DarkBody` and `DarkLoad` (the same for dark backgrounds, shown under `.mussel-dark`), `Width`, `Height`, `Name`, `Category`, `SearchWords` |
 | `DiagramIconImport.FromIconify(stream)` | Reads Iconify JSON, following aliases of aliases |
-| `DiagramIconImport.FromZip(stream, prefix, map)`, `FromFolder(path, prefix, map)` | Reads SVG files. `map` makes `DiagramIconInfo` (`Id`, `Name`, `Category`) from a relative path, or `null` to skip the file |
+| `DiagramIconImport.FromZip(stream, prefix, map)`, `FromFolder(path, prefix, map)` | Reads SVG files. `map` makes `DiagramIconInfo` (`Id`, `Name`, `Category`, and `Dark` for the form for dark backgrounds of the icon with the same `Id`) from a relative path, or `null` to skip the file |
 | `DiagramIconImport.FromFiles(paths, read, prefix, map)` | Lists SVG files without reading them and returns a `DiagramIconSet`. `read(path, cancellationToken)` returns the text of a file the first time its icon is shown |
 | `DiagramIconImport.CreateNodeTypes(set, baseType, filter)`, `CreateGroupTypes(set, baseType, filter)` | A type per icon, named `prefix:ID` |
 
@@ -330,8 +330,8 @@ On links, badges line up at the middle of the route, after a label on the line t
 
 | Element | Fields |
 |---|---|
-| Node | `id`, `type`, `x`, `y`, `width`, `height`, `parent`, `label`, `texts`, `icon`, `look`, `data`, `locked`, `permissions` |
-| Group | The fields of a node, and `kind` (`tree` or `overlay`) and `members`. An overlay group has no `x`, `y`, `width`, `height` or `parent` |
+| Node | `id`, `type`, `x`, `y`, `width`, `height`, `parent`, `attachment` (`side`: `top`, `right`, `bottom` or `left`, and `ratio`), `label`, `texts`, `icon`, `look`, `data`, `locked`, `permissions` |
+| Group | The fields of a node except `attachment`, and `kind` (`tree` or `overlay`) and `members`. An overlay group has no `x`, `y`, `width`, `height` or `parent` |
 | Link | `id`, `type`, `source`, `target` (`element` and `port`), `route` (points as `[x, y]`, only when routed), `label`, `texts`, `labelPositions` (`along`, `x` and `y` by slot name), `look`, `data`, `locked`, `permissions` |
 | Shared item | `id`, `type`, `label`, `data` |
 
@@ -440,4 +440,4 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 
 ## 🚧 Not supported yet
 
-Automatic layout, editing waypoints, labels of nodes and groups that move on their own, elements on group frames, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, keyboard navigation between elements, screen readers, hover-only ports, page frames, and switching icons for dark backgrounds.
+Automatic layout, editing waypoints, labels of nodes and groups that move on their own, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, keyboard navigation between elements, screen readers, hover-only ports, and page frames.

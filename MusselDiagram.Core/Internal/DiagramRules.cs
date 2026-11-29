@@ -94,6 +94,11 @@ internal static class DiagramRules
         return null;
     }
 
+    public static DiagramReason? CheckAttachment(DiagramSnapshot snapshot, SchemaIndex index, string typeName, string? parentId) =>
+        (index.FindBoxType(typeName) is null or DiagramNodeType { Attachable: true }) && (parentId is not null) && (snapshot.Find(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree })
+            ? null
+            : Reason(DiagramReasonKind.Nesting);
+
     public static DiagramReason? CheckNesting(DiagramSnapshot snapshot, SchemaIndex index, string? elementId, string typeName, string? parentId)
     {
         var type = (elementId is not null) && (snapshot.Find(elementId) is DiagramBox box) ? index.FindBoxType(box) : index.FindBoxType(typeName);

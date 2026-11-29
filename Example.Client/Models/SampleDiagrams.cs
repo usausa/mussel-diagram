@@ -75,7 +75,7 @@ public static class SampleDiagrams
                 CreateContent = static c => new DiagramContent { Label = c.Value ?? $"星 {c.Snapshot.Nodes.Count(x => x.Type == "star") + 1}" }
             },
             IconNode("triangle", "三角", "sample:triangle") with { GetTooltip = static box => box.Label is null ? null : $"三角: {box.Label}" },
-            IconNode("pin", "ピン", "sample:pin")
+            IconNode("pin", "ピン", "sample:pin") with { Attachable = true }
         ],
         GroupTypes =
         [
@@ -124,6 +124,7 @@ public static class SampleDiagrams
         diagram.Add(Group("left", "dashed", 180, 100, 270, 300, "group", "点線のグループ 1"));
         diagram.Add(Group("right", "dashed", 470, 100, 270, 300, "group", "点線のグループ 2"));
         diagram.Add(Icon("pin", "pin", 46, 156, "frame", "ピン"));
+        diagram.Add(Icon("gate", "pin", 436, 36, "group", "入口") with { Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
         diagram.Add(Icon("star1", "star", 226, 146, "left", "星 1"));
         diagram.Add(Icon("star2", "star", 226, 276, "left", "星 2"));
         diagram.Add(Icon("triangle", "triangle", 576, 206, "right", "長いラベルは 2 行まで折り返します"));

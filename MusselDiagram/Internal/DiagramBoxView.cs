@@ -91,10 +91,11 @@ internal sealed class DiagramBoxView : ComponentBase
         var iconUrl = (icon is not null) && (iconId is null) && IconUrls.IsAllowed(icon) ? icon : null;
         var iconSize = isGroup ? header?.IconSize ?? LabelLayout.HeaderIconSize : 0;
         var (iconX, iconY) = isGroup && (form == DiagramHeaderForm.TopCenter) ? ((width - iconSize) / 2, -iconSize / 2) : (0, 0);
+        var dark = (iconId is not null) && Context.HasDarkIcon(icon!);
         if (iconId is not null)
         {
             builder.OpenElement(20, "use");
-            builder.AddAttribute(21, "class", "mussel-diagram-icon");
+            builder.AddAttribute(21, "class", dark ? "mussel-diagram-icon mussel-diagram-icon-light" : "mussel-diagram-icon");
             builder.AddAttribute(22, "href", $"#{iconId}");
             if (iconX != 0)
             {
@@ -109,6 +110,10 @@ internal sealed class DiagramBoxView : ComponentBase
             builder.AddAttribute(25, "width", Svg.Number(isGroup ? iconSize : width));
             builder.AddAttribute(26, "height", Svg.Number(isGroup ? iconSize : height));
             builder.CloseElement();
+            if (dark)
+            {
+                Svg.AddDarkIcon(builder, 35, "mussel-diagram-icon mussel-diagram-icon-dark", iconId, iconX, iconY, isGroup ? iconSize : width, isGroup ? iconSize : height);
+            }
         }
         else if (iconUrl is not null)
         {

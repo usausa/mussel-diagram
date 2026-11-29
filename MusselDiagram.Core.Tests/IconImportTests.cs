@@ -715,6 +715,66 @@ public sealed class IconImportTests
     }
 
     [Fact]
+    public void DarkFilesInAZipAreKeptWithTheIconsOfTheSameId()
+    {
+        var zip = Zip(("cloud.svg", Gradient), ("cloud_Dark.svg", Gradient), ("alone_Dark.svg", Square));
+
+        var result = DiagramIconImport.FromZip(zip, "aws", DarkMap);
+
+        var icon = Assert.Single(result.IconSet.Icons);
+        Assert.Equal("cloud", icon.Id);
+        Assert.Contains("id=\"aws-cloud-g\"", icon.Body, StringComparison.Ordinal);
+        Assert.Contains("id=\"aws-cloud_x002D_dark-g\"", icon.DarkBody, StringComparison.Ordinal);
+        Assert.Equal(icon.DarkBody, SvgSanitizer.DarkContent(result.IconSet, icon)!.Body);
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void AnUnreadableDarkFileInAFolderIsReportedAndTheIconStays()
+    {
+        var folder = Directory.CreateTempSubdirectory("mussel-diagram-icons-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "cloud.svg"), Square);
+            File.WriteAllText(Path.Combine(folder, "cloud_Dark.svg"), "<svg><g></svg>");
+
+            var result = DiagramIconImport.FromFolder(folder, "aws", DarkMap);
+
+            var icon = Assert.Single(result.IconSet.Icons);
+            Assert.Null(icon.DarkBody);
+            Assert.Equal(DiagramIssueKind.UnreadableIcon, Assert.Single(result.Issues).Kind);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public async Task ListedDarkFilesAreReadWhenTheirFormIsLoaded()
+    {
+        var reads = new List<string>();
+        var set = DiagramIconImport.FromFiles(
+            ["a/cloud.svg", "b/cloud_Dark.svg", "c/alone_Dark.svg"],
+            (path, _) =>
+            {
+                reads.Add(path);
+                return Task.FromResult<string?>(Gradient);
+            },
+            "aws",
+            DarkMap);
+
+        var icon = Assert.Single(set.Icons);
+        Assert.NotNull(icon.DarkLoad);
+        Assert.Empty(reads);
+
+        var dark = await SvgSanitizer.LoadDarkAsync(set, icon, CancellationToken.None);
+
+        Assert.Equal(["b/cloud_Dark.svg"], reads);
+        Assert.Contains("id=\"aws-cloud_x002D_dark-g\"", dark!.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TypesAreMadeForEachIcon()
     {
         var set = new DiagramIconSet { Prefix = "aws", Icons = [new DiagramIcon { Id = "Arch_Amazon-EC2", Body = "<path/>", Name = "Amazon EC2", Category = "Compute" }] };
@@ -726,6 +786,14 @@ public sealed class IconImportTests
     }
 
     private const string Square = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\"><rect width=\"64\" height=\"64\"/></svg>";
+
+    private const string Gradient = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><linearGradient id=\"g\"/><rect fill=\"url(#g)\"/></svg>";
+
+    private static DiagramIconInfo DarkMap(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        return name.EndsWith("_Dark", StringComparison.Ordinal) ? new DiagramIconInfo(name[..^5]) { Dark = true } : new DiagramIconInfo(name);
+    }
 
     private static void Encrypt(byte[] bytes, byte[] signature, int offset, int flags)
     {

@@ -35,12 +35,12 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
         await Expect(web.Locator("use.mussel-diagram-icon")).ToHaveCountAsync(1);
         await Expect(web).Not.ToHaveClassAsync(new Regex("mussel-diagram-unregistered"));
         await Expect(view.Locator("g.mussel-diagram-group[data-id='vpc'] use.mussel-diagram-icon")).ToHaveCountAsync(1);
-        await Expect(view.Locator("g.mussel-diagram-group[data-id='cloud'] use.mussel-diagram-icon")).ToHaveCountAsync(1);
-        await Expect(Symbols(view)).ToHaveCountAsync(5);
+        await Expect(view.Locator("g.mussel-diagram-group[data-id='cloud'] use.mussel-diagram-icon")).ToHaveCountAsync(2);
+        await Expect(Symbols(view)).ToHaveCountAsync(6);
         await opened.Page.Locator(".mussel-diagram-palette input").FillAsync("Amazon EC2");
         await Expect(opened.Page.Locator(".mussel-diagram-palette-item")).ToHaveCountAsync(2);
         await Expect(opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='aws:Res_Amazon-EC2_Instance']")).ToHaveTextAsync("Amazon EC2 Instance");
-        await Expect(Symbols(view)).ToHaveCountAsync(6);
+        await Expect(Symbols(view)).ToHaveCountAsync(7);
     }
 
     [Theory]
@@ -158,11 +158,11 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
             opened = await app.OpenAsync("aws", mode);
             var view = opened.View;
             await Expect(view.Locator("g.mussel-diagram-node[data-id='web-a']")).Not.ToHaveClassAsync(new Regex("mussel-diagram-unregistered"));
-            await Expect(Symbols(view)).ToHaveCountAsync(5);
+            await Expect(Symbols(view)).ToHaveCountAsync(6);
 
             await opened.Page.Locator(".mussel-diagram-palette input").FillAsync("Amazon EC2");
             await Expect(opened.Page.Locator(".mussel-diagram-palette-item")).ToHaveCountAsync(2);
-            await Expect(Symbols(view)).ToHaveCountAsync(6);
+            await Expect(Symbols(view)).ToHaveCountAsync(7);
 
             await view.FocusAsync();
             await opened.Page.Keyboard.PressAsync("Control+Enter");
@@ -171,7 +171,7 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
             await picker.Locator("input").FillAsync("Amazon S3");
             var item = picker.Locator(".mussel-diagram-picker-item");
             await Expect(item).ToHaveCountAsync(1);
-            await Expect(Symbols(view)).ToHaveCountAsync(7);
+            await Expect(Symbols(view)).ToHaveCountAsync(8);
             var id = await item.GetAttributeAsync("data-icon");
             await Expect(view.Locator($".mussel-diagram-canvas > defs > symbol[id='{id}'] rect[fill='#7AA116']")).ToHaveCountAsync(1);
         }
@@ -179,6 +179,110 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
         {
             app.RemoveAwsIcons();
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheDarkFormOfAnIconShowsOnADarkBackground(string mode)
+    {
+        app.ProvideAwsIcons(PackageFiles());
+        try
+        {
+            opened = await app.OpenAsync("aws", mode);
+            var view = opened.View;
+            var light = view.Locator("g.mussel-diagram-group[data-id='cloud'] use.mussel-diagram-icon-light");
+            var dark = view.Locator("g.mussel-diagram-group[data-id='cloud'] use.mussel-diagram-icon-dark");
+            await Expect(light).ToHaveCSSAsync("display", "inline");
+            await Expect(dark).ToHaveCSSAsync("display", "none");
+            var id = (await dark.GetAttributeAsync("href"))![1..];
+            await Expect(view.Locator($".mussel-diagram-canvas > defs > symbol[id='{id}'] rect[fill='#FFFFFF']")).ToHaveCountAsync(1);
+
+            await opened.Page.Locator("button[aria-label='暗い配色']").ClickAsync();
+
+            await Expect(light).ToHaveCSSAsync("display", "none");
+            await Expect(dark).ToHaveCSSAsync("display", "inline");
+        }
+        finally
+        {
+            app.RemoveAwsIcons();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ResourcesArePlacedOnTheFrameOfAGroupWithTheBackgroundBehind(string mode)
+    {
+        app.ProvideAwsIcons(PackageFiles());
+        try
+        {
+            opened = await app.OpenAsync("aws", mode);
+            var page = opened.Page;
+            var view = opened.View;
+            var vpc = view.Locator("g.mussel-diagram-group[data-id='vpc']");
+            await Expect(view.Locator("g.mussel-diagram-node[data-id='web-a']")).Not.ToHaveClassAsync(new Regex("mussel-diagram-unregistered"));
+            await Expect(view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+            await page.Locator(".mussel-diagram-palette input").FillAsync("Amazon EC2");
+            var item = page.Locator(".mussel-diagram-palette-item[data-mussel-type='aws:Res_Amazon-EC2_Instance']");
+            await Expect(item).ToBeVisibleAsync();
+            var (fromX, fromY) = await CenterAsync(item);
+            var frame = await vpc.Locator("> rect.mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The frame is not shown.");
+
+            await page.Mouse.MoveAsync(fromX, fromY);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync(frame.X + (frame.Width * 0.75f), frame.Y + 6, new() { Steps = 12 });
+            await Expect(vpc).ToHaveAttributeAsync("data-drop-target", string.Empty);
+            await page.Mouse.UpAsync();
+
+            var placed = view.Locator("g.mussel-diagram-node[data-type='aws:Res_Amazon-EC2_Instance']");
+            await Expect(placed).ToHaveCountAsync(1);
+            await Expect(placed).ToHaveAttributeAsync("style", new Regex(@"--mussel-diagram-shape-fill: var\(--mussel-diagram-background\);"));
+            var (_, centerY) = await CenterAsync(placed.Locator("> rect.mussel-diagram-shape"));
+            Assert.True(Math.Abs(centerY - frame.Y) < 1.5, $"The resource is centered at {centerY}, not on the frame at {frame.Y}.");
+        }
+        finally
+        {
+            app.RemoveAwsIcons();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task CalloutsTakeTheNextNumberAndAreNumberedAgain(string mode)
+    {
+        opened = await app.OpenAsync("aws", mode);
+        var page = opened.Page;
+        var view = opened.View;
+        var callouts = view.Locator("g.mussel-diagram-node[data-type='aws-callout-large']");
+        var second = view.Locator("g.mussel-diagram-node[data-id='step-2'] > text.mussel-diagram-label");
+        await Expect(callouts).ToHaveCountAsync(2);
+        await Expect(view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var item = page.Locator(".mussel-diagram-palette-item[data-mussel-type='aws-callout-large']");
+        await item.ScrollIntoViewIfNeededAsync();
+        var (fromX, fromY) = await CenterAsync(item);
+        var area = await view.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+
+        await page.Mouse.MoveAsync(fromX, fromY);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(area.X + area.Width - 40, area.Y + area.Height - 40, new() { Steps = 12 });
+        await page.Mouse.UpAsync();
+
+        await Expect(callouts).ToHaveCountAsync(3);
+        var added = view.Locator("g.mussel-diagram-node[data-type='aws-callout-large'][data-selected]");
+        await Expect(added.Locator("> text.mussel-diagram-label")).ToHaveAttributeAsync("data-label", "3");
+        var addedId = await added.GetAttributeAsync("data-id");
+
+        var (stepX, stepY) = await CenterAsync(view.Locator("g.mussel-diagram-node[data-id='step-1'] > .mussel-diagram-shape"));
+        await page.Mouse.ClickAsync(stepX, stepY);
+        await page.Keyboard.PressAsync("Delete");
+        await Expect(callouts).ToHaveCountAsync(2);
+        await page.Locator("[data-action='renumber']").ClickAsync();
+
+        var last = view.Locator($"g.mussel-diagram-node[data-id='{addedId}'] > text.mussel-diagram-label");
+        await Expect(second).ToHaveAttributeAsync("data-label", "1");
+        await Expect(last).ToHaveAttributeAsync("data-label", "2");
+        await page.Locator("[data-action='undo']").ClickAsync();
+        await Expect(second).ToHaveAttributeAsync("data-label", "2");
+        await Expect(last).ToHaveAttributeAsync("data-label", "3");
     }
 
     [Theory]

@@ -10,6 +10,12 @@ public static class AwsDiagrams
 
     private const string GroupCategory = "aws-groups";
 
+    private const string CalloutCategory = "aws-callouts";
+
+    private const string LargeCallout = "aws-callout-large";
+
+    private const string SmallCallout = "aws-callout-small";
+
     private static readonly DiagramTextFormat GroupName = new() { FontFamily = "Arial, sans-serif", FontSize = 16, Color = "var(--example-aws-text)" };
 
     private static readonly DiagramTextFormat IconName = new() { FontFamily = "Arial, sans-serif", FontSize = 16, Color = "var(--example-aws-text)" };
@@ -21,6 +27,12 @@ public static class AwsDiagrams
     private static readonly DiagramGroupHeader CenterName = new() { Form = DiagramHeaderForm.NameOnly, NameAlignment = DiagramTextAlignment.Center, NameTop = 9.6 };
 
     private static readonly DiagramGroupHeader LeftName = new() { Form = DiagramHeaderForm.NameOnly, NameLeft = 9.6, NameTop = 9.6 };
+
+    private static readonly DiagramNodeType[] Callouts =
+    [
+        Callout(LargeCallout, "Numbered callout (large)", 34.56, 18.67),
+        Callout(SmallCallout, "Numbered callout (small)", 28.8, 14.67)
+    ];
 
     private static readonly GroupStyle[] Groups =
     [
@@ -70,41 +82,29 @@ public static class AwsDiagrams
         var segments = path.Split('/');
         var file = segments[^1];
         if (!file.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) || file.StartsWith("._", StringComparison.Ordinal) ||
-            segments.Any(static x => x.Equals("__MACOSX", StringComparison.Ordinal) || x.EndsWith("_Dark", StringComparison.Ordinal)))
+            segments.Any(static x => x.Equals("__MACOSX", StringComparison.Ordinal)))
         {
             return null;
         }
 
         var stem = file[..^4];
-        if (stem.EndsWith("_Dark", StringComparison.Ordinal) || stem.StartsWith("Arch-Category_", StringComparison.Ordinal))
+        if (stem.StartsWith("Arch-Category_", StringComparison.Ordinal))
         {
             return null;
         }
 
-        if (stem.EndsWith("_Light", StringComparison.Ordinal))
+        var dark = segments[..^1].Any(static x => x.EndsWith("_Dark", StringComparison.Ordinal));
+        if (stem.EndsWith("_Dark", StringComparison.Ordinal))
+        {
+            stem = stem[..^5];
+            dark = true;
+        }
+        else if (stem.EndsWith("_Light", StringComparison.Ordinal))
         {
             stem = stem[..^6];
         }
 
-        if (stem.StartsWith("Arch_", StringComparison.Ordinal) && stem.EndsWith("_64", StringComparison.Ordinal))
-        {
-            var id = stem[..^3];
-            return new DiagramIconInfo(id, Words(id[5..]), FolderCategory(segments, "Arch_"));
-        }
-
-        if (stem.StartsWith("Res_", StringComparison.Ordinal) && stem.EndsWith("_48", StringComparison.Ordinal))
-        {
-            var id = stem[..^3];
-            return new DiagramIconInfo(id, Words(id[4..]), FolderCategory(segments, "Res_"));
-        }
-
-        if (stem.EndsWith("_32", StringComparison.Ordinal) && segments.Any(static x => x.Contains("Group-Icons", StringComparison.Ordinal)))
-        {
-            var id = stem[..^3];
-            return new DiagramIconInfo(id, Words(id), GroupCategory);
-        }
-
-        return null;
+        return MapStem(segments, stem) is { } info ? info with { Dark = dark } : null;
     }
 
     public static DiagramSchema CreateSchema(DiagramIconSet? icons)
@@ -120,8 +120,14 @@ public static class AwsDiagrams
             Permissions = DiagramPermissions.All & ~DiagramPermissions.Resize,
             ConnectsAsWhole = true
         };
-        var resource = service with { Name = "aws-resource", Size = new DiagramSize(48, 48) };
-        var nodes = icons is null
+        var resource = service with
+        {
+            Name = "aws-resource",
+            Size = new DiagramSize(48, 48),
+            Look = new DiagramLook { Fill = "var(--mussel-diagram-background)", Stroke = "none" },
+            Attachable = true
+        };
+        var iconTypes = icons is null
             ? []
             : DiagramIconImport.CreateNodeTypes(icons, service, static x => x.Id.StartsWith("Arch_", StringComparison.Ordinal))
                 .AddRange(DiagramIconImport.CreateNodeTypes(icons, resource, static x => x.Id.StartsWith("Res_", StringComparison.Ordinal)));
@@ -147,7 +153,7 @@ public static class AwsDiagrams
         groups[scaling] = groups[scaling] with { Kind = DiagramGroupKind.Overlay };
         return new DiagramSchema
         {
-            NodeTypes = nodes,
+            NodeTypes = [.. Callouts, .. iconTypes],
             GroupTypes = [.. groups],
             LinkTypes =
             [
@@ -168,7 +174,8 @@ public static class AwsDiagrams
             Categories =
             [
                 new DiagramCategory { Name = GroupCategory, DisplayName = "Groups" },
-                .. nodes.Select(static x => x.Category).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(static x => new DiagramCategory { Name = x, DisplayName = x, Collapsed = true })
+                new DiagramCategory { Name = CalloutCategory, DisplayName = "Numbered callouts" },
+                .. iconTypes.Select(static x => x.Category).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(static x => new DiagramCategory { Name = x, DisplayName = x, Collapsed = true })
             ],
             IconSets = icons is null ? [] : [icons]
         };
@@ -197,9 +204,71 @@ public static class AwsDiagrams
         diagram.Connect(Link("web-a-db", "web-a", "db-a", "aws-arrow") with { Label = "MySQL:3306" });
         diagram.Connect(Link("web-c-db", "web-c", "db-a", "aws-arrow"));
         diagram.Connect(Link("db-replication", "db-a", "db-c", "aws-two-way"));
+        diagram.Add(new DiagramNode { Id = "step-1", Type = LargeCallout, Bounds = new DiagramRect(494, 180, 34.56, 34.56), ParentId = "vpc", Label = "1" });
+        diagram.Add(new DiagramNode { Id = "step-2", Type = LargeCallout, Bounds = new DiagramRect(264, 390, 34.56, 34.56), ParentId = "public-a", Label = "2" });
         diagram.ClearHistory();
         return diagram;
     }
+
+    public static void Renumber(Diagram diagram)
+    {
+        var callouts = diagram.Snapshot.Nodes.Where(static x => IsCallout(x.Type)).OrderBy(static x => NumberOf(x.Label) ?? Int32.MaxValue).ToList();
+        using (diagram.BeginUpdate())
+        {
+            for (var i = 0; i < callouts.Count; i++)
+            {
+                var label = (i + 1).ToString(CultureInfo.InvariantCulture);
+                if (!String.Equals(callouts[i].Label, label, StringComparison.Ordinal))
+                {
+                    diagram.Replace(callouts[i] with { Label = label });
+                }
+            }
+        }
+    }
+
+    private static DiagramIconInfo? MapStem(string[] segments, string stem)
+    {
+        if (stem.StartsWith("Arch_", StringComparison.Ordinal) && stem.EndsWith("_64", StringComparison.Ordinal))
+        {
+            var id = stem[..^3];
+            return new DiagramIconInfo(id, Words(id[5..]), FolderCategory(segments, "Arch_"));
+        }
+
+        if (stem.StartsWith("Res_", StringComparison.Ordinal) && stem.EndsWith("_48", StringComparison.Ordinal))
+        {
+            var id = stem[..^3];
+            return new DiagramIconInfo(id, Words(id[4..]), FolderCategory(segments, "Res_"));
+        }
+
+        if (stem.EndsWith("_32", StringComparison.Ordinal) && segments.Any(static x => x.Contains("Group-Icons", StringComparison.Ordinal)))
+        {
+            var id = stem[..^3];
+            return new DiagramIconInfo(id, Words(id), GroupCategory);
+        }
+
+        return null;
+    }
+
+    private static DiagramNodeType Callout(string name, string displayName, double size, double fontSize) =>
+        new()
+        {
+            Name = name,
+            DisplayName = displayName,
+            Category = CalloutCategory,
+            Size = new DiagramSize(size, size),
+            Look = new DiagramLook { Shape = DiagramShape.Ellipse, Fill = "var(--example-aws-callout)", Stroke = "none" },
+            Slots = [new DiagramLabelSlot { Name = "number", MaxLines = 1, Format = new DiagramTextFormat { FontFamily = "Arial, sans-serif", FontSize = fontSize, FontWeight = "bold", Color = "var(--example-aws-callout-text)" } }],
+            Permissions = DiagramPermissions.All & ~(DiagramPermissions.Resize | DiagramPermissions.Connect),
+            CreateContent = static x => new DiagramContent { Label = x.Value ?? NextNumber(x.Snapshot).ToString(CultureInfo.InvariantCulture) }
+        };
+
+    private static bool IsCallout(string type) => type is LargeCallout or SmallCallout;
+
+    private static int NextNumber(DiagramSnapshot snapshot) =>
+        snapshot.Nodes.Where(static x => IsCallout(x.Type)).Select(static x => NumberOf(x.Label) ?? 0).DefaultIfEmpty().Max() + 1;
+
+    private static int? NumberOf(string? label) =>
+        Int32.TryParse(label, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
 
     private static string? FindIcon(DiagramIconSet? icons, string[] names)
     {
@@ -217,7 +286,9 @@ public static class AwsDiagrams
     private static string Words(string name) => name.Replace('-', ' ').Replace('_', ' ');
 
     private static string? FolderCategory(string[] segments, string prefix) =>
-        segments[..^1].LastOrDefault(x => x.StartsWith(prefix, StringComparison.Ordinal)) is { } folder ? Words(folder[prefix.Length..]) : null;
+        segments[..^1].LastOrDefault(x => x.StartsWith(prefix, StringComparison.Ordinal) && !x.EndsWith("_Light", StringComparison.Ordinal) && !x.EndsWith("_Dark", StringComparison.Ordinal)) is { } folder
+            ? Words(folder[prefix.Length..])
+            : null;
 
     private static DiagramGroup Group(string id, string type, double x, double y, double width, double height, string? parentId, string label, string? note = null) =>
         new()

@@ -103,6 +103,9 @@ internal static class Clipboard
                 case DiagramGroup { Kind: DiagramGroupKind.Overlay } group:
                     added.Add(group with { Id = map[group.Id], MemberIds = [.. group.MemberIds.Select(x => map[x])] });
                     break;
+                case DiagramNode { Attachment: not null } attached when !IsCopied(attached.ParentId):
+                    added.Add(attached with { Id = map[attached.Id], ParentId = ParentOf(attached), Bounds = attached.Bounds.Offset(offset), Attachment = null });
+                    break;
                 case DiagramBox box:
                     added.Add(box with { Id = map[box.Id], ParentId = ParentOf(box), Bounds = box.Bounds.Offset(offset) });
                     break;

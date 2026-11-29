@@ -51,6 +51,15 @@ internal sealed record DiagramJsonBox
     public IReadOnlyList<string>? Permissions { get; init; }
 
     public IReadOnlyList<string>? Members { get; init; }
+
+    public DiagramJsonAttachment? Attachment { get; init; }
+}
+
+internal sealed record DiagramJsonAttachment
+{
+    public string? Side { get; init; }
+
+    public double Ratio { get; init; }
 }
 
 internal sealed record DiagramJsonBoxLook

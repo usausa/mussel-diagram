@@ -66,9 +66,10 @@ public sealed partial class MusselDiagramView
     [Parameter]
     public EventCallback<DiagramReconnectedEventArgs> Reconnected { get; set; }
 
-    internal Task<ScriptCommitResult> CommitMoveAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal Task<ScriptCommitResult> CommitMoveAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null)
     {
         Splice? split = null;
+        DiagramNode? placed = null;
         return CommitAsync(
             DiagramOperation.Move,
             rejectionsSeen,
@@ -78,7 +79,16 @@ public sealed partial class MusselDiagramView
             {
                 var reason = CheckMove(ids, offset, startVersion) ?? (reparent ? CheckParent(ids, parentId) : null) ??
                     (StayRules.Allows(Snapshot, Diagram.Index, ids, offset) ? null : Reason(DiagramReasonKind.Nesting));
-                var splits = (reason is null) && (splitLinkId is not null);
+                var node = ids.Length == 1 ? Snapshot.Find(ids[0]) as DiagramNode : null;
+                if ((reason is null) && (attachment is not null))
+                {
+                    reason = node is null ? Reason(DiagramReasonKind.Changed) : DiagramRules.CheckAttachment(Snapshot, Diagram.Index, node.Type, reparent ? parentId : node.ParentId);
+                }
+
+                placed = (reason is null) && (node is not null) && ((attachment is not null) || (node.Attachment is not null))
+                    ? node with { ParentId = reparent ? parentId : node.ParentId, Attachment = attachment, Bounds = attachment is null ? node.Bounds.Offset(offset) : node.Bounds }
+                    : null;
+                var splits = (reason is null) && (splitLinkId is not null) && (placed is null);
                 if (splits)
                 {
                     reason = (ids.Length == 1) && (Snapshot.GetLinks(ids[0]).Length == 0) ? CheckSplit(splitLinkId, startVersion) : Reason(DiagramReasonKind.Changed);
@@ -106,6 +116,12 @@ public sealed partial class MusselDiagramView
             {
                 using (Diagram.BeginUpdate(null, DiagramChangeOrigin.User))
                 {
+                    if (placed is not null)
+                    {
+                        Diagram.Replace(placed);
+                        return;
+                    }
+
                     Diagram.Move(ids, offset);
                     if (reparent)
                     {

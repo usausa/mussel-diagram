@@ -18,6 +18,10 @@ internal sealed class IconSymbols : IDisposable
 
     private readonly Dictionary<DiagramIcon, Task> loading = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<DiagramIcon, IconContent?> darkContents = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<DiagramIcon, Task> darkLoading = new(ReferenceEqualityComparer.Instance);
+
     private RenderContext? context;
 
     private ImmutableArray<IconSymbol>? symbols;
@@ -72,7 +76,7 @@ internal sealed class IconSymbols : IDisposable
         }
     }
 
-    public Task WhenLoadedAsync() => Task.WhenAll(loading.Values);
+    public Task WhenLoadedAsync() => Task.WhenAll(loading.Values.Concat(darkLoading.Values));
 
     private bool Start(string reference)
     {
@@ -81,9 +85,10 @@ internal sealed class IconSymbols : IDisposable
             return false;
         }
 
+        var dark = StartDark(entry);
         if (contents.TryGetValue(entry.Icon, out var content))
         {
-            return content is not null;
+            return (content is not null) || dark;
         }
 
         if (entry.Icon.Load is null)
@@ -102,6 +107,46 @@ internal sealed class IconSymbols : IDisposable
         }
 
         return false;
+    }
+
+    private bool StartDark(IconEntry entry)
+    {
+        var icon = entry.Icon;
+        if (darkContents.ContainsKey(icon) || ((icon.DarkBody is null) && (icon.DarkLoad is null)))
+        {
+            return false;
+        }
+
+        if (icon.DarkLoad is null)
+        {
+            darkContents[icon] = SvgSanitizer.DarkContent(entry.Set, icon);
+            return true;
+        }
+
+        if (!disposed && !darkLoading.ContainsKey(icon))
+        {
+            var task = LoadDarkAsync(entry);
+            if (!task.IsCompleted)
+            {
+                darkLoading[icon] = task;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task LoadDarkAsync(IconEntry entry)
+    {
+        var content = await SvgSanitizer.LoadDarkAsync(entry.Set, entry.Icon, cancellation.Token).ConfigureAwait(false);
+        await invoke(() =>
+        {
+            darkLoading.Remove(entry.Icon);
+            darkContents[entry.Icon] = content;
+            if (content is not null)
+            {
+                Invalidate();
+            }
+        }).ConfigureAwait(false);
     }
 
     private async Task LoadAsync(IconEntry entry)
@@ -130,9 +175,19 @@ internal sealed class IconSymbols : IDisposable
         var builder = ImmutableArray.CreateBuilder<IconSymbol>();
         foreach (var reference in wanted)
         {
-            if ((context?.FindIcon(reference) is { } entry) && contents.TryGetValue(entry.Icon, out var content) && (content is not null))
+            if (context?.FindIcon(reference) is not { } entry)
+            {
+                continue;
+            }
+
+            if (contents.TryGetValue(entry.Icon, out var content) && (content is not null))
             {
                 builder.Add(new IconSymbol(entry.Id, content.Width, content.Height, content.Body));
+            }
+
+            if (darkContents.TryGetValue(entry.Icon, out var dark) && (dark is not null))
+            {
+                builder.Add(new IconSymbol($"{entry.Id}-dark", dark.Width, dark.Height, dark.Body));
             }
         }
 

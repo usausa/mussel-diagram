@@ -425,6 +425,7 @@ const ARROW_SIZE = 7;
 const BAR_GAP = 32;
 const BAR_MARGIN = 8;
 const KEY_MENU_WINDOW = 1000;
+const ATTACH_DISTANCE = 16;
 const EDGE_ZONE = 40;
 const EDGE_SPEED = 16;
 const GRID_MINIMUM = 8;
@@ -582,6 +583,52 @@ export function elementBounds(table, ids) {
     const left = Math.min(...boxes.map((b) => b.x));
     const top = Math.min(...boxes.map((b) => b.y));
     return { x: left, y: top, width: Math.max(...boxes.map((b) => b.x + b.w)) - left, height: Math.max(...boxes.map((b) => b.y + b.h)) - top };
+}
+
+export function nearestOnFrame(frame, point) {
+    const ratioX = frame.w > 0 ? Math.min(Math.max((point.x - frame.x) / frame.w, 0), 1) : 0.5;
+    const ratioY = frame.h > 0 ? Math.min(Math.max((point.y - frame.y) / frame.h, 0), 1) : 0.5;
+    const x = frame.x + (frame.w * ratioX);
+    const y = frame.y + (frame.h * ratioY);
+    let best = null;
+    for (const option of [
+        { side: 'top', ratio: ratioX, x, y: frame.y },
+        { side: 'right', ratio: ratioY, x: frame.x + frame.w, y },
+        { side: 'bottom', ratio: ratioX, x, y: frame.y + frame.h },
+        { side: 'left', ratio: ratioY, x: frame.x, y },
+    ]) {
+        const distance = Math.hypot(point.x - option.x, point.y - option.y);
+        if (!best || (distance < best.distance)) {
+            best = { ...option, distance };
+        }
+    }
+    return best;
+}
+
+export function previewBox(width, height) {
+    let w = 18;
+    let h = 12;
+    if ((width > 0) && (height > 0) && Number.isFinite(width) && Number.isFinite(height)) {
+        if ((width * 12) >= (height * 18)) {
+            h = Math.max(18 * height / width, 2);
+        } else {
+            w = Math.max(12 * width / height, 2);
+        }
+    }
+    return { x: 12 - (w / 2), y: 12 - (h / 2), w, h };
+}
+
+export function attachmentPoint(frame, side, ratio) {
+    switch (side) {
+        case 'top':
+            return { x: frame.x + (frame.w * ratio), y: frame.y };
+        case 'right':
+            return { x: frame.x + frame.w, y: frame.y + (frame.h * ratio) };
+        case 'bottom':
+            return { x: frame.x + (frame.w * ratio), y: frame.y + frame.h };
+        default:
+            return { x: frame.x, y: frame.y + (frame.h * ratio) };
+    }
 }
 
 export function isMenuKey(name) {
@@ -1222,7 +1269,7 @@ export class DiagramTable {
     }
 
     innerBounds(id, padding) {
-        const children = (this.children.get(id) ?? []).map((child) => this.boxes.get(child)).filter((b) => b);
+        const children = (this.children.get(id) ?? []).map((child) => this.boxes.get(child)).filter((b) => b && !b.attachment);
         if (children.length === 0) {
             return null;
         }
@@ -1242,6 +1289,16 @@ function svg(name, attributes) {
         element.setAttribute(key, String(value));
     }
     return element;
+}
+
+function iconUses(type, attributes) {
+    if (!type.darkIcon) {
+        return [svg('use', { href: `#${type.icon}`, ...attributes })];
+    }
+    return [
+        svg('use', { class: 'mussel-diagram-icon-light', href: `#${type.icon}`, ...attributes }),
+        svg('use', { class: 'mussel-diagram-icon-dark', href: `#${type.icon}-dark`, ...attributes }),
+    ];
 }
 
 function shapeElement(type, bounds, attributes) {
@@ -3429,7 +3486,8 @@ class DiagramController {
             ids = [press.hit.id];
         }
         const movable = ids.filter((id) => this.table.boxes.get(id)?.movable);
-        const roots = this.table.outermost(movable, new Set(movable));
+        const outermost = this.table.outermost(movable, new Set(movable));
+        const roots = outermost.length > 1 ? outermost.filter((id) => !this.table.boxes.get(id)?.attachment) : outermost;
         if (roots.length === 0) {
             return false;
         }
@@ -3505,6 +3563,7 @@ class DiagramController {
             anchor,
             lines: this.snapLines(excluded),
             canReparent,
+            attachable: (rootBoxes.length === 1) && (rootBoxes[0].kind === 'node') && rootBoxes[0].registered && !!types[0]?.attachable,
             parent: canReparent ? [...parents][0] : undefined,
             rootTypes: rootBoxes.map((b) => b.type),
             stays: rootBoxes.filter((b, i) => types[i]?.stay && b.parent).map((b) => ({ box: b, parent: this.table.boxes.get(b.parent) })).filter((x) => x.parent && !this.schema.types.get(x.parent.type)?.content),
@@ -3558,10 +3617,16 @@ class DiagramController {
             dx = Math.min(Math.max(dx, minX), Math.max(minX, maxX));
             dy = Math.min(Math.max(dy, minY), Math.max(minY, maxY));
         }
+        drag.attach = drag.attachable && !drag.copy ? this.frameNear(drag.world, drag.rootTypes[0], drag.moving) : null;
+        if (drag.attach) {
+            const box = this.table.boxes.get(drag.roots[0]);
+            dx = drag.attach.x - (box.x + (box.w / 2));
+            dy = drag.attach.y - (box.y + (box.h / 2));
+        }
         drag.dx = dx;
         drag.dy = dy;
-        drag.snappedX = snapX.line !== null;
-        drag.snappedY = snapY.line !== null;
+        drag.snappedX = !drag.attach && (snapX.line !== null);
+        drag.snappedY = !drag.attach && (snapY.line !== null);
         if (drag.live) {
             this.placeMoved(drag);
         }
@@ -3580,7 +3645,7 @@ class DiagramController {
         const root = drag.roots.length === 1 ? this.table.boxes.get(drag.roots[0]) : null;
         const rect = this.root.getBoundingClientRect();
         const client = drag.point ? { x: drag.point.x + rect.left, y: drag.point.y + rect.top } : null;
-        const split = !drag.copy && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
+        const split = !drag.copy && !drag.attach && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
             ? this.spliceAt(client, { ...root, x: root.x + drag.dx, y: root.y + drag.dy, parent: drag.canReparent && (drag.target !== undefined) ? drag.target : root.parent }, root.id)
             : null;
         this.markSplit(drag, split);
@@ -3596,6 +3661,25 @@ class DiagramController {
     }
 
     updateDropTarget(drag) {
+        if (drag.attach) {
+            if (drag.nestBlocked) {
+                drag.nestBlocked = false;
+                this.setNotAllowed(false);
+                this.hideReason();
+            }
+            if (drag.target !== drag.attach.group) {
+                drag.target = drag.attach.group;
+                this.clearMarks();
+                this.mark(this.element(drag.target), 'data-drop-target');
+            }
+            drag.attachMarked = true;
+            return;
+        }
+        if (drag.attachMarked) {
+            drag.attachMarked = false;
+            drag.target = undefined;
+            this.clearMarks();
+        }
         if (!drag.canReparent) {
             drag.target = undefined;
             return;
@@ -3620,6 +3704,21 @@ class DiagramController {
         if ((target !== null) && (target !== drag.parent)) {
             this.mark(this.element(target), 'data-drop-target');
         }
+    }
+
+    frameNear(point, typeName, excluded) {
+        const reach = ATTACH_DISTANCE / this.view.zoom;
+        let best = null;
+        for (const box of this.table.boxes.values()) {
+            if ((box.kind !== 'group') || excluded?.has(box.id) || !canNest(this.schema, typeName, box)) {
+                continue;
+            }
+            const near = nearestOnFrame(box, point);
+            if ((near.distance <= reach) && (!best || (near.distance < best.distance))) {
+                best = { ...near, group: box.id };
+            }
+        }
+        return best;
     }
 
     placeMoved(drag) {
@@ -3695,19 +3794,22 @@ class DiagramController {
         this.placeMoved(drag);
         const reparent = drag.canReparent && (drag.target !== undefined) && (drag.target !== drag.parent);
         const parentId = reparent ? drag.target : null;
+        const attach = drag.attach;
         const previous = new Map();
         for (const id of drag.moving) {
             const box = this.table.boxes.get(id);
             if (box) {
                 previous.set(id, box);
-                const parent = reparent && drag.roots.includes(id) ? parentId : box.parent;
-                this.table.boxes.set(id, { ...box, x: box.x + drag.dx, y: box.y + drag.dy, parent });
+                const root = drag.roots.includes(id);
+                const parent = reparent && root ? parentId : box.parent;
+                const attachment = root && drag.attachable ? (attach ? { side: attach.side, ratio: attach.ratio } : null) : box.attachment;
+                this.table.boxes.set(id, { ...box, x: box.x + drag.dx, y: box.y + drag.dy, parent, attachment });
             }
         }
         if (reparent) {
             this.table.index();
         }
-        this.commit(drag, { saved: drag.saved, previous }, (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', drag.roots, drag.dx, drag.dy, reparent, parentId, splitLinkId, drag.startVersion, this.rejections, this.selectionArgument(), number));
+        this.commit(drag, { saved: drag.saved, previous }, (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', drag.roots, drag.dx, drag.dy, reparent, parentId, splitLinkId, drag.startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0));
     }
 
     finishCopy(drag) {
@@ -3730,13 +3832,16 @@ class DiagramController {
         if (!box?.resizable || !this.options.resizeEnabled) {
             return false;
         }
-        const links = this.table.linksOf([box.id]);
+        const attached = (this.table.children.get(box.id) ?? []).filter((id) => this.table.boxes.get(id)?.attachment);
+        const links = this.table.linksOf([box.id, ...attached]);
         const drag = {
             kind: 'resize',
             id: box.id,
             ...this.resizeBasis(box),
             handle: press.hit.handle,
             links,
+            attached: new Map(),
+            placed: new Map(),
             paths: new Map(),
             saved: new Map(),
             written: new Map(),
@@ -3744,6 +3849,16 @@ class DiagramController {
             rect: { x: box.x, y: box.y, w: box.w, h: box.h },
             startVersion: this.table.version,
         };
+        for (const id of attached) {
+            const element = this.element(id);
+            const set = this.badgeSet(id);
+            for (const target of [element, set]) {
+                if (target) {
+                    this.save(drag.saved, target, 'transform');
+                }
+            }
+            drag.attached.set(id, [element, set]);
+        }
         for (const link of links) {
             drag.paths.set(link.id, this.linkPaths(drag.saved, this.element(link.id), this.badgeSet(link.id)));
         }
@@ -3794,11 +3909,24 @@ class DiagramController {
             }
         }
         drag.rect = limitResize(edges, drag.handle, drag.limits);
-        const resized = { ...drag.box, ...drag.rect };
+        const placed = new Map([[drag.id, { ...drag.box, ...drag.rect }]]);
+        for (const [id, targets] of drag.attached) {
+            const child = this.table.boxes.get(id);
+            if (!child?.attachment) {
+                continue;
+            }
+            const point = attachmentPoint(drag.rect, child.attachment.side, child.attachment.ratio);
+            const moved = { ...child, x: point.x - (child.w / 2), y: point.y - (child.h / 2) };
+            placed.set(id, moved);
+            for (const target of targets) {
+                if (target) {
+                    writeAttribute(drag.written, target, 'transform', `translate(${formatNumber(moved.x)},${formatNumber(moved.y)})`, drag.saved);
+                }
+            }
+        }
+        drag.placed = placed;
         for (const link of drag.links) {
-            const source = link.source === drag.id ? resized : this.table.boxes.get(link.source);
-            const target = link.target === drag.id ? resized : this.table.boxes.get(link.target);
-            this.drawLink(link, source, target, drag.paths.get(link.id), drag.written, drag.saved);
+            this.drawLink(link, placed.get(link.source) ?? this.table.boxes.get(link.source), placed.get(link.target) ?? this.table.boxes.get(link.target), drag.paths.get(link.id), drag.written, drag.saved);
         }
         this.drawGuides(drag, drag.rect);
         this.layers.preview.replaceChildren(svg('rect', { class: 'mussel-diagram-resize-frame', x: drag.rect.x, y: drag.rect.y, width: drag.rect.w, height: drag.rect.h }));
@@ -3885,6 +4013,13 @@ class DiagramController {
         if (previous === null) {
             this.restoreDrag(drag);
             return;
+        }
+        for (const [id, moved] of drag.placed) {
+            const current = this.table.boxes.get(id);
+            if ((id !== box.id) && current) {
+                previous.set(id, current);
+                this.table.boxes.set(id, { ...current, x: moved.x, y: moved.y });
+            }
         }
         const frame = svg('rect', { class: 'mussel-diagram-resize-frame', x: rect.x, y: rect.y, width: rect.w, height: rect.h });
         this.layers.pending.append(frame);
@@ -4382,9 +4517,9 @@ class DiagramController {
             const icon = svg('svg', { class: 'mussel-diagram-picker-icon', viewBox: '0 0 24 24' });
             if (item.type.icon) {
                 option.setAttribute('data-icon', item.type.icon);
-                icon.append(svg('use', { href: `#${item.type.icon}`, width: 24, height: 24 }));
+                icon.append(...iconUses(item.type, { width: 24, height: 24 }));
             } else {
-                icon.append(shapeElement(item.type, { x: 3, y: 6, w: 18, h: 12 }, item.type.style ? { class: 'mussel-diagram-picker-shape', style: item.type.style } : { class: 'mussel-diagram-picker-shape' }));
+                icon.append(shapeElement(item.type, previewBox(item.type.w, item.type.h), item.type.style ? { class: 'mussel-diagram-picker-shape', style: item.type.style } : { class: 'mussel-diagram-picker-shape' }));
             }
             const label = document.createElement('span');
             label.textContent = item.type.label;
@@ -4484,7 +4619,7 @@ class DiagramController {
         const operation = { point: { x: (center.x * this.view.zoom) + this.view.x, y: (center.y * this.view.zoom) + this.view.y } };
         if (!from) {
             this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
-                'CommitDropAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, null, null, this.table.version, this.rejections, this.selectionArgument(), number));
+                'CommitDropAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, null, null, this.table.version, this.rejections, this.selectionArgument(), number, null, 0));
             this.root.focus({ preventScroll: true });
             return;
         }
@@ -5456,10 +5591,15 @@ class DiagramController {
         const snapY = this.snapAxisOrGrid(external.lines.y, [y, y + (type.h / 2), y + type.h], anchor.y, external.alt);
         x += snapX.delta;
         y += snapY.delta;
-        external.snappedX = snapX.line !== null;
-        external.snappedY = snapY.line !== null;
+        external.attach = type.attachable && !type.group ? this.frameNear(world, type.name, null) : null;
+        if (external.attach) {
+            x = external.attach.x - (type.w / 2);
+            y = external.attach.y - (type.h / 2);
+        }
+        external.snappedX = !external.attach && (snapX.line !== null);
+        external.snappedY = !external.attach && (snapY.line !== null);
         external.bounds = { x, y, w: type.w, h: type.h };
-        const group = this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && canNest(this.schema, type.name, box));
+        const group = external.attach ? this.table.boxes.get(external.attach.group) : this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && canNest(this.schema, type.name, box));
         const parent = group ? group.id : (canNest(this.schema, type.name, null) ? null : undefined);
         const full = ((type.max ?? null) !== null) && (this.table.countOfType(type.name) >= type.max);
         external.parent = parent;
@@ -5469,7 +5609,7 @@ class DiagramController {
         if (parent) {
             this.mark(this.element(parent), 'data-drop-target');
         }
-        const split = external.allowed && !type.group && !external.alt
+        const split = external.allowed && !type.group && !external.alt && !external.attach
             ? this.spliceAt(external.client, { id: '\u0000placed', type: type.name, kind: 'node', ...external.bounds, parent }, null)
             : null;
         this.markSplit(external, split);
@@ -5489,8 +5629,7 @@ class DiagramController {
         if (type.icon && (type.headerForm !== 'name-only')) {
             const size = type.group ? (type.headerIcon ?? 24) : null;
             const center = type.headerForm === 'top-center';
-            group.append(svg('use', {
-                href: `#${type.icon}`,
+            group.append(...iconUses(type, {
                 x: center ? bounds.x + ((bounds.w - size) / 2) : bounds.x,
                 y: center ? bounds.y - (size / 2) : bounds.y,
                 width: size ?? bounds.w,
@@ -5517,7 +5656,7 @@ class DiagramController {
             return;
         }
         this.moveExternal(event);
-        const { inside, allowed, bounds, parent, type, value } = external;
+        const { inside, allowed, bounds, parent, type, value, attach } = external;
         const splitLinkId = external.split?.linkId ?? null;
         this.cancelExternal();
         if (!inside || !allowed || !bounds) {
@@ -5527,7 +5666,7 @@ class DiagramController {
         this.layers.pending.append(frame);
         const operation = { point: external.point };
         this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
-            'CommitDropAsync', type.name, bounds.x, bounds.y, bounds.w, bounds.h, parent, value, splitLinkId, external.startVersion, this.rejections, this.selectionArgument(), number));
+            'CommitDropAsync', type.name, bounds.x, bounds.y, bounds.w, bounds.h, parent, value, splitLinkId, external.startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0));
         this.root.focus({ preventScroll: true });
     }
 

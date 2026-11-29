@@ -32,7 +32,10 @@ public abstract record DiagramBox : DiagramElement
     public DiagramPermissions? Permissions { get; init; }
 }
 
-public sealed record DiagramNode : DiagramBox;
+public sealed record DiagramNode : DiagramBox
+{
+    public DiagramAttachment? Attachment { get; init; }
+}
 
 public sealed record DiagramGroup : DiagramBox
 {
@@ -44,6 +47,8 @@ public sealed record DiagramGroup : DiagramBox
 public readonly record struct DiagramLinkEnd(string ElementId, string? PortId = null);
 
 public readonly record struct DiagramLinkLabelPosition(double Along, DiagramPoint Offset);
+
+public readonly record struct DiagramAttachment(DiagramSide Side, double Ratio);
 
 public sealed record DiagramLink : DiagramElement
 {

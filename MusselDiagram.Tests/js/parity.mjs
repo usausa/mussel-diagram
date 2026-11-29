@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { routeLink, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
+import { routeLink, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong, previewBox } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const table = new DiagramTable(data.table);
@@ -45,5 +45,12 @@ for (const item of data.searches ?? []) {
         mismatches.push({ kind: 'search', item, actual });
     }
 }
-console.log(JSON.stringify({ routes: data.routes.length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, mismatches: mismatches.slice(0, 20) }));
+for (const item of data.previews ?? []) {
+    const box = previewBox(item.width, item.height);
+    const actual = [box.x, box.y, box.w, box.h].map(formatNumber).join(',');
+    if (actual !== item.expected) {
+        mismatches.push({ kind: 'preview', item, actual });
+    }
+}
+console.log(JSON.stringify({ routes: data.routes.length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, mismatches: mismatches.slice(0, 20) }));
 process.exit(mismatches.length === 0 ? 0 : 1);

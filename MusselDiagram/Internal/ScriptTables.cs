@@ -68,6 +68,7 @@ internal static class ScriptTables
     public static bool CanResize(DiagramBox box, SchemaIndex index) =>
         ((PermissionsOf(box, index) & DiagramPermissions.Resize) != 0) &&
         (box is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) &&
+        (box is not DiagramNode { Attachment: not null }) &&
         (index.FindBoxType(box) is not DiagramGroupType { Sizing: DiagramGroupSizing.Content });
 
     public static string FormName(DiagramLineForm? form) => form switch
@@ -138,7 +139,8 @@ internal static class ScriptTables
             Whole = (type is not null) && (type.ConnectsAsWhole || ports.IsEmpty),
             Editable = (type is not null) && ((permissions & DiagramPermissions.EditText) != 0),
             Ports = ports.IsEmpty ? null : [.. ports.Select(Port)],
-            Texts = (box is DiagramNode) && (type is not null) && (templates?.Find(box.Type) is not null) ? SlotTexts(box, type) : null
+            Texts = (box is DiagramNode) && (type is not null) && (templates?.Find(box.Type) is not null) ? SlotTexts(box, type) : null,
+            Attachment = box is DiagramNode { Attachment: { } attachment } ? new ScriptAttachment(Side(attachment.Side), attachment.Ratio) : null
         };
     }
 
@@ -225,6 +227,8 @@ internal static class ScriptTables
             Children = group?.AllowedChildren is { } children ? [.. children] : null,
             TopLevel = type.TopLevel,
             Stay = type.StayInParent,
+            Attachable = type is DiagramNodeType { Attachable: true },
+            DarkIcon = (look.Icon is { } reference) && context.HasDarkIcon(reference),
             Max = type.MaxCount,
             Whole = type.ConnectsAsWhole || (type.Ports.IsEmpty && (type.GetPorts is null)),
             Connectable = (type.Permissions & DiagramPermissions.Connect) != 0,

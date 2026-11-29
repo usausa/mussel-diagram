@@ -1,10 +1,53 @@
 namespace MusselDiagram.Internal;
 
+using Microsoft.AspNetCore.Components.Rendering;
+
 internal static class Svg
 {
+    public static void AddDarkIcon(RenderTreeBuilder builder, int sequence, string cssClass, string iconId, double x, double y, double width, double height)
+    {
+        builder.OpenRegion(sequence);
+        builder.OpenElement(0, "use");
+        builder.AddAttribute(1, "class", cssClass);
+        builder.AddAttribute(2, "href", $"#{iconId}-dark");
+        if (x != 0)
+        {
+            builder.AddAttribute(3, "x", Number(x));
+        }
+
+        if (y != 0)
+        {
+            builder.AddAttribute(4, "y", Number(y));
+        }
+
+        builder.AddAttribute(5, "width", Number(width));
+        builder.AddAttribute(6, "height", Number(height));
+        builder.CloseElement();
+        builder.CloseRegion();
+    }
+
     public static string Number(double value) => LinkRouting.Format(value);
 
     public static string Translate(double x, double y) => $"translate({Number(x)},{Number(y)})";
+
+    public static DiagramRect PreviewBox(DiagramSize size)
+    {
+        double width = 18;
+        double height = 12;
+        if ((size.Width > 0) && (size.Height > 0) && Double.IsFinite(size.Width) && Double.IsFinite(size.Height))
+        {
+            if ((size.Width * 12) >= (size.Height * 18))
+            {
+                height = Math.Max(18 * size.Height / size.Width, 2);
+            }
+            else
+            {
+                width = Math.Max(12 * size.Width / size.Height, 2);
+            }
+        }
+
+        return new DiagramRect(12 - (width / 2), 12 - (height / 2), width, height);
+    }
 
     public static string? Dash(DiagramDash dash) => dash switch
     {

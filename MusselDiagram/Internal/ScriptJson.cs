@@ -157,7 +157,11 @@ internal sealed record ScriptBox
     public IReadOnlyList<ScriptPort>? Ports { get; init; }
 
     public IReadOnlyDictionary<string, string>? Texts { get; init; }
+
+    public ScriptAttachment? Attachment { get; init; }
 }
+
+internal sealed record ScriptAttachment(string Side, double Ratio);
 
 internal sealed record ScriptSlot
 {
@@ -269,6 +273,10 @@ internal sealed record ScriptType
     public required bool TopLevel { get; init; }
 
     public bool Stay { get; init; }
+
+    public bool Attachable { get; init; }
+
+    public bool DarkIcon { get; init; }
 
     public int? Max { get; init; }
 

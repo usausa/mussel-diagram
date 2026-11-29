@@ -96,6 +96,7 @@ internal sealed class SnapshotEditor
         }
 
         ResizeGroups();
+        PlaceAttachments();
         if (!SkipRoutes)
         {
             RerouteLinks();
@@ -501,6 +502,15 @@ internal sealed class SnapshotEditor
             }
         }
 
+        foreach (var id in moving)
+        {
+            if ((elements[id] is DiagramNode { Attachment: not null, ParentId: { } parentId } node) && !moving.Contains(parentId) &&
+                (elements.GetValueOrDefault(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree } parent))
+            {
+                Put(node with { Attachment = Attachments.Nearest(parent.Bounds, node.Bounds.Center) });
+            }
+        }
+
         rerouted.UnionWith(moving);
 
         void Collect(string id)
@@ -536,7 +546,7 @@ internal sealed class SnapshotEditor
                 continue;
             }
 
-            var moved = box with { ParentId = parentId };
+            var moved = (box is DiagramNode { Attachment: not null } attached) && (parentId is null) ? attached with { ParentId = null, Attachment = null } : box with { ParentId = parentId };
             ValidateBox(moved);
             if (checkCycle && (box is DiagramGroup))
             {
@@ -630,6 +640,11 @@ internal sealed class SnapshotEditor
             parts |= DiagramChangeParts.Look;
         }
 
+        if ((before as DiagramNode)?.Attachment != (after as DiagramNode)?.Attachment)
+        {
+            parts |= DiagramChangeParts.Position;
+        }
+
         return parts;
     }
 
@@ -706,25 +721,26 @@ internal sealed class SnapshotEditor
 
     private DiagramRect? ContentOf(List<string> ids)
     {
-        if (ids.Count == 0)
-        {
-            return null;
-        }
-
         var left = Double.PositiveInfinity;
         var top = Double.PositiveInfinity;
         var right = Double.NegativeInfinity;
         var bottom = Double.NegativeInfinity;
         foreach (var id in ids)
         {
-            var rect = ((DiagramBox)elements[id]).Bounds;
+            var box = (DiagramBox)elements[id];
+            if (box is DiagramNode { Attachment: not null })
+            {
+                continue;
+            }
+
+            var rect = box.Bounds;
             left = Math.Min(left, rect.X);
             top = Math.Min(top, rect.Y);
             right = Math.Max(right, rect.Right);
             bottom = Math.Max(bottom, rect.Bottom);
         }
 
-        return new DiagramRect(left, top, right - left, bottom - top);
+        return left <= right ? new DiagramRect(left, top, right - left, bottom - top) : null;
     }
 
     private static DiagramRect Expand(DiagramRect rect, DiagramThickness padding) =>
@@ -887,6 +903,11 @@ internal sealed class SnapshotEditor
         if (box is DiagramGroup group)
         {
             ValidateGroup(group);
+        }
+
+        if ((box is DiagramNode { Attachment: { } attachment }) && !Attachments.IsValid(attachment))
+        {
+            throw new DiagramException($"The attachment of '{box.Id}' has an unknown side or a ratio outside 0 to 1.");
         }
 
         if (box.ParentId is not { } parentId)
@@ -1382,6 +1403,36 @@ internal sealed class SnapshotEditor
             }
 
             return depths[id];
+        }
+    }
+
+    private void PlaceAttachments()
+    {
+        List<DiagramNode>? placed = null;
+        foreach (var node in nodes.Items)
+        {
+            if ((node.Attachment is not { } attachment) || (node.ParentId is not { } parentId) ||
+                (!touched.Contains(node.Id) && !touched.Contains(parentId) && !rerouted.Contains(parentId)) ||
+                (elements.GetValueOrDefault(parentId) is not DiagramGroup { Kind: DiagramGroupKind.Tree } parent))
+            {
+                continue;
+            }
+
+            var bounds = Clamp(Attachments.BoundsOf(parent.Bounds, attachment, node.Bounds));
+            if (!Near(bounds, node.Bounds))
+            {
+                (placed ??= []).Add(node with { Bounds = bounds });
+            }
+        }
+
+        foreach (var node in placed ?? [])
+        {
+            var before = (DiagramNode)elements[node.Id];
+            Put(node);
+            Changes.MarkUpdated(node.Id, DiagramChangeParts.Position);
+            dirty.Add(before.Bounds);
+            dirty.Add(node.Bounds);
+            rerouted.Add(node.Id);
         }
     }
 

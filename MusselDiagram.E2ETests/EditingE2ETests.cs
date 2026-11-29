@@ -25,11 +25,11 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     {
         opened = await app.OpenAsync(string.Empty, mode);
         var nodes = opened.View.Locator("g.mussel-diagram-node");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
 
         await DragInAsync(opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']"), 120, 500);
 
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='星 3']")).ToHaveCountAsync(1);
     }
 
@@ -40,7 +40,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var page = opened.Page;
         var nodes = opened.View.Locator("g.mussel-diagram-node");
         var rect = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         await page.EvaluateAsync(
             """
             () => {
@@ -67,7 +67,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await rect.ClickAsync();
         await page.WaitForFunctionAsync("() => window.selected.includes(JSON.stringify(['rect']))");
         await page.EvaluateAsync("() => window.heldDrops[0]()");
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await page.EvaluateAsync("async () => { await window.view.invokeMethodAsync('SearchTypesAsync', ''); await new Promise((resolve) => setTimeout(resolve, 0)); }");
 
         await Expect(rect).ToHaveAttributeAsync("data-selected", string.Empty);
@@ -81,7 +81,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var page = opened.Page;
         var nodes = opened.View.Locator("g.mussel-diagram-node");
         var star = page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         await HoldDropsAsync();
         await DragInAsync(star, 120, 500);
         await DragInAsync(star, 300, 520);
@@ -92,7 +92,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.WaitForFunctionAsync("() => window.heldDrops.length === 2");
         await page.EvaluateAsync("() => window.heldDrops[1]()");
 
-        await Expect(nodes).ToHaveCountAsync(11);
+        await Expect(nodes).ToHaveCountAsync(12);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='星 4']")).ToHaveCountAsync(1);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]")).ToHaveCountAsync(1);
     }
@@ -104,7 +104,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var page = opened.Page;
         var nodes = opened.View.Locator("g.mussel-diagram-node");
         var star1 = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         var (left, top) = await OriginAsync();
         await page.Mouse.MoveAsync((float)left + 250, (float)top + 170);
         await page.Mouse.DownAsync();
@@ -120,7 +120,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.EvaluateAsync("() => window.view.invokeMethodAsync('ExecuteCommandAsync', 'Undo', null, 2147483647, null, null)");
         await Expect(star1).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.EvaluateAsync("() => window.heldDrops[0]()");
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await page.EvaluateAsync("async () => { await window.view.invokeMethodAsync('SearchTypesAsync', ''); await new Promise((resolve) => setTimeout(resolve, 0)); }");
 
         await Expect(star1).ToHaveAttributeAsync("data-selected", string.Empty);
@@ -307,7 +307,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.Mouse.UpAsync(new() { Button = MouseButton.Middle });
 
         await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", "translate(-50,-20) scale(1)");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         await Expect(selected).ToHaveCountAsync(1);
     }
 
@@ -332,7 +332,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.Keyboard.PressAsync("Escape");
         await page.Mouse.UpAsync();
 
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         await Expect(selected).ToHaveCountAsync(1);
     }
 
@@ -348,15 +348,15 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
         await keyboard.PressAsync("Control+C");
         await keyboard.PressAsync("Control+V");
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]:not([data-id='star1'])")).ToHaveCountAsync(1);
 
         await keyboard.PressAsync("Delete");
-        await Expect(nodes).ToHaveCountAsync(9);
-        await keyboard.PressAsync("Control+Z");
         await Expect(nodes).ToHaveCountAsync(10);
+        await keyboard.PressAsync("Control+Z");
+        await Expect(nodes).ToHaveCountAsync(11);
         await keyboard.PressAsync("Control+Y");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
     }
 
     [Theory]
@@ -367,7 +367,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var page = opened.Page;
         var nodes = opened.View.Locator("g.mussel-diagram-node");
         var star1 = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         var (left, top) = await OriginAsync();
 
         await page.Keyboard.DownAsync("Control");
@@ -378,7 +378,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.Mouse.UpAsync();
         await page.Keyboard.UpAsync("Control");
 
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await Expect(star1).ToHaveAttributeAsync("transform", "translate(226,146)");
         var copy = opened.View.Locator("g.mussel-diagram-node[data-selected]:not([data-id='star1'])");
         await Expect(copy).ToHaveCountAsync(1);
@@ -420,7 +420,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var origin = await opened.View.Locator("g.mussel-diagram-node[data-id='star1']").GetAttributeAsync("transform");
 
         await keyboard.PressAsync("Control+D");
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]:not([data-id='star1'])")).ToHaveCountAsync(1);
         var duplicate = await selected.GetAttributeAsync("data-id");
         var moved = await selected.GetAttributeAsync("transform");
@@ -429,7 +429,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
         await keyboard.PressAsync("Control+C");
         await keyboard.PressAsync("Control+Shift+V");
-        await Expect(nodes).ToHaveCountAsync(11);
+        await Expect(nodes).ToHaveCountAsync(12);
         await Expect(opened.View.Locator($"g.mussel-diagram-node[data-selected]:not([data-id='star1']):not([data-id='{duplicate}'])")).ToHaveCountAsync(1);
         await Expect(selected).ToHaveAttributeAsync("transform", moved);
     }
@@ -525,7 +525,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
         await Expect(editor).ToHaveCountAsync(0);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='星 1EF']")).ToHaveCountAsync(1);
-        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(11);
     }
 
     [Theory]
@@ -643,7 +643,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await opened.Page.Keyboard.TypeAsync("diamond");
         await opened.Page.Keyboard.PressAsync("Enter");
 
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-type='diamond'][data-selected]")).ToHaveCountAsync(1);
     }
 
@@ -666,7 +666,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(opened.View.Locator("rect.mussel-diagram-box-selection")).ToHaveCountAsync(0);
         await opened.Page.Mouse.UpAsync();
 
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-type='diamond'][data-selected]")).ToHaveCountAsync(1);
     }
 

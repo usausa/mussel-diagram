@@ -90,14 +90,19 @@ internal sealed class DiagramBadgesView : ComponentBase
             var iconId = badge.Icon is null ? null : Context.FindIconId(badge.Icon);
             if (iconId is not null)
             {
+                var dark = Context.HasDarkIcon(badge.Icon!);
                 builder.OpenElement(30, "use");
-                builder.AddAttribute(31, "class", "mussel-diagram-badge-icon");
+                builder.AddAttribute(31, "class", dark ? "mussel-diagram-badge-icon mussel-diagram-icon-light" : "mussel-diagram-badge-icon");
                 builder.AddAttribute(32, "href", $"#{iconId}");
                 builder.AddAttribute(33, "x", hasText ? "3" : "2");
                 builder.AddAttribute(34, "y", "-6");
                 builder.AddAttribute(35, "width", "12");
                 builder.AddAttribute(36, "height", "12");
                 builder.CloseElement();
+                if (dark)
+                {
+                    Svg.AddDarkIcon(builder, 37, "mussel-diagram-badge-icon mussel-diagram-icon-dark", iconId, hasText ? 3 : 2, -6, 12, 12);
+                }
             }
 
             if (hasText)

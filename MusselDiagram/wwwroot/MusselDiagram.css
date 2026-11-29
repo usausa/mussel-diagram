@@ -235,6 +235,18 @@
     fill: var(--mussel-diagram-badge-error);
 }
 
+.mussel-diagram-icon-dark {
+    display: none;
+}
+
+:where(.mussel-dark) .mussel-diagram-icon-light {
+    display: none;
+}
+
+:where(.mussel-dark) .mussel-diagram-icon-dark {
+    display: inline;
+}
+
 .mussel-diagram-badge-icon {
     color: var(--mussel-diagram-badge-text);
     fill: var(--mussel-diagram-badge-text);

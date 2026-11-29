@@ -27,16 +27,16 @@
                                 switch (row.Shape)
                                 {
                                     case DiagramShape.Ellipse:
-                                        <ellipse class="mussel-diagram-palette-shape" style="@row.Style" cx="12" cy="12" rx="9" ry="6" />
+                                        <ellipse class="mussel-diagram-palette-shape" style="@row.Style" cx="12" cy="12" rx="@Number(row.Box.Width / 2)" ry="@Number(row.Box.Height / 2)" />
                                         break;
                                     case DiagramShape.Diamond:
-                                        <polygon class="mussel-diagram-palette-shape" style="@row.Style" points="12,6 21,12 12,18 3,12" />
+                                        <polygon class="mussel-diagram-palette-shape" style="@row.Style" points="@DiamondPoints(row.Box)" />
                                         break;
                                     case DiagramShape.Path when row.Path is not null:
-                                        <path class="mussel-diagram-palette-shape mussel-diagram-shape-path" style="@row.Style" d="@row.Path" transform="translate(3 6) scale(18 12)" />
+                                        <path class="mussel-diagram-palette-shape mussel-diagram-shape-path" style="@row.Style" d="@row.Path" transform="@PathTransform(row.Box)" />
                                         break;
                                     default:
-                                        <rect class="mussel-diagram-palette-shape" style="@row.Style" x="3" y="6" width="18" height="12" />
+                                        <rect class="mussel-diagram-palette-shape" style="@row.Style" x="@Number(row.Box.X)" y="@Number(row.Box.Y)" width="@Number(row.Box.Width)" height="@Number(row.Box.Height)" />
                                         break;
                                 }
                             }

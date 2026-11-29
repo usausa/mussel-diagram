@@ -141,6 +141,13 @@ public sealed class ParityTests
             });
         }
 
+        var previews = new JsonArray();
+        foreach (var (width, height) in new[] { (34.56, 34.56), (120d, 80d), (140d, 60d), (220d, 60d), (40d, 120d), (800d, 8d), (8d, 800d), (0d, 60d), (-5d, 5d) })
+        {
+            var box = Svg.PreviewBox(new DiagramSize(width, height));
+            previews.Add(new JsonObject { ["width"] = width, ["height"] = height, ["expected"] = String.Join(',', new[] { box.X, box.Y, box.Width, box.Height }.Select(LinkRouting.Format)) });
+        }
+
         var data = new JsonObject
         {
             ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, index)).GetRawText()),
@@ -148,7 +155,8 @@ public sealed class ParityTests
             ["routes"] = routes,
             ["rules"] = rules,
             ["numbers"] = numbers,
-            ["searches"] = searches
+            ["searches"] = searches,
+            ["previews"] = previews
         };
         var file = Path.Combine(Path.GetTempPath(), $"mussel-diagram-parity-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(file, data.ToJsonString(), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);

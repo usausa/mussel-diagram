@@ -28,6 +28,8 @@ internal static partial class SvgSanitizer
 
     private static readonly ConditionalWeakTable<DiagramIcon, StrongBox<string>> Cleaned = [];
 
+    private static readonly ConditionalWeakTable<DiagramIcon, StrongBox<string>> CleanedDark = [];
+
     private static readonly HashSet<string> AllowedElements = new(StringComparer.Ordinal)
     {
         "svg", "g", "defs", "symbol", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan",
@@ -73,6 +75,32 @@ internal static partial class SvgSanitizer
             : Cleaned.GetValue(icon, x => new StrongBox<string>(FromBody(x.Body, IdPrefix(set.Prefix, x.Id), x.Width, x.Height)?.Body ?? string.Empty)).Value!;
 
     public static IconContent Content(DiagramIconSet set, DiagramIcon icon) => new(Body(set, icon), icon.Width, icon.Height);
+
+    public static IconContent? DarkContent(DiagramIconSet set, DiagramIcon icon) => icon.DarkBody is not { } body
+        ? null
+        : new IconContent(
+            Imported.TryGetValue(icon, out _)
+                ? body
+                : CleanedDark.GetValue(icon, x => new StrongBox<string>(FromBody(x.DarkBody!, IdPrefix(set.Prefix, $"{x.Id}-dark"), x.Width, x.Height)?.Body ?? string.Empty)).Value!,
+            icon.Width,
+            icon.Height);
+
+    public static async Task<IconContent?> LoadDarkAsync(DiagramIconSet set, DiagramIcon icon, CancellationToken cancellationToken)
+    {
+        if (icon.DarkLoad is not { } load)
+        {
+            return null;
+        }
+
+        var read = load(cancellationToken);
+        await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (!read.IsCompletedSuccessfully || (await read.ConfigureAwait(false) is not { Length: <= MaxFileLength } text))
+        {
+            return null;
+        }
+
+        return FromFile(text, IdPrefix(set.Prefix, $"{icon.Id}-dark")) is { } svg ? new IconContent(svg.Body, svg.Width, svg.Height) : null;
+    }
 
     public static async Task<IconContent?> LoadAsync(DiagramIconSet set, DiagramIcon icon, CancellationToken cancellationToken)
     {

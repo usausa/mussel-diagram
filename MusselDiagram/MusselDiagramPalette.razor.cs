@@ -212,7 +212,7 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         {
             var definition = index.Schema.Categories.FirstOrDefault(x => String.Equals(x.Name, category, StringComparison.Ordinal));
             var open = searching || ((definition?.Collapsed ?? false) == toggled.Contains(category));
-            result.Add(new PaletteRow(null, category, definition?.DisplayName ?? category, null, open, DiagramShape.Rectangle, null, null));
+            result.Add(new PaletteRow(null, category, definition?.DisplayName ?? category, null, open, DiagramShape.Rectangle, null, null, default));
             if (open)
             {
                 result.AddRange(shown.Where(x => String.Equals(x.Category, category, StringComparison.Ordinal)).Select(Item));
@@ -225,9 +225,17 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         {
             var look = View.RenderContext.Index.LookOf(type);
             var icon = (look.Icon is { } reference) && (View.RenderContext.FindIconId(reference) is not null) ? reference : null;
-            return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.ShapeStyle(look));
+            return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.ShapeStyle(look), Svg.PreviewBox(type.Size));
         }
     }
 
-    private sealed record PaletteRow(DiagramBoxType? Type, string? Category, string Label, string? Icon, bool Open, DiagramShape Shape, string? Path, string? Style);
+    private static string Number(double value) => Svg.Number(value);
+
+    private static string DiamondPoints(DiagramRect box) =>
+        $"12,{Svg.Number(box.Y)} {Svg.Number(box.Right)},12 12,{Svg.Number(box.Bottom)} {Svg.Number(box.X)},12";
+
+    private static string PathTransform(DiagramRect box) =>
+        $"translate({Svg.Number(box.X)} {Svg.Number(box.Y)}) scale({Svg.Number(box.Width)} {Svg.Number(box.Height)})";
+
+    private sealed record PaletteRow(DiagramBoxType? Type, string? Category, string Label, string? Icon, bool Open, DiagramShape Shape, string? Path, string? Style, DiagramRect Box);
 }

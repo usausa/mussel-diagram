@@ -118,5 +118,6 @@ internal static class SnapshotContent
         String.Equals(x.Icon, y.Icon, StringComparison.Ordinal) &&
         (x.Look == y.Look) &&
         (x.Locked == y.Locked) &&
-        (x.Permissions == y.Permissions);
+        (x.Permissions == y.Permissions) &&
+        ((x as DiagramNode)?.Attachment == (y as DiagramNode)?.Attachment);
 }

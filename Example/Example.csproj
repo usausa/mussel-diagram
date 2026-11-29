@@ -14,7 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AwsIcon Include="..\AwsIcons\**\Arch_*_64.svg;..\AwsIcons\**\Res_*_48.svg;..\AwsIcons\**\Res_*_48_Light.svg;..\AwsIcons\**\*Group-Icons*\*_32.svg" Exclude="..\AwsIcons\__MACOSX\**" />
+    <AwsIcon Include="..\AwsIcons\**\Arch_*_64.svg;..\AwsIcons\**\Res_*_48.svg;..\AwsIcons\**\Res_*_48_Light.svg;..\AwsIcons\**\Res_*_48_Dark.svg;..\AwsIcons\**\*Group-Icons*\*_32.svg;..\AwsIcons\**\*Group-Icons*\*_32_Dark.svg" Exclude="..\AwsIcons\__MACOSX\**" />
     <Content Include="@(AwsIcon)" Link="AwsIcons\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

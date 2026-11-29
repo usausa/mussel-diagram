@@ -19,16 +19,16 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     public Task OnSelectionChangedAsync(string[] ids, int selectionNumber) => RunAsync(selectionNumber, () => view.OnSelectionChangedAsync(ids));
 
     [JSInvokable]
-    public async Task<JsonElement> CommitMoveAsync(string[] ids, double dx, double dy, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
-        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitMoveAsync(ids, new DiagramPoint(dx, dy), reparent, parentId, splitLinkId, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
+    public async Task<JsonElement> CommitMoveAsync(string[] ids, double dx, double dy, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber, string? attachSide, double attachRatio) =>
+        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitMoveAsync(ids, new DiagramPoint(dx, dy), reparent, parentId, splitLinkId, startVersion, rejectionsSeen, selection, AttachmentOf(attachSide, attachRatio))).ConfigureAwait(true));
 
     [JSInvokable]
     public async Task<JsonElement> CommitDuplicateAsync(string[] ids, double dx, double dy, bool reparent, string? parentId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
         ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitDuplicateAsync(ids, new DiagramPoint(dx, dy), reparent, parentId, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
 
     [JSInvokable]
-    public async Task<JsonElement> CommitDropAsync(string type, double x, double y, double width, double height, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
-        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitDropAsync(type, new DiagramRect(x, y, width, height), parentId, value, splitLinkId, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
+    public async Task<JsonElement> CommitDropAsync(string type, double x, double y, double width, double height, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber, string? attachSide, double attachRatio) =>
+        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitDropAsync(type, new DiagramRect(x, y, width, height), parentId, value, splitLinkId, startVersion, rejectionsSeen, selection, AttachmentOf(attachSide, attachRatio))).ConfigureAwait(true));
 
     [JSInvokable]
     public async Task<JsonElement> CommitTextAsync(string id, string slot, string text, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
@@ -103,6 +103,15 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
         view.SelectionNumber = selectionNumber;
         return RunAsync(operation);
     }
+
+    private static DiagramAttachment? AttachmentOf(string? side, double ratio) => side switch
+    {
+        "top" => new DiagramAttachment(DiagramSide.Top, ratio),
+        "right" => new DiagramAttachment(DiagramSide.Right, ratio),
+        "bottom" => new DiagramAttachment(DiagramSide.Bottom, ratio),
+        "left" => new DiagramAttachment(DiagramSide.Left, ratio),
+        _ => null
+    };
 
     private static DiagramInput InputOf(string input) => input switch
     {

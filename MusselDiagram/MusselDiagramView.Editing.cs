@@ -60,9 +60,14 @@ public sealed partial class MusselDiagramView
     [Parameter]
     public EventCallback<DiagramPointerEventArgs> BackgroundDoubleClicked { get; set; }
 
-    internal async Task<ScriptCommitResult> CommitDropAsync(string type, DiagramRect bounds, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal async Task<ScriptCommitResult> CommitDropAsync(string type, DiagramRect bounds, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null)
     {
         var element = NewBox(type, bounds, parentId, value);
+        if ((attachment is not null) && (element is DiagramNode node))
+        {
+            element = node with { Attachment = attachment };
+        }
+
         Splice? split = null;
         return await CommitAsync(
             DiagramOperation.Drop,
@@ -71,8 +76,9 @@ public sealed partial class MusselDiagramView
             selection,
             () =>
             {
-                var reason = CheckDrop(element) ?? (element is DiagramNode ? CheckSplit(splitLinkId, startVersion) : null);
-                split = (reason is null) && (element is DiagramNode) ? SpliceOf(element.Id, splitLinkId, editor => editor.Add(element)) : null;
+                var reason = CheckDrop(element) ?? (attachment is null ? null : DiagramRules.CheckAttachment(Snapshot, Diagram.Index, type, parentId)) ??
+                    ((element is DiagramNode) && (attachment is null) ? CheckSplit(splitLinkId, startVersion) : null);
+                split = (reason is null) && (element is DiagramNode) && (attachment is null) ? SpliceOf(element.Id, splitLinkId, editor => editor.Add(element)) : null;
                 return reason;
             },
             async () =>

@@ -70,6 +70,11 @@ internal static class DiagramValidator
             }
 
             var reason = DiagramRules.CheckNesting(snapshot, index, box.Id, box.Type, box.ParentId);
+            if ((reason is null) && (box is DiagramNode { Attachment: not null }))
+            {
+                reason = DiagramRules.CheckAttachment(snapshot, index, box.Type, box.ParentId);
+            }
+
             if (reason is not null)
             {
                 issues.Add(Issue(DiagramIssueSeverity.Error, DiagramIssueKind.NestingRule, [box.Id], [options.Localize(reason).Message ?? string.Empty]));

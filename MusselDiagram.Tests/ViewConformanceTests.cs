@@ -341,6 +341,35 @@ public sealed class ViewConformanceTests : BunitContext
         Assert.False(server.HasAttribute("style"));
     }
 
+    [Fact]
+    public void ThePaletteKeepsTheProportionsOfTheDefaultSize()
+    {
+        var schema = new DiagramSchema
+        {
+            NodeTypes =
+            [
+                new DiagramNodeType { Name = "circle", Size = new DiagramSize(34.56, 34.56), Look = new DiagramLook { Shape = DiagramShape.Ellipse } },
+                new DiagramNodeType { Name = "wide", Size = new DiagramSize(140, 60) },
+                new DiagramNodeType { Name = "bar", Size = new DiagramSize(800, 8) },
+                new DiagramNodeType { Name = "tall", Size = new DiagramSize(40, 120), Look = new DiagramLook { Shape = DiagramShape.Diamond } },
+                new DiagramNodeType { Name = "path", Size = new DiagramSize(120, 80), Look = new DiagramLook { Shape = DiagramShape.Path, Path = "M0,0L1,0L1,1Z" } }
+            ]
+        };
+        var view = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, new Diagram(schema)));
+        var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
+
+        var circle = palette.Find(PaletteShape("circle"));
+        var wide = palette.Find(PaletteShape("wide"));
+        var bar = palette.Find(PaletteShape("bar"));
+        Assert.Equal(("12", "12", "6", "6"), (circle.GetAttribute("cx"), circle.GetAttribute("cy"), circle.GetAttribute("rx"), circle.GetAttribute("ry")));
+        Assert.Equal(("3", "8.14", "18", "7.71"), (wide.GetAttribute("x"), wide.GetAttribute("y"), wide.GetAttribute("width"), wide.GetAttribute("height")));
+        Assert.Equal(("3", "11", "18", "2"), (bar.GetAttribute("x"), bar.GetAttribute("y"), bar.GetAttribute("width"), bar.GetAttribute("height")));
+        Assert.Equal("12,6 14,12 12,18 10,12", palette.Find(PaletteShape("tall")).GetAttribute("points"));
+        Assert.Equal("translate(3 6) scale(18 12)", palette.Find(PaletteShape("path")).GetAttribute("transform"));
+    }
+
+    private static string PaletteShape(string type) => $".mussel-diagram-palette-item[data-mussel-type='{type}'] .mussel-diagram-palette-shape";
+
     private static Diagram CreateDiagram()
     {
         var diagram = new Diagram(Schema);

@@ -7,7 +7,10 @@ using System.Text.Json;
 
 using MusselDiagram.Internal;
 
-public sealed record DiagramIconInfo(string Id, string? Name = null, string? Category = null);
+public sealed record DiagramIconInfo(string Id, string? Name = null, string? Category = null)
+{
+    public bool Dark { get; init; }
+}
 
 public sealed record DiagramIconImportResult(DiagramIconSet IconSet, ImmutableArray<DiagramIssue> Issues);
 
@@ -263,19 +266,40 @@ public static class DiagramIconImport
     public static DiagramIconSet FromFiles(IEnumerable<string> paths, Func<string, CancellationToken, Task<string?>> read, string prefix, Func<string, DiagramIconInfo?>? map = null)
     {
         map ??= DefaultMap;
-        var icons = ImmutableArray.CreateBuilder<DiagramIcon>();
+        var found = new List<(DiagramIconInfo Info, string Path)>();
+        var darks = new Dictionary<string, string>(StringComparer.Ordinal);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in paths.Select(static x => x.Replace('\\', '/')).Where(static x => x.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
         {
-            if ((map(path) is not { } info) || !ids.Add(info.Id))
+            if (map(path) is not { } info)
             {
                 continue;
             }
 
-            icons.Add(new DiagramIcon { Id = info.Id, Name = info.Name ?? info.Id, Category = info.Category, Load = cancellationToken => read(path, cancellationToken) });
+            if (info.Dark)
+            {
+                darks.TryAdd(info.Id, path);
+            }
+            else if (ids.Add(info.Id))
+            {
+                found.Add((info, path));
+            }
         }
 
-        return new DiagramIconSet { Prefix = prefix, Icons = icons.ToImmutable() };
+        var icons = ImmutableArray.CreateBuilder<DiagramIcon>(found.Count);
+        foreach (var (info, path) in found)
+        {
+            icons.Add(new DiagramIcon
+            {
+                Id = info.Id,
+                Name = info.Name ?? info.Id,
+                Category = info.Category,
+                Load = cancellationToken => read(path, cancellationToken),
+                DarkLoad = darks.TryGetValue(info.Id, out var dark) ? cancellationToken => read(dark, cancellationToken) : null
+            });
+        }
+
+        return new DiagramIconSet { Prefix = prefix, Icons = icons.MoveToImmutable() };
     }
 
     public static ImmutableArray<DiagramNodeType> CreateNodeTypes(DiagramIconSet set, DiagramNodeType baseType, Func<DiagramIcon, bool>? filter = null) =>
@@ -297,27 +321,35 @@ public static class DiagramIconImport
     private static DiagramIconImportResult ReadFiles(IEnumerable<(string Path, Func<string?> Read)> files, string prefix, Func<string, DiagramIconInfo?>? map)
     {
         map ??= DefaultMap;
-        var icons = ImmutableArray.CreateBuilder<DiagramIcon>();
+        var icons = new List<DiagramIcon>();
+        var darks = new Dictionary<string, string>(StringComparer.Ordinal);
         var issues = ImmutableArray.CreateBuilder<DiagramIssue>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (path, read) in files.OrderBy(static x => x.Path, StringComparer.Ordinal))
         {
-            if ((map(path) is not { } info) || !ids.Add(info.Id))
+            if ((map(path) is not { } info) || (info.Dark ? darks.ContainsKey(info.Id) : !ids.Add(info.Id)))
             {
                 continue;
             }
 
-            if ((read() is not { } text) || (SvgSanitizer.FromFile(text, SvgSanitizer.IdPrefix(prefix, info.Id)) is not { } svg))
+            if ((read() is not { } text) || (SvgSanitizer.FromFile(text, SvgSanitizer.IdPrefix(prefix, info.Dark ? $"{info.Id}-dark" : info.Id)) is not { } svg))
             {
                 issues.Add(Unreadable(info.Id));
                 continue;
             }
 
             Report(info.Id, svg, issues);
-            icons.Add(SvgSanitizer.MarkImported(new DiagramIcon { Id = info.Id, Body = svg.Body, Width = svg.Width, Height = svg.Height, Name = info.Name ?? info.Id, Category = info.Category }));
+            if (info.Dark)
+            {
+                darks[info.Id] = svg.Body;
+                continue;
+            }
+
+            icons.Add(new DiagramIcon { Id = info.Id, Body = svg.Body, Width = svg.Width, Height = svg.Height, Name = info.Name ?? info.Id, Category = info.Category });
         }
 
-        return new DiagramIconImportResult(new DiagramIconSet { Prefix = prefix, Icons = icons.ToImmutable() }, issues.ToImmutable());
+        ImmutableArray<DiagramIcon> result = [.. icons.Select(x => SvgSanitizer.MarkImported(darks.TryGetValue(x.Id, out var dark) ? x with { DarkBody = dark } : x))];
+        return new DiagramIconImportResult(new DiagramIconSet { Prefix = prefix, Icons = result }, issues.ToImmutable());
     }
 
     private static DiagramIconInfo DefaultMap(string path)

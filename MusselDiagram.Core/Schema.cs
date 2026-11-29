@@ -117,7 +117,10 @@ public sealed record DiagramCategory
     public bool Collapsed { get; init; }
 }
 
-public sealed record DiagramNodeType : DiagramBoxType;
+public sealed record DiagramNodeType : DiagramBoxType
+{
+    public bool Attachable { get; init; }
+}
 
 public sealed record DiagramGroupType : DiagramBoxType
 {
@@ -330,6 +333,10 @@ public sealed record DiagramIcon
     public string Body { get; init; } = string.Empty;
 
     public Func<CancellationToken, Task<string?>>? Load { get; init; }
+
+    public string? DarkBody { get; init; }
+
+    public Func<CancellationToken, Task<string?>>? DarkLoad { get; init; }
 
     public double Width { get; init; } = 24;
 

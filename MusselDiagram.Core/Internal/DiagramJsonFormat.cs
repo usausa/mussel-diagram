@@ -122,9 +122,18 @@ internal static class DiagramJsonFormat
             Data = WriteData(box, index),
             Locked = box.Locked,
             Permissions = WritePermissions(box.Permissions),
-            Members = box is DiagramGroup { MemberIds.IsEmpty: false } group ? [.. group.MemberIds] : null
+            Members = box is DiagramGroup { MemberIds.IsEmpty: false } group ? [.. group.MemberIds] : null,
+            Attachment = box is DiagramNode { Attachment: { } attachment } ? new DiagramJsonAttachment { Side = SideName(attachment.Side), Ratio = attachment.Ratio } : null
         };
     }
+
+    private static string SideName(DiagramSide side) => side switch
+    {
+        DiagramSide.Right => "right",
+        DiagramSide.Bottom => "bottom",
+        DiagramSide.Left => "left",
+        _ => "top"
+    };
 
     private static DiagramJsonLink ToJson(DiagramLink link, SchemaIndex index) => new()
     {
@@ -557,7 +566,7 @@ internal static class DiagramJsonFormat
                 }
             }
 
-            return box with
+            var read = box with
             {
                 Bounds = bounds,
                 ParentId = kind == DiagramGroupKind.Overlay ? null : NullIfEmpty(json.Parent),
@@ -569,6 +578,26 @@ internal static class DiagramJsonFormat
                 Locked = json.Locked,
                 Permissions = ReadPermissions(json.Permissions)
             };
+            return (read is DiagramNode node) && (json.Attachment is { } attachment) ? node with { Attachment = ReadAttachment(attachment, id) } : read;
+        }
+
+        private DiagramAttachment? ReadAttachment(DiagramJsonAttachment json, string id)
+        {
+            DiagramSide? side = json.Side switch
+            {
+                "top" => DiagramSide.Top,
+                "right" => DiagramSide.Right,
+                "bottom" => DiagramSide.Bottom,
+                "left" => DiagramSide.Left,
+                _ => null
+            };
+            if ((side is { } known) && Attachments.IsValid(new DiagramAttachment(known, json.Ratio)))
+            {
+                return new DiagramAttachment(known, json.Ratio);
+            }
+
+            Report(DiagramIssueSeverity.Warning, DiagramIssueKind.InvalidSize, id);
+            return null;
         }
 
         private DiagramLink? ReadLink(DiagramJsonLink json, string id)
@@ -640,7 +669,7 @@ internal static class DiagramJsonFormat
                 if ((box.ParentId is { } parentId) && (byId.GetValueOrDefault(parentId) is not DiagramGroup { Kind: DiagramGroupKind.Tree }))
                 {
                     Report(DiagramIssueSeverity.Error, DiagramIssueKind.InvalidParent, box.Id, parentId);
-                    Set(i, box with { ParentId = null });
+                    Set(i, Detached(box));
                 }
             }
 
@@ -686,8 +715,10 @@ internal static class DiagramJsonFormat
             {
                 var box = boxes[position];
                 Report(DiagramIssueSeverity.Error, DiagramIssueKind.InvalidParent, box.Id, box.ParentId!);
-                Set(position, box with { ParentId = null });
+                Set(position, Detached(box));
             }
+
+            static DiagramBox Detached(DiagramBox box) => box is DiagramNode node ? node with { ParentId = null, Attachment = null } : box with { ParentId = null };
 
             void Set(int position, DiagramBox box)
             {

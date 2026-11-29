@@ -440,7 +440,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var nodes = opened.View.Locator("g.mussel-diagram-node");
         var rect = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
         var star = opened.View.Locator("g.mussel-diagram-node[data-id='star2']");
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
         await ClickAsync("g.mussel-diagram-node[data-id='rect'] > .mussel-diagram-shape");
         await Expect(rect).ToHaveAttributeAsync("data-selected", string.Empty);
 
@@ -450,20 +450,20 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(rect).ToHaveCountAsync(1);
         await page.Locator("[data-action='redo']").ClickAsync();
         await Expect(rect).ToHaveCountAsync(0);
-        await Expect(nodes).ToHaveCountAsync(8);
+        await Expect(nodes).ToHaveCountAsync(9);
 
         await ClickAsync("g.mussel-diagram-node[data-id='star1'] > .mussel-diagram-shape");
         await page.Locator("[data-action='copy']").ClickAsync();
         await page.Locator("[data-action='paste']").ClickAsync();
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(10);
 
         await ClickAsync("g.mussel-diagram-node[data-id='star2'] > .mussel-diagram-shape");
         await Expect(star).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.Locator("[data-action='cut']").ClickAsync();
         await Expect(star).ToHaveCountAsync(0);
-        await Expect(nodes).ToHaveCountAsync(8);
-        await page.Locator("[data-action='paste']").ClickAsync();
         await Expect(nodes).ToHaveCountAsync(9);
+        await page.Locator("[data-action='paste']").ClickAsync();
+        await Expect(nodes).ToHaveCountAsync(10);
     }
 
     [Theory]
@@ -661,13 +661,95 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         opened = await app.OpenAsync(string.Empty, mode);
         var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
 
-        foreach (var id in new[] { "frame", "group", "left", "right", "pin", "star1", "star2", "triangle", "rect", "diamond", "ellipse", "hexagon", "card" })
+        foreach (var id in new[] { "frame", "group", "left", "right", "pin", "gate", "star1", "star2", "triangle", "rect", "diamond", "ellipse", "hexagon", "card" })
         {
             var element = opened.View.Locator($"g[data-id='{id}']:is(.mussel-diagram-node, .mussel-diagram-group)");
             await Expect(element).ToBeAttachedAsync();
             var box = await element.BoundingBoxAsync() ?? throw new InvalidOperationException($"'{id}' is not shown.");
             Assert.True((box.X >= view.X) && (box.Y >= view.Y) && ((box.X + box.Width) <= (view.X + view.Width)) && ((box.Y + box.Height) <= (view.Y + view.Height)), id);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheGatePinSlidesAlongTheFrameAndComesOffIt(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var gate = opened.View.Locator("g.mussel-diagram-node[data-id='gate']");
+        var group = opened.View.Locator("g.mussel-diagram-group[data-id='group']");
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(436,36)");
+        var (x, y) = await CenterAsync("g.mussel-diagram-node[data-id='gate'] > use");
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 150, y + 10, new() { Steps = 10 });
+        await Expect(group).ToHaveAttributeAsync("data-drop-target", string.Empty);
+        await page.Mouse.UpAsync();
+
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(586,36)");
+
+        await page.Mouse.MoveAsync(x + 150, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x - 360, y + 240, new() { Steps = 12 });
+        await Expect(group).Not.ToHaveAttributeAsync("data-drop-target", string.Empty);
+        await page.Mouse.UpAsync();
+
+        await Expect(gate).Not.ToHaveAttributeAsync("transform", "translate(586,36)");
+        var (left, top) = Translation(await gate.GetAttributeAsync("transform"));
+        Assert.True((left < 160) && (top > 200), $"The gate is still on the frame at ({left}, {top}).");
+        await page.Locator("[data-action='undo']").ClickAsync();
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(586,36)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ResizingTheGroupCarriesTheGatePin(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var gate = opened.View.Locator("g.mussel-diagram-node[data-id='gate']");
+        var group = opened.View.Locator("g.mussel-diagram-group[data-id='group']");
+        await ClickAsync("g.mussel-diagram-group[data-id='group'] > text.mussel-diagram-label");
+        await Expect(opened.View.Locator(".mussel-diagram-overlay [data-handle]")).ToHaveCountAsync(8);
+
+        var (x, y) = await CenterAsync(".mussel-diagram-overlay [data-handle='w']");
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x - 40, y, new() { Steps = 8 });
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(416,36)");
+        await page.Mouse.UpAsync();
+
+        await Expect(group).ToHaveAttributeAsync("transform", "translate(120,60)");
+        await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-resize-frame")).ToHaveCountAsync(0);
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(416,36)");
+
+        (x, y) = await CenterAsync(".mussel-diagram-overlay [data-handle='n']");
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x, y - 10, new() { Steps = 4 });
+        await page.Mouse.UpAsync();
+
+        await Expect(group).ToHaveAttributeAsync("transform", "translate(120,50)");
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(416,26)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task APinFromThePaletteNearAFrameIsPlacedOnIt(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var item = await page.Locator(".mussel-diagram-palette-item[data-mussel-type='pin']").BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
+
+        await page.Mouse.MoveAsync(item.X + (item.Width / 2), item.Y + (item.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(view.X + 310, view.Y + 426, new() { Steps = 12 });
+        await page.Mouse.UpAsync();
+
+        var placed = opened.View.Locator("g.mussel-diagram-node[data-type='pin'][data-selected]");
+        await Expect(placed).ToHaveAttributeAsync("transform", "translate(286,396)");
     }
 
     [Theory]
@@ -732,7 +814,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{mode}?redirect=%2F");
         await Expect(sample.Page.Locator(".page-switch a.active")).ToHaveTextAsync("基本");
-        await Expect(sample.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(9);
+        await Expect(sample.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(10);
         await Expect(sample.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
         await Expect(sample.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='星 1']")).ToHaveCountAsync(1);
         await Expect(sample.Page.Locator("[data-attached]")).ToHaveCountAsync(0);

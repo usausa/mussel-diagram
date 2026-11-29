@@ -58,6 +58,8 @@ internal sealed class RenderContext
 
     public IconEntry? FindIcon(string reference) => icons.GetValueOrDefault(reference);
 
+    public bool HasDarkIcon(string reference) => (icons.GetValueOrDefault(reference)?.Icon is { } icon) && ((icon.DarkBody is not null) || (icon.DarkLoad is not null));
+
     public IconEntry? FindIconById(string id) => iconsById.GetValueOrDefault(id);
 
     public string? ResolveMarker(DiagramMarker kind, string? color)
