@@ -76,7 +76,7 @@ Register the types, create a `Diagram` and show it in an interactive component. 
 ```
 
 The diagram works without a view as well: `diagram.Validate()` checks the whole diagram, and `diagram.ToJson()` and `diagram.LoadJson(json)` save and load it.  
-The `Example` project shows the main features on Server and WebAssembly: a sample of shapes, groups and lines, a large office network, and sample apps for workflows, ER diagrams, device monitoring, electrical single-line diagrams and AWS architecture diagrams.  
+The `Example` project shows the main features on Server and WebAssembly: a sample of shapes, groups and lines, a large office network, and sample apps for workflows, business flows with swimlanes, ER diagrams, device monitoring, electrical single-line diagrams and AWS architecture diagrams.  
 
 ## 🎨 Look
 

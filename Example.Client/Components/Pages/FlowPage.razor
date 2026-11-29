@@ -1,0 +1,42 @@
+@page "/flow"
+
+<PageTitle>業務フロー - MusselDiagram</PageTitle>
+
+<div class="diagram-page diagram-with-palette">
+    <aside class="diagram-sidebar">
+        @if (view is not null)
+        {
+            <MusselDiagramPalette View="view" />
+        }
+    </aside>
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" LinkType="@linkType" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Issues="issues" SelectionChanged="OnSelectionChanged" class="example-flow">
+            <SelectionButtons />
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" />
+    </div>
+    <aside class="diagram-panel" data-panel="flow">
+        <MudSelect T="string" Label="引く線" Value="@linkType" ValueChanged="@(v => linkType = v ?? FlowDiagrams.SequenceFlow)" data-field="link-type">
+            <MudSelectItem Value="@FlowDiagrams.SequenceFlow">順序の流れ</MudSelectItem>
+            <MudSelectItem Value="@FlowDiagrams.MessageFlow">メッセージの流れ</MudSelectItem>
+        </MudSelect>
+        @if ((Selected is { } node) && (FlowDiagrams.KindsOf(node.Type) is { } kinds))
+        {
+            <MudSelect T="string" Label="種類" Value="@node.Type" ValueChanged="@(v => ChangeKind(node, v))" data-field="kind">
+                @foreach (var (type, name) in kinds)
+                {
+                    <MudSelectItem Value="@type">@name</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        <div class="diagram-actions">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(!diagram.IsModified)" OnClick="Save" data-action="save">保存</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(!diagram.IsModified)" OnClick="Restore" data-action="restore">保存した図に戻す</MudButton>
+        </div>
+        @foreach (var issue in issues.Where(static x => x.ElementIds.IsEmpty))
+        {
+            <MudAlert Severity="@(issue.Severity == DiagramIssueSeverity.Error ? Severity.Error : Severity.Warning)" Dense="true" Class="my-2" data-issue="">@issue.Message</MudAlert>
+        }
+    </aside>
+</div>
