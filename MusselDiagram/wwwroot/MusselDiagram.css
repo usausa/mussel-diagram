@@ -149,6 +149,14 @@
     fill: var(--mussel-diagram-text-color);
 }
 
+.mussel-diagram-link-label-background {
+    fill: var(--mussel-diagram-link-label-background, var(--mussel-diagram-background));
+}
+
+.mussel-diagram-link-label[data-side="beside"] > .mussel-diagram-link-label-body > .mussel-diagram-link-label-background {
+    fill: transparent;
+}
+
 .mussel-diagram-port {
     fill: var(--mussel-diagram-port-fill);
     stroke: var(--mussel-diagram-port-stroke);
@@ -252,7 +260,7 @@
     stroke-width: 1.5;
 }
 
-:where(.mussel-diagram-node, .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-group > .mussel-diagram-icon) {
+:where(.mussel-diagram-node, .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-group > .mussel-diagram-icon, .mussel-diagram-link-label) {
     cursor: move;
 }
 
@@ -260,11 +268,11 @@
     cursor: auto;
 }
 
-:where(.mussel-diagram-fixed, .mussel-diagram-fixed > .mussel-diagram-shape, .mussel-diagram-fixed > .mussel-diagram-label, .mussel-diagram-fixed > .mussel-diagram-icon) {
+:where(.mussel-diagram-fixed, .mussel-diagram-fixed > .mussel-diagram-shape, .mussel-diagram-fixed > .mussel-diagram-label, .mussel-diagram-fixed > .mussel-diagram-icon, .mussel-diagram-fixed > .mussel-diagram-link-label) {
     cursor: default;
 }
 
-:where(.mussel-diagram-no-move .mussel-diagram-node, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-icon) {
+:where(.mussel-diagram-no-move .mussel-diagram-node, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-icon, .mussel-diagram-no-move .mussel-diagram-link-label) {
     cursor: default;
 }
 
@@ -312,6 +320,7 @@
 .mussel-diagram-space > .mussel-diagram-cursor,
 .mussel-diagram-panning > .mussel-diagram-cursor,
 .mussel-diagram-dragging > .mussel-diagram-cursor,
+.mussel-diagram-copying > .mussel-diagram-cursor,
 .mussel-diagram-connecting > .mussel-diagram-cursor,
 .mussel-diagram-resizing-n > .mussel-diagram-cursor,
 .mussel-diagram-resizing-s > .mussel-diagram-cursor,
@@ -336,6 +345,10 @@
 
 .mussel-diagram-dragging > .mussel-diagram-cursor {
     cursor: move;
+}
+
+.mussel-diagram-copying > .mussel-diagram-cursor {
+    cursor: copy;
 }
 
 .mussel-diagram-connecting > .mussel-diagram-cursor {

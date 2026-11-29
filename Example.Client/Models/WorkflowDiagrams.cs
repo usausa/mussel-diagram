@@ -140,8 +140,8 @@ public static class WorkflowDiagrams
         diagram.Add(Step("idle", "notify", 800, 230, "担当に知らせる", new NotifySettings("#team")));
         diagram.Connect(Link("start-fetch", "start", "out", "fetch", "in", "main"));
         diagram.Connect(Link("fetch-check", "fetch", "out", "check", "in", "main"));
-        diagram.Connect(Link("check-agent", "check", "true", "agent", "in", "main"));
-        diagram.Connect(Link("check-idle", "check", "false", "idle", "in", "main"));
+        diagram.Connect(Link("check-agent", "check", "true", "agent", "in", "main") with { Label = "true" });
+        diagram.Connect(Link("check-idle", "check", "false", "idle", "in", "main") with { Label = "false" });
         diagram.Connect(Link("agent-reply", "agent", "out", "reply", "in", "main"));
         diagram.Connect(Link("agent-model", "agent", "model", "model", "in", "ai"));
         diagram.Connect(Link("agent-stock", "agent", "tools", "stock", "in", "ai"));

@@ -1,5 +1,7 @@
 namespace MusselDiagram.Internal;
 
+using System.Collections.Immutable;
+
 internal sealed class ScriptStamps
 {
     private readonly Dictionary<string, Stamp> stamps = new(StringComparer.Ordinal);
@@ -57,6 +59,9 @@ internal sealed class ScriptStamps
     public bool EndsChanged(string id, long since) =>
         (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Ends) > since));
 
+    public bool LabelPositionsChanged(string id, long since) =>
+        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Positions) > since));
+
     public bool TextChanged(string id, string? slot, long since) =>
         (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, slot is null ? stamp.Label : stamp.Texts?.GetValueOrDefault(slot) ?? 0) > since));
 
@@ -104,6 +109,12 @@ internal sealed class ScriptStamps
                     StampOf(now.Id).Ends = version;
                 }
 
+                if (!SnapshotContent.SamePositions(old.LabelPositions, now.LabelPositions))
+                {
+                    StampOf(now.Id).Positions = version;
+                }
+
+                CompareTexts(now.Id, old.Label, now.Label, old.Texts, now.Texts, version);
                 break;
             case (_, { } other):
                 StampOf(other.Id).Created = version;
@@ -125,33 +136,40 @@ internal sealed class ScriptStamps
             Touch(now.ParentId, version);
         }
 
-        if (!String.Equals(old.Label, now.Label, StringComparison.Ordinal))
-        {
-            StampOf(now.Id).Label = version;
-        }
-
-        if (!ReferenceEquals(old.Texts, now.Texts))
-        {
-            foreach (var (slot, text) in now.Texts)
-            {
-                if (!String.Equals(old.Texts.GetValueOrDefault(slot), text, StringComparison.Ordinal))
-                {
-                    MarkText(now.Id, slot, version);
-                }
-            }
-
-            foreach (var slot in old.Texts.Keys)
-            {
-                if (!now.Texts.ContainsKey(slot))
-                {
-                    MarkText(now.Id, slot, version);
-                }
-            }
-        }
+        CompareTexts(now.Id, old.Label, now.Label, old.Texts, now.Texts, version);
 
         if ((old is DiagramGroup oldGroup) && (now is DiagramGroup newGroup) && ((oldGroup.Kind != newGroup.Kind) || !oldGroup.MemberIds.SequenceEqual(newGroup.MemberIds, StringComparer.Ordinal)))
         {
             StampOf(now.Id).Members = version;
+        }
+    }
+
+    private void CompareTexts(string id, string? oldLabel, string? newLabel, ImmutableDictionary<string, string> oldTexts, ImmutableDictionary<string, string> newTexts, long version)
+    {
+        if (!String.Equals(oldLabel, newLabel, StringComparison.Ordinal))
+        {
+            StampOf(id).Label = version;
+        }
+
+        if (ReferenceEquals(oldTexts, newTexts))
+        {
+            return;
+        }
+
+        foreach (var (slot, text) in newTexts)
+        {
+            if (!String.Equals(oldTexts.GetValueOrDefault(slot), text, StringComparison.Ordinal))
+            {
+                MarkText(id, slot, version);
+            }
+        }
+
+        foreach (var slot in oldTexts.Keys)
+        {
+            if (!newTexts.ContainsKey(slot))
+            {
+                MarkText(id, slot, version);
+            }
         }
     }
 
@@ -196,6 +214,8 @@ internal sealed class ScriptStamps
         public long Ends { get; set; }
 
         public long Label { get; set; }
+
+        public long Positions { get; set; }
 
         public Dictionary<string, long>? Texts { get; set; }
     }

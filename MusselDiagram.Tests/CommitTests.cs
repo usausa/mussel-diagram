@@ -45,6 +45,33 @@ public sealed class CommitTests : BunitContext
     }
 
     [Fact]
+    public async Task ADuplicateByDraggingAddsTheCopiesWhereTheyWereDropped()
+    {
+        var diagram = CreateDiagram();
+        var pasted = new List<DiagramPastedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Pasted, pasted.Add));
+
+        var kept = await cut.InvokeAsync(() => cut.Instance.CommitDuplicateAsync(["a"], new DiagramPoint(20, 30), false, null, cut.Instance.ScriptVersion, 0));
+        var moved = await cut.InvokeAsync(() => cut.Instance.CommitDuplicateAsync(["a"], new DiagramPoint(600, 0), true, null, cut.Instance.ScriptVersion, 0));
+        var denied = await cut.InvokeAsync(() => cut.Instance.CommitDuplicateAsync(["d"], new DiagramPoint(0, 100), false, null, cut.Instance.ScriptVersion, 0));
+
+        Assert.True(kept.Accepted);
+        Assert.True(moved.Accepted);
+        Assert.False(denied.Accepted);
+        var first = (DiagramBox)diagram.Find(pasted[0].IdMap["a"])!;
+        var second = (DiagramBox)diagram.Find(pasted[1].IdMap["a"])!;
+        Assert.Equal(new DiagramRect(60, 90, 100, 50), first.Bounds);
+        Assert.Equal("vpc", first.ParentId);
+        Assert.Equal(new DiagramRect(640, 60, 100, 50), second.Bounds);
+        Assert.Null(second.ParentId);
+        Assert.All(pasted, static x => Assert.True(x.IsDuplicate));
+        Assert.Equal(new DiagramRect(40, 60, 100, 50), ((DiagramBox)diagram.Find("a")!).Bounds);
+        Assert.Equal([second.Id], cut.Instance.SelectedIds);
+    }
+
+    [Fact]
     public async Task MovingCanCancelWithAReason()
     {
         var diagram = CreateDiagram();

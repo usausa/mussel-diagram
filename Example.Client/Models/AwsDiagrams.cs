@@ -110,12 +110,13 @@ public static class AwsDiagrams
     public static DiagramSchema CreateSchema(DiagramIconSet? icons)
     {
         var line = new DiagramLook { Preset = "aws-line" };
+        ImmutableArray<DiagramLinkLabelSlot> protocol = [new() { Name = "protocol" }];
         var service = new DiagramNodeType
         {
             Name = "aws-service",
             Size = new DiagramSize(80, 80),
             Look = new DiagramLook { Fill = "none", Stroke = "none" },
-            Slots = [new DiagramLabelSlot { Name = "name", Placement = DiagramLabelPlacement.Below, Width = 140, MaxLines = 2, Format = IconName }],
+            Slots = [new DiagramLabelSlot { Name = "name", Placement = DiagramLabelPlacement.Below, Width = 140, MaxLines = 2, KeepWithNext = ["AWS", "Amazon"], Format = IconName }],
             Permissions = DiagramPermissions.All & ~DiagramPermissions.Resize,
             ConnectsAsWhole = true
         };
@@ -150,9 +151,9 @@ public static class AwsDiagrams
             GroupTypes = [.. groups],
             LinkTypes =
             [
-                new DiagramLinkType { Name = "aws-arrow", DisplayName = "Arrow", Look = line, TargetMarker = DiagramMarker.OpenArrow },
-                new DiagramLinkType { Name = "aws-two-way", DisplayName = "Two-way arrow", Look = line, SourceMarker = DiagramMarker.OpenArrow, TargetMarker = DiagramMarker.OpenArrow },
-                new DiagramLinkType { Name = "aws-line", DisplayName = "Line", Look = line }
+                new DiagramLinkType { Name = "aws-arrow", DisplayName = "Arrow", Look = line, TargetMarker = DiagramMarker.OpenArrow, Slots = protocol },
+                new DiagramLinkType { Name = "aws-two-way", DisplayName = "Two-way arrow", Look = line, SourceMarker = DiagramMarker.OpenArrow, TargetMarker = DiagramMarker.OpenArrow, Slots = protocol },
+                new DiagramLinkType { Name = "aws-line", DisplayName = "Line", Look = line, Slots = protocol }
             ],
             DefaultLinkType = "aws-arrow",
             Presets =
@@ -191,9 +192,9 @@ public static class AwsDiagrams
         diagram.Add(Icon("db-a", "Arch_Amazon-RDS", 310, 610, "private-a", "Primary"));
         diagram.Add(Icon("db-c", "Arch_Amazon-RDS", 770, 610, "private-c", "Standby"));
         diagram.Add(new DiagramGroup { Id = "scaling", Type = "aws-auto-scaling-group", Kind = DiagramGroupKind.Overlay, MemberIds = ["web-a", "web-c"], Label = "Auto Scaling group" });
-        diagram.Connect(Link("alb-web-a", "alb", "web-a", "aws-arrow"));
-        diagram.Connect(Link("alb-web-c", "alb", "web-c", "aws-arrow"));
-        diagram.Connect(Link("web-a-db", "web-a", "db-a", "aws-arrow"));
+        diagram.Connect(Link("alb-web-a", "alb", "web-a", "aws-arrow") with { Label = "HTTP:80" });
+        diagram.Connect(Link("alb-web-c", "alb", "web-c", "aws-arrow") with { Label = "HTTP:80" });
+        diagram.Connect(Link("web-a-db", "web-a", "db-a", "aws-arrow") with { Label = "MySQL:3306" });
         diagram.Connect(Link("web-c-db", "web-c", "db-a", "aws-arrow"));
         diagram.Connect(Link("db-replication", "db-a", "db-c", "aws-two-way"));
         diagram.ClearHistory();

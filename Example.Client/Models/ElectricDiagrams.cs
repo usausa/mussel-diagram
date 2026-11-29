@@ -105,8 +105,8 @@ public static class ElectricDiagrams
         ],
         LinkTypes =
         [
-            new DiagramLinkType { Name = "hv", TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 3 } },
-            new DiagramLinkType { Name = "lv", TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 1.5 } }
+            new DiagramLinkType { Name = "hv", TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 3 }, Slots = [new DiagramLinkLabelSlot { Name = "cable", Side = DiagramLinkLabelSide.Beside }] },
+            new DiagramLinkType { Name = "lv", TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 1.5 }, Slots = [new DiagramLinkLabelSlot { Name = "cable", Side = DiagramLinkLabelSide.Beside }] }
         ],
         DefaultLinkType = "lv",
         Rules = new DiagramAppRules { Check = Issues },
@@ -180,15 +180,15 @@ public static class ElectricDiagrams
         diagram.Add(Node("l2", "lighting", 240, 740, "照明 2F", new EquipmentData { Capacity = 15 }));
         diagram.Add(Node("m1", "motor", 460, 740, "空調", new EquipmentData { Maker = "E 機械", Capacity = 30 }));
         diagram.Add(Node("m2", "motor", 580, 740, "ポンプ", new EquipmentData { Maker = "E 機械", Capacity = 30 }));
-        diagram.Connect(Link("service-pas", "service", "out", "pas", "in", "hv"));
+        diagram.Connect(Link("service-pas", "service", "out", "pas", "in", "hv") with { Label = "CVT 38sq" });
         diagram.Connect(Link("pas-ds", "pas", "out", "ds", "in", "hv"));
         diagram.Connect(Link("ds-vcb", "ds", "out", "vcb", "in", "hv"));
         diagram.Connect(Link("vcb-bus", "vcb", "out", "hv-bus", "in", "hv"));
         diagram.Connect(Link("bus-tr1", "hv-bus", "f1", "tr1", "in", "hv"));
         diagram.Connect(Link("bus-tr2", "hv-bus", "f2", "tr2", "in", "hv"));
         diagram.Connect(Link("bus-sc", "hv-bus", "f3", "sc", "in", "hv"));
-        diagram.Connect(Link("tr1-bus", "tr1", "out", "lv-bus1", "in", "lv"));
-        diagram.Connect(Link("tr2-bus", "tr2", "out", "lv-bus2", "in", "lv"));
+        diagram.Connect(Link("tr1-bus", "tr1", "out", "lv-bus1", "in", "lv") with { Label = "CV 150sq" });
+        diagram.Connect(Link("tr2-bus", "tr2", "out", "lv-bus2", "in", "lv") with { Label = "CV 150sq" });
         diagram.Connect(Link("bus1-l1", "lv-bus1", "f1", "mccb-l1", "in", "lv"));
         diagram.Connect(Link("bus1-l2", "lv-bus1", "f2", "mccb-l2", "in", "lv"));
         diagram.Connect(Link("bus2-m1", "lv-bus2", "f1", "mccb-m1", "in", "lv"));

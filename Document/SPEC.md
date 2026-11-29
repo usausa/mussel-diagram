@@ -82,7 +82,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 |---|---|
 | Node (`DiagramNode`) | ID, type, position and size, parent, label, icon, look, data |
 | Group (`DiagramGroup`) | ID, type, kind (`Kind`), label, icon, look, data. A tree group (`Tree`) has a position, a size and a parent, and can have children. An overlay group (`Overlay`) has a list of members |
-| Link (`DiagramLink`) | ID, type, source and target, route, look, data |
+| Link (`DiagramLink`) | ID, type, source and target, route, label, look, data |
 | Shared item (`DiagramSharedItem`) | ID, type, label, data. The view does not draw it |
 
 - An ID is a non-empty string, unique among the elements of the diagram. When the app gives none, the diagram makes one of 16 random hexadecimal digits. IDs never change and are looked up with `Find`. They are separate from labels
@@ -96,12 +96,14 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 ### Labels
 
 - An element has the main label (`Label`) and the text of the other slots (`Texts`, by slot name). Line breaks split the lines
-- The type declares the slots: name, placement, format, maximum lines, whether it is editable in place, and the default text when empty. The first slot shows the main label, the others the `Texts` entry of the same name
+- The type declares the slots: name, placement, format, maximum lines, words kept with the next word, whether it is editable in place, and the default text when empty. The first slot shows the main label, the others the `Texts` entry of the same name
 - A node type without slots draws the main label at the center of the shape, and a group type in the header
+- A link type declares its slots with a place on the route: the source end, the middle or the target end, and for an end the distance from that end along the route (12 by default). A link type without slots draws the main label at the middle
+- A link keeps the places of the labels the user dragged (`LabelPositions`, by slot name): the place along the route (a ratio of the length for a slot at the middle, the distance from the end for a slot at an end) and an offset from that point
 - An empty slot shows the default text of the type, which is not saved. Without default text it shows nothing
 - Text for slots the type does not have is kept and not drawn
 - In-place editing works on editable slots only (Commands and keys)
-- Placement, format and wrapping are in Rendering, group headers in AWS architecture diagrams. Link labels and labels that move on their own are planned for the next version
+- Placement, format and wrapping are in Rendering, group headers in AWS architecture diagrams. Labels of nodes and groups stay at the places of their slots
 
 ### Ports and links
 
@@ -218,7 +220,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Display name, category, search words | The palette list and search | All |
 | Palette | Whether the palette shows it (yes by default), and a function that makes the label and data of a placed element (Palette) | Nodes, groups |
 | Look | Shape, icon, default and minimum size, format, preset (Rendering). Templates are registered on the view | Nodes, groups, links |
-| Label slots | Labels in Model | Nodes, groups |
+| Label slots | Labels in Model | Nodes, groups, links |
 | Ports | Ports below | Nodes, groups |
 | Data | The `JsonTypeInfo<T>` of the data type, the default data, and a function that returns the IDs of the shared items the data refers to | All |
 | Nesting | Allowed parent types, whether it can be at the top level, whether it stays inside its parent (Nesting rules) | Nodes, groups |
@@ -400,14 +402,18 @@ From back to front:
 | Header | Next to the icon in the header of a group |
 
 - Slots in the same placement are stacked in the declared order
+- On a link, a label lies at a point of the route: the middle of its length, or the distance of the slot from its end. A curve is measured on the curve
+- A label at the middle is centered on its point. A label at an end lies past its point, away from that end, so it does not cover the element
+- A slot puts its label on the line (`On`, the default), where the background color behind the text hides the line, or beside it (`Beside`): above a level stretch, right of an upright one, 4 px away. The area behind the text also takes clicks for the link
+- Text on a link is not rotated. Its lines are centered unless the format aligns them, and they wrap only at a width the slot declares. While elements are dragged, the labels follow the route that JS draws
 - The format is the font, size, weight, color and alignment. Colors can also be CSS variables
 - The type declares the width of a slot; without it, the width of the element is used
 - JS wraps the text. C# passes the text, the width of the slot and the maximum lines, and JS measures with the fonts of the browser and splits the lines
-- Lines break between words, and inside a word only when the word is wider than the slot. A punctuation mark or a closing bracket never starts a line. A line break in the text always breaks
+- Lines break between words, and inside a word only when the word is wider than the slot. A punctuation mark or a closing bracket never starts a line. A line break in the text always breaks. A line does not break after a word in `KeepWithNext` of the slot (such as AWS and Amazon) or at a no-break space, unless the two words never fit on one line
 - Past the maximum lines, the end of the last line becomes "…", the rest is left out, and `<title>` holds the full text. Without a maximum, all lines are drawn
 - The text is wrapped again when fonts finish loading, and when the text, the width of the slot or the format changes
 - The number of lines is not returned to C#. The size of a label never changes the size or position of an element
-- Export writes the wrapped lines (Saving and export). A rule that keeps set words (AWS, Amazon) on the same line as the next word is planned for the next version
+- Export writes the wrapped lines (Saving and export)
 
 ### Port positions
 
@@ -448,6 +454,7 @@ C# and JS compute the port positions with the same formula from the type and the
 | The background with `BackgroundDragMode` `Pan` | `grab`, and `grabbing` while moving |
 | Everywhere with `Tool` `Pan` | `grab`, and `grabbing` while moving |
 | A movable element | `move` |
+| Dragging with Ctrl (Cmd on Mac) to duplicate | `copy` |
 | An input or a `mussel-diagram-nodrag` element in a template | Its own cursor, not `move` |
 | A resize handle | The `…-resize` for its direction |
 | A port that can start a link | `crosshair` |
@@ -478,7 +485,9 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 ### Moving
 
 - Dragging a selected element moves the whole selection. Dragging an unselected element selects only it and moves it
+- With Ctrl (Cmd on Mac) held at the press, a drag duplicates instead of moving: the elements stay, the frame of their bounds follows the pointer, and on release the copies are added there as a duplicate (`Pasting` and `Pasted` with `IsDuplicate`). The parent is decided as for a move, and nothing is spliced. Released without moving, it is a Ctrl+click
 - The descendants of tree groups and the members of overlay groups move with the group (Model). Links follow their end elements; dragging a link alone does not move it
+- Dragging a label of a link moves it along and away from the line and selects the link; the labels at the same place move together. The link keeps the place, and the label follows the route when it changes. Esc cancels. Released over a node, which would hide it, the label goes back (`Nesting`). It needs the move permission of the link (a lock stops it) and `MoveEnabled`, and `ResetLabels` puts the labels of the selected links back
 - Elements that cannot move (lock, permissions) stay even when selected. An element that stays inside its parent moves only inside a manually sized parent, within its frame minus the padding of the type (Types and rules)
 - Snapping and guides work while moving (Snapping and guides). On release, the parent is decided again (Model) and the move is committed as one change (Commit and validation)
 - When the release will give a new parent, that group shows the drop target look while moving
@@ -527,7 +536,7 @@ Pointer Events take the mouse, the pen and touch together. The view has `touch-a
 | Operation | Behaviour |
 |---|---|
 | Click | Changes the selection, and `ElementClicked` (`BackgroundClicked` for the background) reports the position and the modifier keys |
-| Double-click | On an editable slot, starts editing its text (Commands and keys). On a node whose first editable slot is empty, edits that slot. Elsewhere, `ElementDoubleClicked` (`BackgroundDoubleClicked` for the background) reports it |
+| Double-click | On an editable slot, starts editing its text (Commands and keys). On a node, or a link whose type declares slots, whose first editable slot is empty, edits that slot. Elsewhere, `ElementDoubleClicked` (`BackgroundDoubleClicked` for the background) reports it |
 | Hover | Shows the tooltip of the element with `<title>`: the text that a function of the schema makes from the data, otherwise the full text of a shortened label |
 
 Context menus on right-click and long press are planned for the next version.
@@ -965,7 +974,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 - A command has a name, a display name, keys, whether it is enabled, a checked state, and what it does. The commands of the app are added in the same form
 - For built-in commands, keys can be changed and removed, an enabled check can be added, and what they do can be replaced
 - The enabled and checked states are checked again whenever the selection, the diagram or the state of the view changes, and `Changed` reports it (to enable and disable toolbars and menus). `Changed` also comes after `Add`, `Remove`, `SetKeys` and `SetExecute`, and when the view gets another `Diagram` whose options differ
-- `ExecuteAsync` (a name and an argument) runs a command. Only `Group` and `CreateOverlayGroup` (a type) and `QuickAdd` (a position) take an argument
+- `ExecuteAsync` (a name and an argument) runs a command. Only `Group` and `CreateOverlayGroup` (a type), and `QuickAdd` and `Paste` (a position) take an argument
 - Display names follow the texts of the language (Languages)
 - There are no toolbar, menu, context menu or command palette components. The app builds them from the registry
 
@@ -988,6 +997,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Undo, redo | `Undo`, `Redo` | Ctrl+Z; Ctrl+Y and Ctrl+Shift+Z |
 | Delete | `Delete` | Delete, Backspace |
 | Cut, copy, paste | `Cut`, `Copy`, `Paste` | Ctrl+X, Ctrl+C, Ctrl+V |
+| Paste in place, duplicate | `PasteInPlace`, `Duplicate` | Ctrl+Shift+V, Ctrl+D |
 | Select all, clear selection | `SelectAll`, `ClearSelection` | Ctrl+A, Ctrl+Shift+A |
 | Edit text | `EditText` | F2, Enter |
 | Quick add (Palette) | `QuickAdd` | Ctrl+Enter (with nothing selected) |
@@ -998,6 +1008,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Align (Selection and moving) | `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom` | — |
 | Distribute | `DistributeHorizontally`, `DistributeVertically` | — |
 | Toggle lock | `ToggleLock` | Ctrl+L |
+| Reset label positions | `ResetLabels` | — |
 | Zoom in, zoom out, 100% | `ZoomIn`, `ZoomOut`, `ResetZoom` | Ctrl+Plus, Ctrl+Minus, Ctrl+0 |
 | Fit all, fit selection | `ZoomToFit`, `ZoomToSelection` | Ctrl+Shift+H; — |
 | Next issue, previous issue (Commit and validation) | `NextIssue`, `PreviousIssue` | F8, Shift+F8 |
@@ -1018,11 +1029,13 @@ A command is a named operation in the command registry of a view (`DiagramComman
 - Cut is a copy and a delete in one change (`Deleting`, `Deleted`)
 - Paste adds the copied elements with new IDs and selects them
   - The parent is the parent in the copy. Otherwise it is the original parent (when it still exists, is an unlocked tree group, and the nesting rules allow it), otherwise the top level
-  - Each paste moves the position right and down by 2 grid spacings more from the copied position
+  - Without a position, each paste moves the position right and down by 2 grid spacings more from the copied position
+  - Paste in place (`PasteInPlace`) adds them at the copied position, and does not move the next paste further
   - A shared item with the same ID in the diagram is referred to. Otherwise it is added with the same ID
   - When an element cannot be placed because of a maximum count or the nesting rules, the paste is rejected with the reason
 - `Pasting` and `Pasted` hold the mapping from the old to the new IDs. The app fixes references to other elements inside data by writing with `Merge` in `Pasted` (Undo)
-- Pasting at the original position and placing at the cursor are planned for the next version
+- Duplicate (`Duplicate`) copies the selected elements by the rules of copy and pastes them 2 grid spacings right and down, without changing the copy. `Pasting` and `Pasted` tell a duplicate by `IsDuplicate`. A drag with Ctrl also duplicates (Moving)
+- A paste with a position (the argument of `Paste`, or Ctrl+V while the pointer is over the view) puts the center of the copied elements at that position, on the grid. Their parent is the innermost tree group at that position that accepts all of them (as for moving), otherwise the top level. The next paste does not move further for it
 
 ### Group and ungroup
 
@@ -1045,6 +1058,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 ### Editing text in place
 
 - Starting: a double-click on an editable slot edits that slot. F2 and Enter edit the first editable slot of the only selected element
+- Links are edited in place only when their type declares slots. For a slot without a label yet, the input lies at the place of the slot on the route. A link type without slots keeps its double-click for `ElementDoubleClicked`
 - A slot is editable unless it is declared not editable (`Editable` is true by default, also for the label of a type without slots), and while the text editing permission (view, element, type) does not stop it
 - An HTML input lies over the SVG at the position and width of the slot, with a text size that follows the zoom. It grows with the lines. An empty slot shows the default text faintly, without filling it in
 - In a node drawn by a template, the elements with `data-slot` set to a slot name are its slots, and the input lies over the element. Without them, the text of the template is not edited in place
@@ -1176,7 +1190,7 @@ The app can draw states over elements without changing the model (run states, ch
 - A badge has a kind, text, an icon, a tone and a tooltip
 - Kinds are registered in `BadgeKinds` of the view, with a name, a corner (top left, top right, bottom left, bottom right), an order and whether they can be clicked. Unregistered kinds go last in the top right
 - Badges are packed from their corner along the top or bottom side, in order, 4 px apart. The first one is centered on the corner. They are 16 high and scale with the diagram
-- On links, badges line up side by side in order at the middle of the length of the route, and the corner of the kind is not used
+- On links, badges line up side by side in order at the middle of the length of the route (on a curve, measured on the curve), and the corner of the kind is not used. When a label lies on the line there, they follow it on its right
 - The tones are default, info, success, warning and error. Their colors are CSS variables (Rendering)
 - A badge without text is a circle. The tooltip uses `<title>`
 - A click on a badge of a clickable kind does not change the selection, and `BadgeClicked` reports it. Clicks on other badges go through to the element
@@ -1206,8 +1220,9 @@ AWS architecture diagrams are drawn with the general features of the library. Th
 | Arrows | Link types: open arrows (at one end, both ends, none), orthogonal routes, ends attached to whole elements (Link routes) |
 | Extra text such as CIDR blocks | A label slot of the group type |
 | Light and dark backgrounds | The theme (`.mussel-dark`). CSS variables switch the line and name of AWS Cloud and the color of the arrows |
+| Names of up to 2 lines, with AWS and Amazon on the line of the next word | `MaxLines` and `KeepWithNext` of the name slot |
 
-Planned for the next version: elements on a frame that move with it (an Internet gateway on the top edge of a VPC, for example), a fill behind an icon, switching icons for light and dark backgrounds, link names, numbered callouts, and wrapping that keeps AWS and Amazon on the same line as the next word.
+Planned for the next version: elements on a frame that move with it (an Internet gateway on the top edge of a VPC, for example), a fill behind an icon, switching icons for light and dark backgrounds, and numbered callouts.
 
 ### Group headers
 

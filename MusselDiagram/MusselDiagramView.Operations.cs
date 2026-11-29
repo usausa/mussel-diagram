@@ -121,6 +121,52 @@ public sealed partial class MusselDiagramView
             snapshot => Moved.InvokeAsync(new DiagramMovedEventArgs(ids, offset, reparent, reparent ? parentId : null, snapshot)));
     }
 
+    internal async Task<ScriptCommitResult> CommitDuplicateAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    {
+        PasteResult? pasted = null;
+        var result = await CommitAsync(
+            DiagramOperation.Paste,
+            rejectionsSeen,
+            startVersion,
+            selection,
+            () =>
+            {
+                var reason = CheckDuplicate(ids, startVersion) ?? (reparent ? CheckParent(ids, parentId) : null);
+                if (reason is not null)
+                {
+                    return reason;
+                }
+
+                if (Clipboard.Copy(Snapshot, Diagram.Index, ids) is not { } content)
+                {
+                    return Reason(DiagramReasonKind.Changed);
+                }
+
+                (pasted, reason) = Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, reparent ? PasteParent.To(parentId) : default);
+                return reason;
+            },
+            async () =>
+            {
+                var args = new DiagramPastingEventArgs(pasted!.Elements, pasted.IdMap, true);
+                await Pasting.InvokeAsync(args).ConfigureAwait(true);
+                return Canceled(args.Cancel, args.Reason);
+            },
+            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            {
+                foreach (var element in pasted!.Elements)
+                {
+                    editor.Add(element);
+                }
+            }),
+            snapshot => Pasted.InvokeAsync(new DiagramPastedEventArgs(pasted!.Elements, pasted.IdMap, true, snapshot))).ConfigureAwait(true);
+        if (result.Accepted)
+        {
+            await SelectAsync(pasted!.Selection).ConfigureAwait(true);
+        }
+
+        return result;
+    }
+
     internal Task<ScriptCommitResult> CommitResizeAsync(string id, DiagramThickness edges, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
     {
         var bounds = default(DiagramRect);
@@ -183,6 +229,23 @@ public sealed partial class MusselDiagramView
             () => Diagram.Reconnect(linkId, side, end, null, DiagramChangeOrigin.User),
             snapshot => Reconnected.InvokeAsync(new DiagramReconnectedEventArgs(linkId, side, end, EndOf(link!, side, end, DiagramLinkEndSide.Source), EndOf(link!, side, end, DiagramLinkEndSide.Target), link!.Type, snapshot)));
     }
+
+    internal Task<ScriptCommitResult> CommitLabelMoveAsync(string linkId, string[] slots, DiagramLinkLabelPosition position, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null) =>
+        CommitAsync(
+            DiagramOperation.LabelMove,
+            rejectionsSeen,
+            startVersion,
+            selection,
+            () => CheckLabelMove(linkId, slots, position, startVersion),
+            static () => Task.FromResult<DiagramReason?>(null),
+            () =>
+            {
+                if (Snapshot.Find(linkId) is DiagramLink link)
+                {
+                    Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Replace(link with { LabelPositions = link.LabelPositions.SetItems(slots.Select(slot => KeyValuePair.Create(slot, position))) }));
+                }
+            },
+            static _ => Task.CompletedTask);
 
     internal async Task<ScriptCommitResult> CommitPlaceAsync(string type, DiagramRect bounds, string? parentId, DiagramLinkEnd from, string linkType, int rejectionsSeen, IReadOnlyList<string>? selection = null)
     {
@@ -361,6 +424,35 @@ public sealed partial class MusselDiagramView
         bool Fits(DiagramBox moved) => SnapshotEditor.IsInside(moved.Bounds.Offset(offset));
     }
 
+    private DiagramReason? CheckDuplicate(IEnumerable<string> ids, long startVersion)
+    {
+        if (ReadOnly || !MoveEnabled)
+        {
+            return Reason(DiagramReasonKind.Permission);
+        }
+
+        var current = Snapshot;
+        foreach (var id in ids)
+        {
+            if (current.Find(id) is not DiagramBox box)
+            {
+                return Reason(DiagramReasonKind.Changed);
+            }
+
+            if (!ScriptTables.CanMove(box, Diagram.Index))
+            {
+                return Reason(DiagramReasonKind.Permission);
+            }
+
+            if (stamps.BoxChanged(id, startVersion) || current.GetDescendants(id).Any(x => stamps.BoxChanged(x.Id, startVersion)))
+            {
+                return Reason(DiagramReasonKind.Changed);
+            }
+        }
+
+        return null;
+    }
+
     private DiagramReason? CheckParent(IEnumerable<string> ids, string? parentId)
     {
         var current = Snapshot;
@@ -418,6 +510,38 @@ public sealed partial class MusselDiagramView
         }
 
         return SnapshotEditor.IsInside(bounds) ? null : Reason(DiagramReasonKind.Nesting);
+    }
+
+    private DiagramReason? CheckLabelMove(string linkId, string[] slots, DiagramLinkLabelPosition position, long startVersion)
+    {
+        if (ReadOnly || !MoveEnabled)
+        {
+            return Reason(DiagramReasonKind.Permission);
+        }
+
+        if ((Snapshot.Find(linkId) is not DiagramLink link) || stamps.LabelPositionsChanged(linkId, startVersion))
+        {
+            return Reason(DiagramReasonKind.Changed);
+        }
+
+        if ((ScriptTables.PermissionsOf(link, Diagram.Index) & DiagramPermissions.Move) == 0)
+        {
+            return Reason(DiagramReasonKind.Permission);
+        }
+
+        var type = Diagram.Index.FindLinkType(link.Type);
+        var known = LinkLabelLayout.SlotsOf(type);
+        var inRange = (Math.Abs(position.Along) <= SnapshotEditor.Limit) && (Math.Abs(position.Offset.X) <= SnapshotEditor.Limit) && (Math.Abs(position.Offset.Y) <= SnapshotEditor.Limit);
+        var placement = known.FirstOrDefault(x => String.Equals(x.Name, slots.FirstOrDefault(), StringComparison.Ordinal))?.Placement;
+        if (!inRange || (placement is not { } at) || !slots.All(slot => known.Any(x => String.Equals(x.Name, slot, StringComparison.Ordinal))))
+        {
+            return Reason(DiagramReasonKind.Changed);
+        }
+
+        var line = LinkLabelLayout.Polyline(link.Route, LinkRouting.FormOf(type, link.Look));
+        var (point, _) = LinkLabelLayout.PointAlong(line, at, Math.Max(position.Along, 0), Math.Clamp(position.Along, 0, 1));
+        var center = new DiagramPoint(point.X + position.Offset.X, point.Y + position.Offset.Y);
+        return Snapshot.Nodes.Any(node => (center.X >= node.Bounds.X) && (center.X <= node.Bounds.Right) && (center.Y >= node.Bounds.Y) && (center.Y <= node.Bounds.Bottom)) ? Reason(DiagramReasonKind.Nesting) : null;
     }
 
     private DiagramReason? CheckConnect(DiagramLinkEnd source, DiagramLinkEnd target, string linkType)

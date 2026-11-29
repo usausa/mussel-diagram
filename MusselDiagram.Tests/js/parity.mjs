@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { routeLink, toPath, checkConnection, formatNumber, searchTypes, DiagramTable } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
+import { routeLink, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const table = new DiagramTable(data.table);
@@ -13,9 +13,18 @@ const schema = {
 const mismatches = [];
 for (const item of data.routes) {
     const { link } = item;
-    const actual = toPath(routeLink(link, table.boxes.get(link.source), table.boxes.get(link.target), link.grid), link.form, link.sourceCut, link.targetCut);
+    const points = routeLink(link, table.boxes.get(link.source), table.boxes.get(link.target), link.grid);
+    const actual = toPath(points, link.form, link.sourceCut, link.targetCut);
     if (actual !== item.expected) {
         mismatches.push({ kind: 'route', item, actual });
+    }
+    const line = linePoints(points, link.form);
+    for (const label of item.labels ?? []) {
+        const at = pointAlong(line, label.placement, label.distance);
+        const position = [at.x, at.y, at.tx, at.ty].map(formatNumber).join(',');
+        if (position !== label.expected) {
+            mismatches.push({ kind: 'label', item: { link, label }, actual: position });
+        }
     }
 }
 for (const item of data.rules) {

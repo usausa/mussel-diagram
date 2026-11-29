@@ -4,7 +4,7 @@ import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, checkConnection, canNest, searchTypes, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
-    canDrawAt,
+    canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -18,6 +18,20 @@ const fakeElement = (attributes) => ({
 
 test('labels break at word boundaries', () => {
     assert.deepEqual(wrapLabel('Amazon EC2 instance', 100, 0, measure), { lines: ['Amazon EC2', 'instance'], truncated: false });
+});
+
+test('a word to keep with the next word does not end a line', () => {
+    assert.deepEqual(wrapLabel('Use Amazon Simple', 140, 0, measure).lines, ['Use Amazon', 'Simple']);
+    assert.deepEqual(wrapLabel('Use Amazon Simple', 140, 0, measure, ['Amazon']).lines, ['Use', 'Amazon Simple']);
+});
+
+test('a word to keep breaks from the next word only when the two never fit on a line', () => {
+    assert.deepEqual(wrapLabel('Use Amazon Simple', 100, 0, measure, ['Amazon']).lines, ['Use Amazon', 'Simple']);
+});
+
+test('a no-break space does not break a line', () => {
+    const nbsp = String.fromCharCode(0xA0);
+    assert.deepEqual(wrapLabel(`Use Amazon${nbsp}Simple`, 140, 0, measure).lines, ['Use', `Amazon${nbsp}Simple`]);
 });
 
 test('a word longer than the width breaks between characters', () => {
@@ -639,4 +653,62 @@ test('a canvas beyond the limits of the browser is too large, whether the probe 
     const context = (getImageData) => ({ fillStyle: '', fillRect() { }, clearRect() { }, getImageData });
     assert.equal(canDrawAt(context(() => ({ data: [0, 0, 0, 0] })), 70000, 0), false);
     assert.equal(canDrawAt(context(() => { throw new Error('NS_ERROR_FAILURE'); }), 70000, 0), false);
+});
+
+test('a point along a route is measured from the end of its placement', () => {
+    const route = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }];
+    assert.deepEqual(pointAlong(route, 'middle', 0), { x: 75, y: 0, tx: 1, ty: 0 });
+    assert.deepEqual(pointAlong(route, 'source', 12), { x: 12, y: 0, tx: 1, ty: 0 });
+    assert.deepEqual(pointAlong(route, 'target', 12), { x: 100, y: 38, tx: 0, ty: 1 });
+    assert.deepEqual(pointAlong(route, 'source', 1000), { x: 100, y: 50, tx: 0, ty: 1 });
+    assert.deepEqual(pointAlong(route, 'target', 1000), { x: 0, y: 0, tx: 1, ty: 0 });
+    assert.deepEqual(pointAlong([{ x: 5, y: 5 }, { x: 5, y: 5 }], 'middle', 0), { x: 5, y: 5, tx: 0, ty: 0 });
+    assert.deepEqual(pointAlong([], 'middle', 0), { x: 0, y: 0, tx: 0, ty: 0 });
+});
+
+test('a curve is measured on the curve, not on its control points', () => {
+    const route = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 100 }, { x: 100, y: 100 }];
+    const line = linePoints(route, 'curved');
+    assert.equal(line.length, 25);
+    assert.deepEqual([line[0], line[24]], [route[0], route[3]]);
+    const middle = pointAlong(line, 'middle', 0);
+    assert.ok((Math.abs(middle.x - 50) < 1e-6) && (Math.abs(middle.y - 50) < 1e-6));
+    assert.equal(linePoints(route, 'orthogonal'), route);
+});
+
+test('a label at an end sits past its point, away from that end', () => {
+    const plain = (offset) => ({ x: offset.x + 0, y: offset.y + 0 });
+    assert.deepEqual(plain(linkLabelOffset('source', null, 1, 0, 40, 14)), { x: 20, y: 0 });
+    assert.deepEqual(plain(linkLabelOffset('target', null, 0, 1, 40, 14)), { x: 0, y: -7 });
+    assert.deepEqual(plain(linkLabelOffset('source', null, 0.6, 0.8, 40, 20)), { x: 12, y: 16 });
+    assert.deepEqual(plain(linkLabelOffset('middle', null, 1, 0, 40, 14)), { x: 0, y: 0 });
+});
+
+test('a label beside the line goes above a level stretch and right of an upright one', () => {
+    const plain = (offset) => ({ x: offset.x + 0, y: offset.y + 0 });
+    assert.deepEqual(plain(linkLabelOffset('middle', 'beside', 1, 0, 40, 14)), { x: 0, y: -9 });
+    assert.deepEqual(plain(linkLabelOffset('middle', 'beside', -1, 0, 40, 14)), { x: 0, y: -9 });
+    assert.deepEqual(plain(linkLabelOffset('middle', 'beside', 0, 1, 40, 14)), { x: 22, y: 0 });
+    assert.deepEqual(plain(linkLabelOffset('middle', 'beside', 0, -1, 40, 14)), { x: 22, y: 0 });
+    assert.deepEqual(plain(linkLabelOffset('source', 'beside', 1, 0, 40, 14)), { x: 20, y: -9 });
+    assert.deepEqual(plain(linkLabelOffset('middle', 'beside', 0, 0, 40, 14)), { x: 0, y: 0 });
+});
+
+test('badges of a link follow the label on the line at the middle, or center there without one', () => {
+    assert.equal(linkBadgeStart(40, 0), -20);
+    assert.equal(linkBadgeStart(40, 30), 19);
+});
+
+test('a route comes back from the path of a link, and a dragged label finds its place along it', () => {
+    assert.deepEqual(routePoints('M100,25L300,25'), [{ x: 100, y: 25 }, { x: 300, y: 25 }]);
+    assert.equal(routePoints('M0,0C50,0 50,100 100,100').length, 4);
+    assert.deepEqual(translateOf('translate(12.5,-3)'), { x: 12.5, y: -3 });
+    assert.deepEqual(translateOf(null), { x: 0, y: 0 });
+    const route = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }];
+    assert.deepEqual(nearestAlong(route, 90, 20), { x: 100, y: 20, distance: 120, total: 150 });
+    assert.deepEqual(nearestAlong(route, -10, -5), { x: 0, y: 0, distance: 0, total: 150 });
+    assert.equal(labelAlong('middle', 120, 150), 0.8);
+    assert.equal(labelAlong('source', 120, 150), 120);
+    assert.equal(labelAlong('target', 120, 150), 30);
+    assert.deepEqual(pointAlong(route, 'middle', 0, 0.8), { x: 100, y: 20, tx: 0, ty: 1 });
 });

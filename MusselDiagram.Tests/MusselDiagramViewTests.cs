@@ -21,7 +21,7 @@ public sealed class MusselDiagramViewTests : BunitContext
             {
                 Name = "service",
                 Look = new DiagramLook { Shape = DiagramShape.Ellipse, Fill = "#ffeecc", Icon = "test:gear" },
-                Slots = [new DiagramLabelSlot { Name = "name", Placement = DiagramLabelPlacement.Below, MaxLines = 2 }],
+                Slots = [new DiagramLabelSlot { Name = "name", Placement = DiagramLabelPlacement.Below, MaxLines = 2, KeepWithNext = ["AWS", "Amazon"] }],
                 Ports = [new DiagramPortDefinition { Id = "in", Side = DiagramSide.Left, Label = "Input" }, new DiagramPortDefinition { Id = "out", Side = DiagramSide.Right }]
             }
         ],
@@ -69,6 +69,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         var label = node.QuerySelector("text.mussel-diagram-label")!;
         Assert.Equal("Web server", label.GetAttribute("data-label"));
         Assert.Equal("2", label.GetAttribute("data-lines"));
+        Assert.Equal("AWS Amazon", label.GetAttribute("data-keep"));
         Assert.Equal("top", label.GetAttribute("data-valign"));
         Assert.Equal("44", label.GetAttribute("y"));
         Assert.Empty(label.ChildNodes);
@@ -461,7 +462,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         await cut.InvokeAsync(() => bridge.OnSelectionChangedAsync(["a"], 4));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]).AsTask());
         var afterSelection = controller.Invocations["select"][^1].Arguments[1];
-        await cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Copy, null, 7));
+        await cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Copy, null, 7, null, null));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
 
         Assert.Equal(4, afterSelection);
@@ -478,7 +479,7 @@ public sealed class MusselDiagramViewTests : BunitContext
             .Add(p => p.SelectionChanged, ids => ids is ["b"] ? release.Task : Task.CompletedTask));
         var bridge = new DiagramScriptBridge(cut.Instance);
 
-        var deleting = cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Delete, ["b"], 1));
+        var deleting = cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Delete, ["b"], 1, null, null));
         await cut.InvokeAsync(() => bridge.OnSelectionChangedAsync(["vpc"], 2));
         release.SetResult();
         await deleting.ConfigureAwait(true);

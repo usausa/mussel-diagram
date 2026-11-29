@@ -6,6 +6,13 @@ internal sealed record ClipboardContent(ImmutableArray<DiagramElement> Elements,
 
 internal sealed record PasteResult(ImmutableArray<DiagramElement> Elements, ImmutableDictionary<string, string> IdMap, ImmutableArray<string> Selection);
 
+internal readonly record struct PasteParent(bool Replaces, string? Id, DiagramPoint? At)
+{
+    public static PasteParent To(string? id) => new(true, id, null);
+
+    public static PasteParent Under(DiagramPoint point) => new(true, null, point);
+}
+
 internal static class Clipboard
 {
     public static bool CanCopy(DiagramSnapshot snapshot, IEnumerable<string> selection) =>
@@ -67,7 +74,15 @@ internal static class Clipboard
         return new ClipboardContent([.. elements], [.. roots]);
     }
 
-    public static (PasteResult? Result, DiagramReason? Reason) Paste(DiagramSnapshot snapshot, SchemaIndex index, ClipboardContent content, DiagramPoint offset, IReadOnlyDictionary<string, string>? ids = null)
+    public static DiagramRect Bounds(ClipboardContent content)
+    {
+        var boxes = content.Elements.OfType<DiagramBox>().Where(static x => x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }).Select(static x => x.Bounds).ToList();
+        var left = boxes.Min(static x => x.X);
+        var top = boxes.Min(static x => x.Y);
+        return new DiagramRect(left, top, boxes.Max(static x => x.Right) - left, boxes.Max(static x => x.Bottom) - top);
+    }
+
+    public static (PasteResult? Result, DiagramReason? Reason) Paste(DiagramSnapshot snapshot, SchemaIndex index, ClipboardContent content, DiagramPoint offset, IReadOnlyDictionary<string, string>? ids = null, PasteParent parent = default)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var element in content.Elements)
@@ -77,6 +92,8 @@ internal static class Clipboard
                 map[element.Id] = ids?.GetValueOrDefault(element.Id) ?? DiagramIds.Create();
             }
         }
+
+        var target = parent.At is { } point ? ParentAt(snapshot, index, content.Elements.OfType<DiagramBox>().Where(x => (x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) && !IsCopied(x.ParentId)), point) : parent.Id;
 
         var added = new List<DiagramElement>();
         foreach (var element in content.Elements)
@@ -141,23 +158,50 @@ internal static class Clipboard
 
         return (new PasteResult([.. added], map.ToImmutableDictionary(StringComparer.Ordinal), [.. content.Roots.Select(x => map[x])]), null);
 
+        bool IsCopied(string? id) => (id is not null) && map.ContainsKey(id);
+
         string? ParentOf(DiagramBox box)
         {
-            if (box.ParentId is not { } parentId)
-            {
-                return null;
-            }
-
-            if (map.TryGetValue(parentId, out var copied))
+            if ((box.ParentId is { } parentId) && map.TryGetValue(parentId, out var copied))
             {
                 return copied;
             }
 
-            return (snapshot.Find(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree, Locked: false }) &&
-                (DiagramRules.CheckNesting(snapshot, index, null, box.Type, parentId) is null)
-                    ? parentId
+            if (parent.Replaces)
+            {
+                return target;
+            }
+
+            return (box.ParentId is { } original) &&
+                (snapshot.Find(original) is DiagramGroup { Kind: DiagramGroupKind.Tree, Locked: false }) &&
+                (DiagramRules.CheckNesting(snapshot, index, null, box.Type, original) is null)
+                    ? original
                     : null;
         }
+    }
+
+    private static string? ParentAt(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<DiagramBox> roots, DiagramPoint point)
+    {
+        DiagramBox[] placed = [.. roots];
+        return snapshot.Groups
+            .Select(static (group, order) => (Group: group, Order: order))
+            .Where(x => (x.Group.Kind == DiagramGroupKind.Tree) && !x.Group.Locked &&
+                (point.X >= x.Group.Bounds.X) && (point.X <= x.Group.Bounds.Right) && (point.Y >= x.Group.Bounds.Y) && (point.Y <= x.Group.Bounds.Bottom))
+            .OrderByDescending(x => Depth(snapshot, x.Group))
+            .ThenByDescending(static x => x.Order)
+            .Select(static x => x.Group.Id)
+            .FirstOrDefault(id => placed.All(box => DiagramRules.CheckNesting(snapshot, index, null, box.Type, id) is null));
+    }
+
+    private static int Depth(DiagramSnapshot snapshot, DiagramBox box)
+    {
+        var depth = 0;
+        for (var parent = box.ParentId; (parent is not null) && (snapshot.Find(parent) is DiagramBox above); parent = above.ParentId)
+        {
+            depth++;
+        }
+
+        return depth;
     }
 
     private static DiagramReason Reason(DiagramReasonKind kind) => new(kind);

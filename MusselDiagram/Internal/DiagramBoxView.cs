@@ -157,6 +157,8 @@ internal sealed class DiagramBoxView : ComponentBase
                 builder.AddAttribute(52, "style", textStyle);
             }
 
+            builder.AddAttribute(53, "data-keep", label.KeepWithNext);
+
             builder.CloseElement();
         }
 
@@ -335,7 +337,7 @@ internal sealed class DiagramBoxView : ComponentBase
         Append(builder, "--mussel-diagram-override-opacity", style.Opacity is { } opacity ? Svg.Number(opacity) : null);
     }
 
-    private static string? TextStyleOf(DiagramTextFormat? format, bool ownColor)
+    internal static string? TextStyleOf(DiagramTextFormat? format, bool ownColor)
     {
         if (format is null)
         {

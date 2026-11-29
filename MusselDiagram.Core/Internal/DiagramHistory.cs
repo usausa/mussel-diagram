@@ -312,6 +312,9 @@ internal sealed class DiagramHistory
                     Data = PickData(a.Data, b.Data, link.Data),
                     Source = (a.Source != b.Source) && (editor.Find(b.Source.ElementId) is DiagramBox) ? b.Source : link.Source,
                     Target = (a.Target != b.Target) && (editor.Find(b.Target.ElementId) is DiagramBox) ? b.Target : link.Target,
+                    Label = Pick(a.Label, b.Label, link.Label),
+                    Texts = SnapshotContent.SameTexts(a.Texts, b.Texts) ? link.Texts : b.Texts,
+                    LabelPositions = SnapshotContent.SamePositions(a.LabelPositions, b.LabelPositions) ? link.LabelPositions : b.LabelPositions,
                     Look = Pick(a.Look, b.Look, link.Look),
                     Locked = Pick(a.Locked, b.Locked, link.Locked),
                     Permissions = Pick(a.Permissions, b.Permissions, link.Permissions)

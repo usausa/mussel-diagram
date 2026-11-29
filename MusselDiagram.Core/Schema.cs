@@ -163,6 +163,8 @@ public sealed record DiagramLinkType : DiagramType
 
     public DiagramMarker TargetMarker { get; init; } = DiagramMarker.Arrow;
 
+    public ImmutableArray<DiagramLinkLabelSlot> Slots { get; init; } = [];
+
     public IDiagramRouter? Router { get; init; }
 
     public bool AllowSelf { get; init; }
@@ -222,6 +224,31 @@ public sealed record DiagramLabelSlot
     public double? Width { get; init; }
 
     public int? MaxLines { get; init; }
+
+    public ImmutableArray<string> KeepWithNext { get; init; } = [];
+
+    public bool Editable { get; init; } = true;
+
+    public string? DefaultText { get; init; }
+}
+
+public sealed record DiagramLinkLabelSlot
+{
+    public required string Name { get; init; }
+
+    public DiagramLinkLabelPlacement Placement { get; init; } = DiagramLinkLabelPlacement.Middle;
+
+    public double Distance { get; init; } = 12;
+
+    public DiagramLinkLabelSide Side { get; init; }
+
+    public DiagramTextFormat? Format { get; init; }
+
+    public double? Width { get; init; }
+
+    public int? MaxLines { get; init; }
+
+    public ImmutableArray<string> KeepWithNext { get; init; } = [];
 
     public bool Editable { get; init; } = true;
 

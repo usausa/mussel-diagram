@@ -43,6 +43,12 @@ public sealed class JsonTests
         Assert.Equal("in", link.GetProperty("target").GetProperty("port").GetString());
         Assert.False(link.GetProperty("source").TryGetProperty("port", out _));
         Assert.Equal(2, link.GetProperty("route")[0].GetArrayLength());
+        Assert.Equal("HTTPS", link.GetProperty("label").GetString());
+        Assert.Equal(["port"], link.GetProperty("texts").EnumerateObject().Select(static x => x.Name));
+        var position = link.GetProperty("labelPositions").GetProperty("label");
+        Assert.Equal(0.25, position.GetProperty("along").GetDouble());
+        Assert.Equal(4, position.GetProperty("x").GetDouble());
+        Assert.Equal(-12, position.GetProperty("y").GetDouble());
         Assert.Equal("Config", root.GetProperty("sharedItems")[0].GetProperty("label").GetString());
     }
 
@@ -118,6 +124,27 @@ public sealed class JsonTests
         Assert.Equal(["l1"], snapshot.Links.Select(static x => x.Id));
         Assert.Equal(["n1"], ((DiagramGroup)snapshot.Find("asg")!).MemberIds);
         Assert.Contains(diagram.Validate(), static x => (x.Kind == DiagramIssueKind.UnregisteredType) && (x.ElementIds[0] == "kind"));
+    }
+
+    [Fact]
+    public void ALabelPositionOutsideTheRangeIsLeftOut()
+    {
+        var json = JsonNode.Parse(CreateDiagram().ToJson())!;
+        json["links"]![0]!["labelPositions"] = new JsonObject
+        {
+            ["far"] = new JsonObject { ["along"] = 0.5, ["x"] = 3e12 },
+            ["near"] = new JsonObject { ["along"] = 0.5, ["y"] = -8 }
+        };
+        var loaded = new Diagram(JsonSchema);
+
+        var issues = loaded.LoadJson(json.ToJsonString());
+
+        var link = (DiagramLink)loaded.Find("l1")!;
+        Assert.Equal(["near"], link.LabelPositions.Keys);
+        Assert.Equal(new DiagramLinkLabelPosition(0.5, new DiagramPoint(0, -8)), link.LabelPositions["near"]);
+        var issue = Assert.Single(issues);
+        Assert.Equal(DiagramIssueKind.InvalidLook, issue.Kind);
+        Assert.Equal(["l1"], issue.ElementIds);
     }
 
     [Fact]
@@ -523,7 +550,7 @@ public sealed class JsonTests
         diagram.Add(Node("web", 40, 80, "vpc", type: "typed") with { Data = new ServerData("web", "cfg"), Locked = true });
         diagram.Add(Node("db", 300, 80, "vpc", type: "service"));
         diagram.Add(new DiagramGroup { Id = "asg", Type = "scaling", Kind = DiagramGroupKind.Overlay, MemberIds = ["web"] });
-        diagram.Connect(Link("l1", "web", "db", targetPort: "in"));
+        diagram.Connect(Link("l1", "web", "db", targetPort: "in") with { Label = "HTTPS", Texts = ImmutableDictionary<string, string>.Empty.Add("port", "443"), LabelPositions = ImmutableDictionary<string, DiagramLinkLabelPosition>.Empty.Add("label", new(0.25, new(4, -12))) });
         diagram.Add(new DiagramSharedItem { Id = "cfg", Type = "config", Label = "Config", Data = new ServerData("cfg") });
         return diagram;
     }

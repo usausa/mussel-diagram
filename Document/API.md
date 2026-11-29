@@ -51,11 +51,11 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `Dropping`, `Dropped` | `DiagramDroppingEventArgs`, `DiagramDroppedEventArgs` | `ElementId` (of the new element), `Type`, `Bounds`, `ParentId`, `Value` and `SplitLinkId` |
 | `Deleting`, `Deleted` | `DiagramDeletingEventArgs`, `DiagramDeletedEventArgs` | `ElementIds`, including the elements deleted along with them, and `IsCut` |
 | `TextCommitting`, `TextCommitted` | `DiagramTextCommittingEventArgs`, `DiagramTextCommittedEventArgs` | `ElementId`, `Slot`, `OldText` and `NewText` |
-| `Pasting`, `Pasted` | `DiagramPastingEventArgs`, `DiagramPastedEventArgs` | `Elements` and `IdMap` (old to new IDs) |
+| `Pasting`, `Pasted` | `DiagramPastingEventArgs`, `DiagramPastedEventArgs` | `Elements`, `IdMap` (old to new IDs) and `IsDuplicate` |
 | `CommitRejected` | `DiagramCommitRejectedEventArgs` | `Operation` (`DiagramOperation`) and `Reason` (`DiagramReason`) |
 
 The arguments of the before events (`…ing`) have `Cancel` and `Reason` (`string?`), and arrive after the declared rules and the app rules have passed. The arguments of the after events (`…ed`) have `Snapshot`, the snapshot after the change.  
-`DiagramOperation`: `Move`, `Resize`, `Connect`, `Reconnect`, `Drop`, `Delete`, `TextEdit`, `Paste` or `Command`.  
+`DiagramOperation`: `Move`, `Resize`, `Connect`, `Reconnect`, `Drop`, `Delete`, `TextEdit`, `Paste`, `Command` or `LabelMove`.  
 
 ### Members
 
@@ -118,7 +118,7 @@ Wraps HTML of the app so that a drag into the view starts from it. Other attribu
 | `Changed` | The enabled or checked state of a command changed; also after `Add`, `Remove`, `SetKeys` and `SetExecute`, and when the view gets another `Diagram` whose options differ |
 
 `DiagramCommand` has `Name`, `DisplayName`, `Keys`, `IsEnabled`, `IsChecked`, `CanExecute`, `GetIsChecked` and `Execute`. The functions receive `DiagramCommandContext`: `View`, `Diagram`, `SelectedIds` and `Argument`.  
-`DiagramCommands` holds the names of the built-in commands: `Undo`, `Redo`, `Delete`, `Cut`, `Copy`, `Paste`, `SelectAll`, `ClearSelection`, `EditText`, `QuickAdd`, `Group`, `Ungroup`, `CreateOverlayGroup`, `AddMembers`, `RemoveMembers`, `BringToFront`, `SendToBack`, `BringForward`, `SendBackward`, `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom`, `DistributeHorizontally`, `DistributeVertically`, `ToggleLock`, `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit`, `ZoomToSelection`, `NextIssue` and `PreviousIssue`. The arguments are a type name for `Group` and `CreateOverlayGroup`, and a `DiagramPoint` for `QuickAdd`.  
+`DiagramCommands` holds the names of the built-in commands: `Undo`, `Redo`, `Delete`, `Cut`, `Copy`, `Paste`, `PasteInPlace`, `Duplicate`, `SelectAll`, `ClearSelection`, `EditText`, `QuickAdd`, `Group`, `Ungroup`, `CreateOverlayGroup`, `AddMembers`, `RemoveMembers`, `BringToFront`, `SendToBack`, `BringForward`, `SendBackward`, `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom`, `DistributeHorizontally`, `DistributeVertically`, `ToggleLock`, `ResetLabels`, `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit`, `ZoomToSelection`, `NextIssue` and `PreviousIssue`. The arguments are a type name for `Group` and `CreateOverlayGroup`, and a `DiagramPoint` for `QuickAdd`.  
 Keys are strings such as `Ctrl+Shift+Z`, with the modifiers `Ctrl`, `Alt` and `Shift`. `Control`, `Meta` and `Cmd` are read as `Ctrl`, and a key with another modifier never matches. On Mac, `Ctrl` matches ⌘; a key pressed with the Control key of a Mac or with the Windows key matches no command. `DiagramCommand.Keys` returns the keys in the form the registry keeps: `Ctrl` for `Control`, `Meta` and `Cmd`, the modifiers in the order `Ctrl`, `Alt`, `Shift`, and the key in capitals or in the case of its name (`Enter` for `enter`, `F2` for `f2`).  
 The key is a letter, a digit, a symbol, `Plus`, `Minus`, `Space` or a name of `KeyboardEvent.key` such as `Enter`, `ArrowUp`, `F2` or `Pause`, in any case. `+` and `-` are read as `Plus` and `Minus`, and `=` and `_` with `Ctrl` as `Plus` and `Minus`. A key is compared in capitals one character at a time; a character whose capital is longer, such as ß, stays as it is, and the ı key is written as I. With Shift, a letter with capital and small forms keeps `Shift` (`Ctrl+Shift+Ä`); any other character, such as a digit, a symbol, kana, Hangul or an Arabic letter, is written as the character it types, without `Shift` (`Ctrl+!` on a US keyboard), and `Plus` and `Minus` are written without `Shift`. With Alt, a letter or a digit is the key pressed, and Shift is written (`Alt+1`, `Alt+Shift+1`).  
 
@@ -191,7 +191,7 @@ All elements are records, and an ID is created when none is given.
 | `DiagramBox` | The abstract base of nodes and groups: `Bounds` (`DiagramRect`), `ParentId`, `Label`, `Texts`, `Icon`, `Look` (`DiagramBoxLook`), `Locked`, `Permissions` |
 | `DiagramNode` | A `DiagramBox` |
 | `DiagramGroup` | A `DiagramBox` with `Kind` (`DiagramGroupKind`: `Tree` or `Overlay`) and `MemberIds`. Overlay groups have no `Bounds` or `ParentId` of their own; their `Bounds` is computed |
-| `DiagramLink` | A `DiagramElement` with `Source`, `Target` (`DiagramLinkEnd` with `ElementId` and `PortId`), `Route` (`DiagramPoint` list), `RouteState` (`DiagramRouteState`: `Provisional`, `Routed` or `Failed`), `RouteError`, `Look` (`DiagramLinkLook`), `Locked`, `Permissions` |
+| `DiagramLink` | A `DiagramElement` with `Source`, `Target` (`DiagramLinkEnd` with `ElementId` and `PortId`), `Route` (`DiagramPoint` list), `RouteState` (`DiagramRouteState`: `Provisional`, `Routed` or `Failed`), `RouteError`, `Label`, `Texts`, `LabelPositions` (`DiagramLinkLabelPosition` by slot name: `Along`, a ratio of the length at `Middle` and the distance from the end at `Source` and `Target`, and `Offset`), `Look` (`DiagramLinkLook`), `Locked`, `Permissions` |
 | `DiagramBoxLook` | `Fill`, `Stroke`, `StrokeWidth`, `Dash`, `TextColor`. `null` uses the look of the type |
 | `DiagramLinkLook` | `Stroke`, `StrokeWidth`, `Dash`, `SourceMarker`, `TargetMarker` (`DiagramMarker`), `Form` (`DiagramLineForm`). `null` uses the link type |
 | `DiagramSharedItem` | A `DiagramElement` with `Label` |
@@ -225,7 +225,7 @@ An immutable record.
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
 | `DiagramNodeType` | A `DiagramBoxType` |
 | `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Sizing` (`DiagramGroupSizing`: `Manual` or `Content`), `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers` and `FillHitTest` |
-| `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `GetTooltip` |
+| `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
 
 `CreateContent` receives `DiagramCreateContext` (`Snapshot`, `Type` and the `Value` of a drag source) and returns `DiagramContent` (`Label`, `Texts` and `Data`). `GetTooltip` receives the element and returns text or `null`.  
@@ -233,7 +233,8 @@ An immutable record.
 | Type | Members |
 |---|---|
 | `DiagramLook` | `Shape` (`DiagramShape`: `Rectangle`, `Ellipse`, `Diamond` or `Path`), `Path` (in a 0–1 box), `Icon`, `Fill`, `Stroke`, `StrokeWidth`, `Dash` (`DiagramDash`: `Solid`, `Dashed` or `Dotted`), `Preset`. Colors are CSS colors or `var(…)` |
-| `DiagramLabelSlot` | `Name`, `Placement` (`DiagramLabelPlacement`), `Format`, `Width`, `MaxLines`, `Editable`, `DefaultText` |
+| `DiagramLabelSlot` | `Name`, `Placement` (`DiagramLabelPlacement`), `Format`, `Width`, `MaxLines`, `KeepWithNext` (words a line does not break after, such as AWS and Amazon), `Editable`, `DefaultText` |
+| `DiagramLinkLabelSlot` | `Name`, `Placement` (`DiagramLinkLabelPlacement`: `Source`, `Middle` (default) or `Target`), `Distance` (from the end along the route, 12; not used at `Middle`), `Side` (`DiagramLinkLabelSide`: `On` (default) or `Beside`), `Format`, `Width` (none wraps only at line breaks), `MaxLines`, `KeepWithNext`, `Editable` (links are edited in place only when their type declares slots), `DefaultText` |
 | `DiagramTextFormat` | `FontFamily`, `FontSize`, `FontWeight`, `Color`, `Alignment` (`DiagramTextAlignment`: `Start`, `Center` or `End`) |
 | `DiagramPortDefinition` | `Id`, `Direction`, `Kind`, `Side`, `Ratio`, `Row`, `Offset`, `MaxLinks`, `Required`, `Accepts`, `Rejects`, `LinkType`, `Label`, `Visibility` (`DiagramPortVisibility`: `Always` or `WhileConnecting`) |
 | `DiagramGroupHeader` | `Form` (`DiagramHeaderForm`: `TopLeft`, `TopCenter` or `NameOnly`), `IconSize`, `NameLeft`, `NameTop`, `NameAlignment` |
@@ -297,7 +298,7 @@ An immutable record.
 | `DiagramBadge` | `Kind`, `Text`, `Icon`, `Tone` (`DiagramBadgeTone`: `Default`, `Info`, `Success`, `Warning` or `Error`), `Tooltip` |
 | `DiagramBadgeKind` | `Name`, `Corner` (`DiagramCorner`: `TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`), `Order`, `Clickable` |
 
-On links, badges line up at the middle of the route and the corner is not used.  
+On links, badges line up at the middle of the route, after a label on the line there, and the corner is not used.  
 
 ## 💾 JSON
 
@@ -316,7 +317,7 @@ On links, badges line up at the middle of the route and the corner is not used.
 |---|---|
 | Node | `id`, `type`, `x`, `y`, `width`, `height`, `parent`, `label`, `texts`, `icon`, `look`, `data`, `locked`, `permissions` |
 | Group | The fields of a node, and `kind` (`tree` or `overlay`) and `members`. An overlay group has no `x`, `y`, `width`, `height` or `parent` |
-| Link | `id`, `type`, `source`, `target` (`element` and `port`), `route` (points as `[x, y]`, only when routed), `look`, `data`, `locked`, `permissions` |
+| Link | `id`, `type`, `source`, `target` (`element` and `port`), `route` (points as `[x, y]`, only when routed), `label`, `texts`, `labelPositions` (`along`, `x` and `y` by slot name), `look`, `data`, `locked`, `permissions` |
 | Shared item | `id`, `type`, `label`, `data` |
 
 Fields without a value and default values are not written, except `kind`, `x`, `y`, `width` and `height`. `permissions` is a list of names such as `["select", "move"]`. `look` has the members of the look in camel case, with names for `dash` (`solid`, `dashed`, `dotted`), the markers (`none`, `arrow`, `openArrow`, `circle`, `diamond`) and `form` (`orthogonal`, `straight`, `curved`).  
@@ -380,6 +381,7 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `--mussel-diagram-node-fill`, `--mussel-diagram-node-stroke`, `--mussel-diagram-text-color` | Shapes and labels without their own colors |
 | `--mussel-diagram-group-fill`, `--mussel-diagram-group-stroke` | Groups without their own colors |
 | `--mussel-diagram-link-color`, `--mussel-diagram-link-width` | Links without their own look |
+| `--mussel-diagram-link-label-background` | Behind link labels on the line (the background of the view when unset) |
 | `--mussel-diagram-port-fill`, `--mussel-diagram-port-stroke` | Ports |
 | `--mussel-diagram-selection-color`, `--mussel-diagram-handle-fill` | The selection frame, highlighted links and handles |
 | `--mussel-diagram-guide-color`, `--mussel-diagram-candidate-color`, `--mussel-diagram-drop-target-color`, `--mussel-diagram-not-allowed-color` | Guides, connection candidates, drop targets and places where an element cannot go |
@@ -394,10 +396,11 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `data-attached` | Set on the root of the view when JS is attached and the first view calls are applied, and on the roots of the palette and the drag source. The content of the view is hidden until then |
 | `mussel-diagram-node`, `mussel-diagram-group`, `mussel-diagram-link`, `mussel-diagram-port`, and `data-type` | Elements and their type names |
 | `mussel-diagram-shape`, `mussel-diagram-link-line`, `mussel-diagram-icon`, `mussel-diagram-palette-icon` | The shape of a node or a group, the line of a link, and the icons in the view and in the palette |
+| `mussel-diagram-link-label` with `data-placement` (`source`, `middle` or `target`), `data-side` (`beside`) and `data-offset` (moved), and `mussel-diagram-link-label-background` | The labels of a link at one place, and the background behind them |
 | `data-template` | Nodes drawn by a template |
 | `data-selected`, `data-not-allowed`, `data-candidate`, `data-drop-target`, `data-pending`, `data-split-target`, `data-reconnecting`, `data-editing` | Built-in states that the view sets while editing, also on a link that a dropped node splits, a link whose end moves and a label being written; hover is `:hover` |
 | `mussel-diagram-error`, `mussel-diagram-warning`, `mussel-diagram-locked`, `mussel-diagram-unregistered` | Built-in states from issues, locks of nodes and groups, and unregistered types |
-| `mussel-diagram-fixed`, `mussel-diagram-unconnectable`, `mussel-diagram-fill-hit` | Elements that cannot move or connect, and groups whose fill is hit-tested |
+| `mussel-diagram-fixed`, `mussel-diagram-unconnectable`, `mussel-diagram-fill-hit` | Elements that cannot move or connect (on a link, its labels cannot move), and groups whose fill is hit-tested |
 | `data-direction` (`in`, `out` or `both`) and `data-kind` on ports | Ports by direction and kind |
 | `data-hidden` and `data-revealed` on ports | Hidden ports, and those shown while a link end looks for a target |
 | `mussel-diagram-palette-item` and `data-armed` | Items of the palette, and the item lifted by a long press on touch |
@@ -422,4 +425,4 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 
 ## 🚧 Not supported yet
 
-Automatic layout, editing waypoints, link labels, labels that move on their own, elements on group frames, collapsing groups, rotation, the OS clipboard and copying between diagrams, duplicating, PDF export, context menus, keyboard navigation between elements, screen readers, hover-only ports, page frames, and switching icons for dark backgrounds.
+Automatic layout, editing waypoints, labels of nodes and groups that move on their own, elements on group frames, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, context menus, keyboard navigation between elements, screen readers, hover-only ports, page frames, and switching icons for dark backgrounds.

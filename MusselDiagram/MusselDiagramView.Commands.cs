@@ -27,22 +27,23 @@ public sealed partial class MusselDiagramView
 
     public ValueTask FocusAsync() => RunViewAsync("focus");
 
-    internal async Task ExecuteFromScriptAsync(string name, IEnumerable<string>? selection)
+    internal async Task ExecuteFromScriptAsync(string name, IEnumerable<string>? selection, DiagramPoint? pointer = null)
     {
         if (selection is not null)
         {
             scriptSelection = [.. selection];
         }
 
+        object? argument = (pointer is { } point) && String.Equals(name, DiagramCommands.Paste, StringComparison.Ordinal) ? point : null;
         if (scriptSelection is null)
         {
-            await Commands.ExecuteAsync(name).ConfigureAwait(true);
+            await Commands.ExecuteAsync(name, argument).ConfigureAwait(true);
         }
         else
         {
             string[] applied = [.. scriptSelection.Where(IsSelectable)];
             await SetSelectionAsync(applied).ConfigureAwait(true);
-            await Commands.ExecuteForSelectionAsync(name, [.. applied.Where(IsSelectable)]).ConfigureAwait(true);
+            await Commands.ExecuteForSelectionAsync(name, [.. applied.Where(IsSelectable)], argument).ConfigureAwait(true);
         }
 
         await RefreshCommandsAsync().ConfigureAwait(true);
@@ -56,7 +57,9 @@ public sealed partial class MusselDiagramView
         Register(DiagramCommands.Delete, ["Delete", "Backspace"], c => Editable && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false));
         Register(DiagramCommands.Cut, ["Ctrl+X"], c => Editable && Clipboard.CanCopy(Snapshot, c.SelectedIds) && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), CutAsync);
         Register(DiagramCommands.Copy, ["Ctrl+C"], c => Clipboard.CanCopy(Snapshot, c.SelectedIds), CopyAsync);
-        Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (clipboard is not null), _ => PasteAsync());
+        Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (clipboard is not null), c => PasteAsync(false, c.Argument as DiagramPoint?));
+        Register(DiagramCommands.PasteInPlace, ["Ctrl+Shift+V"], _ => Editable && (clipboard is not null), _ => PasteAsync(true, null));
+        Register(DiagramCommands.Duplicate, ["Ctrl+D"], c => Editable && Clipboard.CanCopy(Snapshot, c.SelectedIds), DuplicateAsync);
         Register(DiagramCommands.SelectAll, ["Ctrl+A"], _ => SelectionEnabled, _ => RunViewAsync("selectAll").AsTask(), true);
         Register(DiagramCommands.ClearSelection, ["Ctrl+Shift+A"], c => c.SelectedIds.Count > 0, _ => ClearSelectionAsync().AsTask(), true);
         Register(DiagramCommands.EditText, ["F2", "Enter"], c => Editable && TextEditEnabled && (FirstEditableSlot(c.SelectedIds) is not null), c => RunViewAsync("editText", c.SelectedIds[0], FirstEditableSlot(c.SelectedIds)).AsTask());
@@ -87,6 +90,7 @@ public sealed partial class MusselDiagramView
             GetIsChecked = c => (Lockable(c.SelectedIds) is { Count: > 0 } items) && items.All(IsLocked),
             Execute = c => ToggleLockAsync(c.SelectedIds)
         });
+        Register(DiagramCommands.ResetLabels, [], c => Editable && MoveEnabled && (MovedLabels(c.SelectedIds).Count > 0), c => ResetLabelsAsync(c.SelectedIds));
         Register(DiagramCommands.ZoomIn, ["Ctrl+Plus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", 1).AsTask(), true);
         Register(DiagramCommands.ZoomOut, ["Ctrl+Minus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", -1).AsTask(), true);
         Register(DiagramCommands.ResetZoom, ["Ctrl+0"], _ => ZoomEnabled, _ => RunViewAsync("resetZoom").AsTask(), true);
@@ -119,6 +123,13 @@ public sealed partial class MusselDiagramView
 
     private string? FirstEditableSlot(IReadOnlyList<string> selection)
     {
+        if ((selection.Count == 1) && (Snapshot.Find(selection[0]) is DiagramLink link))
+        {
+            return (ScriptTables.PermissionsOf(link, Diagram.Index) & DiagramPermissions.EditText) == 0
+                ? null
+                : Diagram.Index.FindLinkType(link.Type)?.Slots.FirstOrDefault(static x => x.Editable)?.Name;
+        }
+
         if ((selection.Count != 1) || (Snapshot.Find(selection[0]) is not DiagramBox box) ||
             ((ScriptTables.PermissionsOf(box, Diagram.Index) & DiagramPermissions.EditText) == 0))
         {
@@ -334,6 +345,30 @@ public sealed partial class MusselDiagramView
                     }
                 });
             },
+            null);
+    }
+
+    private List<DiagramLink> MovedLabels(IEnumerable<string> selection) =>
+        [.. selection.Select(Snapshot.Find).OfType<DiagramLink>().Where(link => !link.LabelPositions.IsEmpty && ((ScriptTables.PermissionsOf(link, Diagram.Index) & DiagramPermissions.Move) != 0))];
+
+    private Task<bool> ResetLabelsAsync(IEnumerable<string> selection)
+    {
+        List<DiagramLink> links = [];
+        return RunCommandAsync(
+            DiagramOperation.Command,
+            () =>
+            {
+                links = MovedLabels(selection);
+                return null;
+            },
+            null,
+            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            {
+                foreach (var link in links)
+                {
+                    editor.Replace(link with { LabelPositions = [] });
+                }
+            }),
             null);
     }
 

@@ -247,6 +247,11 @@ public sealed class DiagramWriteTests
         Assert.Equal(DiagramChangeParts.Position, change.GetChanges("a"));
         Assert.Equal(DiagramChangeParts.Route, change.GetChanges("ab"));
 
+        diagram.Replace(((DiagramLink)diagram.Find("ab")!) with { Label = "HTTPS" });
+        Assert.Equal(DiagramChangeParts.Label, change.GetChanges("ab"));
+        diagram.Replace(((DiagramLink)diagram.Find("ab")!) with { LabelPositions = ImmutableDictionary<string, DiagramLinkLabelPosition>.Empty.Add("label", new(0.5, new(0, -10))) });
+        Assert.Equal(DiagramChangeParts.Label, change.GetChanges("ab"));
+
         diagram.Connect(Link("ba", "b", "a"));
         diagram.Replace(Link("ba", "b", "b"));
         Assert.Equal(DiagramChangeParts.Ends | DiagramChangeParts.Route, change.GetChanges("ba"));

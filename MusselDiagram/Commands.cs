@@ -16,6 +16,10 @@ public static class DiagramCommands
 
     public const string Paste = nameof(Paste);
 
+    public const string PasteInPlace = nameof(PasteInPlace);
+
+    public const string Duplicate = nameof(Duplicate);
+
     public const string SelectAll = nameof(SelectAll);
 
     public const string ClearSelection = nameof(ClearSelection);
@@ -59,6 +63,8 @@ public static class DiagramCommands
     public const string DistributeVertically = nameof(DistributeVertically);
 
     public const string ToggleLock = nameof(ToggleLock);
+
+    public const string ResetLabels = nameof(ResetLabels);
 
     public const string ZoomIn = nameof(ZoomIn);
 
@@ -218,7 +224,7 @@ public sealed class DiagramCommandRegistry
 
     public Task ExecuteAsync(string name, object? argument = null) => ExecuteCoreAsync(name, null, argument);
 
-    internal Task ExecuteForSelectionAsync(string name, IReadOnlyList<string> selection) => ExecuteCoreAsync(name, selection, null);
+    internal Task ExecuteForSelectionAsync(string name, IReadOnlyList<string> selection, object? argument) => ExecuteCoreAsync(name, selection, argument);
 
     private async Task ExecuteCoreAsync(string name, IReadOnlyList<string>? selection, object? argument)
     {

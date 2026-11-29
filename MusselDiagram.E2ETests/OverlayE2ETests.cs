@@ -91,6 +91,12 @@ public sealed class OverlayE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var line = view.Locator(".mussel-diagram-badge-set[data-for='fetch-check'][data-link]");
         await Expect(line).ToHaveAttributeAsync("transform", "translate(310,150)");
         await Expect(line.Locator("text")).ToHaveTextAsync("12 件");
+        await Expect(line.Locator(".mussel-diagram-badge")).ToHaveAttributeAsync("transform", new Regex(@"^translate\(-[0-9.]+,0\)$"));
+        var branch = view.Locator(".mussel-diagram-badge-set[data-for='check-agent'][data-link]");
+        var label = view.Locator("g.mussel-diagram-link[data-id='check-agent'] > g.mussel-diagram-link-label");
+        await Expect(label.Locator("text.mussel-diagram-label")).ToHaveAttributeAsync("data-label", "true");
+        await Expect(branch).ToHaveAttributeAsync("transform", (await label.GetAttributeAsync("transform"))!);
+        await Expect(branch.Locator(".mussel-diagram-badge")).ToHaveAttributeAsync("transform", new Regex(@"^translate\([1-9][0-9.]*,0\)$"));
 
         var runs = badges.Locator(".mussel-diagram-badge[data-clickable]");
         await Expect(runs).ToHaveAttributeAsync("transform", "translate(52,0)");

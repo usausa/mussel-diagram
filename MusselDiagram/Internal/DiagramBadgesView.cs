@@ -1,6 +1,5 @@
 namespace MusselDiagram.Internal;
 
-using System.Collections.Immutable;
 using System.Globalization;
 
 using Microsoft.AspNetCore.Components;
@@ -26,35 +25,6 @@ internal sealed class DiagramBadgesView : ComponentBase
     [EditorRequired]
     public RenderContext Context { get; set; } = default!;
 
-    public static DiagramPoint Midpoint(ImmutableArray<DiagramPoint> route)
-    {
-        if (route.IsDefaultOrEmpty)
-        {
-            return default;
-        }
-
-        var total = 0d;
-        for (var i = 1; i < route.Length; i++)
-        {
-            total += Distance(route[i - 1], route[i]);
-        }
-
-        var half = total / 2;
-        for (var i = 1; i < route.Length; i++)
-        {
-            var length = Distance(route[i - 1], route[i]);
-            if ((length > 0) && (half <= length))
-            {
-                var t = half / length;
-                return new DiagramPoint(route[i - 1].X + ((route[i].X - route[i - 1].X) * t), route[i - 1].Y + ((route[i].Y - route[i - 1].Y) * t));
-            }
-
-            half -= length;
-        }
-
-        return route[^1];
-    }
-
     protected override bool ShouldRender() =>
         !ReferenceEquals(Badges, renderedBadges) || !ReferenceEquals(Element, renderedElement) || !ReferenceEquals(Context, renderedContext);
 
@@ -75,7 +45,8 @@ internal sealed class DiagramBadgesView : ComponentBase
         }
         else if (Element is DiagramLink link)
         {
-            var middle = Midpoint(link.Route);
+            var form = LinkRouting.FormOf(Context.Index.FindLinkType(link.Type), link.Look);
+            var (middle, _) = LinkLabelLayout.PointAlong(LinkLabelLayout.Polyline(link.Route, form), DiagramLinkLabelPlacement.Middle, 0);
             builder.AddAttribute(3, "transform", Svg.Translate(middle.X, middle.Y));
             builder.AddAttribute(6, "data-link", string.Empty);
         }
@@ -144,8 +115,6 @@ internal sealed class DiagramBadgesView : ComponentBase
 
         builder.CloseElement();
     }
-
-    private static double Distance(DiagramPoint a, DiagramPoint b) => Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y)));
 
     private static string ToneName(DiagramBadgeTone tone) => tone switch
     {

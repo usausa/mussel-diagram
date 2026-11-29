@@ -122,6 +122,19 @@ public enum DiagramLabelPlacement
     Header
 }
 
+public enum DiagramLinkLabelPlacement
+{
+    Source,
+    Middle,
+    Target
+}
+
+public enum DiagramLinkLabelSide
+{
+    On,
+    Beside
+}
+
 public enum DiagramTextAlignment
 {
     Start,

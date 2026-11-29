@@ -8,7 +8,12 @@ const NO_LINE_START = new Set([
     0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E, 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3,
     0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30F5, 0x30F6,
 ].map((code) => String.fromCharCode(code)));
-const LABEL_ATTRIBUTES = ['data-label', 'data-width', 'data-lines', 'data-valign', 'data-stack', 'style', 'x'];
+const LABEL_ATTRIBUTES = ['data-label', 'data-width', 'data-lines', 'data-keep', 'data-valign', 'data-stack', 'style', 'x'];
+const NBSP = String.fromCharCode(0xA0);
+const CURVE_STEPS = 24;
+const LINK_LABEL_PADDING = 2;
+const LINK_LABEL_GAP = 2;
+const LINK_EDITOR_WIDTH = 80;
 
 const segmenters = new Map();
 
@@ -28,19 +33,42 @@ function isSpace(text) {
     return /^\s+$/.test(text);
 }
 
-function wrapParagraph(text, width, measure, lines) {
+function joinKept(segments, keep) {
+    const units = [];
+    for (let i = 0; i < segments.length; i++) {
+        const last = units[units.length - 1];
+        const segment = segments[i];
+        const next = segments[i + 1];
+        if (last && isSpace(segment) && (next !== undefined) && !isSpace(next) && (segment.includes(NBSP) || keep.has(last.parts ? last.parts[last.parts.length - 1] : last.text))) {
+            last.parts = [...(last.parts ?? [last.text]), segment, next];
+            last.text += segment + next;
+            i++;
+            continue;
+        }
+        units.push({ text: segment });
+    }
+    return units;
+}
+
+function wrapParagraph(text, width, measure, lines, keep) {
     let line = '';
     const push = () => {
         lines.push(line.trimEnd());
         line = '';
     };
-    for (const segment of segmentsOf(text, 'word')) {
+    const units = joinKept(segmentsOf(text, 'word'), keep);
+    for (let i = 0; i < units.length; i++) {
+        const segment = units[i].text;
         if ((line === '') && isSpace(segment)) {
             continue;
         }
         const candidate = line + segment;
         if (measure(candidate.trimEnd()) <= width) {
             line = candidate;
+            continue;
+        }
+        if (units[i].parts && (measure(segment) > width)) {
+            units.splice(i + 1, 0, ...units[i].parts.map((part) => ({ text: part })));
             continue;
         }
         if ((line !== '') && NO_LINE_START.has(segment[0])) {
@@ -78,10 +106,11 @@ function fitWithEllipsis(line, width, measure) {
     return graphemes.join('').trimEnd() + ELLIPSIS;
 }
 
-export function wrapLabel(text, width, maxLines, measure) {
+export function wrapLabel(text, width, maxLines, measure, keepWithNext = []) {
     const lines = [];
+    const keep = new Set(keepWithNext);
     for (const paragraph of String(text).split(/\r?\n/)) {
-        wrapParagraph(paragraph, width, measure, lines);
+        wrapParagraph(paragraph, width, measure, lines, keep);
     }
     if ((maxLines > 0) && (lines.length > maxLines)) {
         const kept = lines.slice(0, maxLines);
@@ -89,6 +118,15 @@ export function wrapLabel(text, width, maxLines, measure) {
         return { lines: kept, truncated: true };
     }
     return { lines, truncated: false };
+}
+
+function linkLabelGroup(label) {
+    const body = label.parentElement;
+    return body?.classList?.contains('mussel-diagram-link-label-body') ? body.parentElement : null;
+}
+
+function linkLabelX(anchor, width) {
+    return anchor === 'start' ? -width / 2 : (anchor === 'end' ? width / 2 : 0);
 }
 
 export function firstLineOffset(lineCount, verticalAlign) {
@@ -122,17 +160,21 @@ class LabelWriter {
         this.context = document.createElement('canvas').getContext('2d');
         this.pending = new Set();
         this.observer = new MutationObserver((records) => this.observe(records));
-        this.observer.observe(svg, { subtree: true, childList: true, attributes: true, attributeFilter: LABEL_ATTRIBUTES });
+        this.observer.observe(svg, { subtree: true, childList: true, attributes: true, attributeFilter: [...LABEL_ATTRIBUTES, 'data-tangent', 'data-offset'] });
         this.refresh = () => this.writeAll(true);
         document.fonts?.addEventListener('loadingdone', this.refresh);
         this.writeAll(false);
     }
 
     observe(records) {
+        const groups = new Set();
+        const emptied = new Set();
         for (const record of records) {
             if (record.type === 'attributes') {
                 if (record.target.classList?.contains('mussel-diagram-label')) {
                     this.pending.add(record.target);
+                } else if (record.target.classList?.contains('mussel-diagram-link-label')) {
+                    groups.add(record.target);
                 }
                 continue;
             }
@@ -147,11 +189,22 @@ class LabelWriter {
                     this.pending.add(label);
                 }
             }
+            for (const node of record.removedNodes) {
+                if ((node.nodeType === Node.ELEMENT_NODE) && node.classList.contains('mussel-diagram-link-label')) {
+                    emptied.add(record.target);
+                }
+            }
         }
         for (const label of this.pending) {
             this.write(label, false);
         }
         this.pending.clear();
+        for (const group of groups) {
+            this.placeLink(group);
+        }
+        for (const link of emptied) {
+            this.onLinkLabel?.(link.getAttribute?.('data-id'));
+        }
     }
 
     writeAll(force) {
@@ -175,8 +228,11 @@ class LabelWriter {
         const text = label.getAttribute('data-label') ?? '';
         const width = Number(label.getAttribute('data-width')) || Number.POSITIVE_INFINITY;
         const maxLines = Number(label.getAttribute('data-lines')) || 0;
-        const x = label.getAttribute('x') ?? '0';
-        const { lines, truncated } = wrapLabel(text, width, maxLines, measure);
+        const keep = (label.getAttribute('data-keep') ?? '').split(' ').filter((word) => word.length > 0);
+        const { lines, truncated } = wrapLabel(text, width, maxLines, measure, keep);
+        const group = linkLabelGroup(label);
+        const lineWidth = group ? Math.max(0, ...lines.map((line) => measure(line))) : 0;
+        const x = group ? formatNumber(linkLabelX(label.getAttribute('text-anchor'), lineWidth)) : (label.getAttribute('x') ?? '0');
         const first = firstLineOffset(lines.length, label.getAttribute('data-valign'));
         const nodes = lines.map((line, i) => {
             const span = document.createElementNS(SVG_NS, 'tspan');
@@ -193,8 +249,42 @@ class LabelWriter {
         label.replaceChildren(...nodes);
         label.musselLines = lines.length;
         label.musselFontSize = parseFloat(style.fontSize) || 12;
+        label.musselWidth = lineWidth;
         if (label.hasAttribute('data-stack')) {
             this.stack(label);
+        }
+        if (group) {
+            this.placeLink(group);
+        }
+    }
+
+    placeLink(group) {
+        const body = group.querySelector(':scope > .mussel-diagram-link-label-body');
+        const members = [...(body?.children ?? [])].filter((e) => e.classList?.contains('mussel-diagram-label'));
+        if ((members.length === 0) || members.some((m) => m.musselLines === undefined)) {
+            return;
+        }
+        const box = {
+            w: Math.max(...members.map((m) => m.musselWidth ?? 0)) + (LINK_LABEL_PADDING * 2),
+            h: members.reduce((sum, m) => sum + (m.musselLines * LINE_HEIGHT * m.musselFontSize), 0) + (LINK_LABEL_PADDING * 2),
+        };
+        group.musselBox = box;
+        const background = body.querySelector(':scope > .mussel-diagram-link-label-background');
+        if (background) {
+            background.setAttribute('x', formatNumber(-box.w / 2));
+            background.setAttribute('y', formatNumber(-box.h / 2));
+            background.setAttribute('width', formatNumber(box.w));
+            background.setAttribute('height', formatNumber(box.h));
+        }
+        if (group.hasAttribute('data-offset')) {
+            const [x, y] = group.getAttribute('data-offset').split(' ').map(Number);
+            body.setAttribute('transform', linkLabelTransform({ x: x || 0, y: y || 0 }));
+        } else {
+            const [tx, ty] = (group.getAttribute('data-tangent') ?? '').split(' ').map(Number);
+            body.setAttribute('transform', linkLabelTransform(linkLabelOffset(group.getAttribute('data-placement'), group.getAttribute('data-side'), tx || 0, ty || 0, box.w, box.h)));
+        }
+        if ((group.getAttribute('data-placement') === 'middle') && !group.hasAttribute('data-side')) {
+            this.onLinkLabel?.(group.parentElement?.getAttribute('data-id'));
         }
     }
 
@@ -216,6 +306,10 @@ class LabelWriter {
 
 const BADGE_SIZE = 16;
 const BADGE_GAP = 4;
+
+export function linkBadgeStart(total, labelWidth) {
+    return labelWidth > 0 ? (labelWidth / 2) + BADGE_GAP : -total / 2;
+}
 
 class BadgeWriter {
     constructor(layer) {
@@ -273,13 +367,26 @@ class BadgeWriter {
             const total = list.reduce((sum, item) => sum + item.width, 0) + (BADGE_GAP * (list.length - 1));
             const right = corner.endsWith('right');
             const y = corner.startsWith('bottom') ? h : 0;
-            let x = corner === 'link' ? -total / 2 : (right ? w + (BADGE_SIZE / 2) : -(BADGE_SIZE / 2));
+            let x = corner === 'link' ? linkBadgeStart(total, this.labelWidth(set)) : (right ? w + (BADGE_SIZE / 2) : -(BADGE_SIZE / 2));
             for (const item of list) {
                 const left = right ? x - item.width : x;
                 item.badge.setAttribute('transform', `translate(${formatNumber(left)},${formatNumber(y)})`);
                 x = right ? left - BADGE_GAP : left + item.width + BADGE_GAP;
             }
         }
+    }
+
+    writeFor(id) {
+        const set = id ? this.layer.querySelector(`:scope > .mussel-diagram-badge-set[data-for="${CSS.escape(id)}"]`) : null;
+        if (set) {
+            this.write(set);
+        }
+    }
+
+    labelWidth(set) {
+        const id = set.getAttribute('data-for');
+        const link = id ? this.layer.ownerSVGElement?.querySelector(`.mussel-diagram-links > [data-id="${CSS.escape(id)}"]`) : null;
+        return link?.querySelector(':scope > .mussel-diagram-link-label[data-placement="middle"]:not([data-side])')?.musselBox?.w ?? 0;
     }
 
     size(badge) {
@@ -1118,24 +1225,131 @@ function shapeElement(type, bounds, attributes) {
     return svg('rect', { ...attributes, x, y, width: w, height: h });
 }
 
-function routeMidpoint(points) {
-    if (points.length === 0) {
-        return { x: 0, y: 0 };
+export function linePoints(points, form) {
+    if ((form !== 'curved') || (points.length !== 4)) {
+        return points;
     }
+    const line = [];
+    for (let i = 0; i <= CURVE_STEPS; i++) {
+        const t = i / CURVE_STEPS;
+        const u = 1 - t;
+        const a = u * u * u;
+        const b = 3 * u * u * t;
+        const c = 3 * u * t * t;
+        const d = t * t * t;
+        line.push({
+            x: (a * points[0].x) + (b * points[1].x) + (c * points[2].x) + (d * points[3].x),
+            y: (a * points[0].y) + (b * points[1].y) + (c * points[2].y) + (d * points[3].y),
+        });
+    }
+    return line;
+}
+
+function pointOn(from, to, t) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.sqrt((dx * dx) + (dy * dy));
+    return { x: from.x + (dx * t), y: from.y + (dy * t), tx: dx / length, ty: dy / length };
+}
+
+export function pointAlong(points, placement, distance, ratio = 0.5) {
+    if (points.length === 0) {
+        return { x: 0, y: 0, tx: 0, ty: 0 };
+    }
+    const lengths = [];
     let total = 0;
     for (let i = 1; i < points.length; i++) {
-        total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+        const dx = points[i].x - points[i - 1].x;
+        const dy = points[i].y - points[i - 1].y;
+        lengths.push(Math.sqrt((dx * dx) + (dy * dy)));
+        total += lengths[i - 1];
     }
-    let half = total / 2;
+    let at = placement === 'source' ? Math.min(distance, total) : (placement === 'target' ? Math.max(total - distance, 0) : total * ratio);
+    let last = -1;
     for (let i = 1; i < points.length; i++) {
-        const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-        if ((length > 0) && (half <= length)) {
-            const t = half / length;
-            return { x: points[i - 1].x + ((points[i].x - points[i - 1].x) * t), y: points[i - 1].y + ((points[i].y - points[i - 1].y) * t) };
+        const length = lengths[i - 1];
+        if (length <= 0) {
+            continue;
         }
-        half -= length;
+        if (at <= length) {
+            return pointOn(points[i - 1], points[i], at / length);
+        }
+        at -= length;
+        last = i;
     }
-    return points[points.length - 1];
+    return last < 0 ? { x: points[0].x, y: points[0].y, tx: 0, ty: 0 } : pointOn(points[last - 1], points[last], 1);
+}
+
+export function linkLabelOffset(placement, side, tx, ty, width, height) {
+    const reach = (x, y) => ((width / 2) * Math.abs(x)) + ((height / 2) * Math.abs(y));
+    const sign = placement === 'source' ? 1 : (placement === 'target' ? -1 : 0);
+    const along = sign * reach(tx, ty);
+    const offset = { x: tx * along, y: ty * along };
+    if (side === 'beside') {
+        const flip = Math.abs(tx) >= Math.abs(ty) ? (tx > 0) : (ty > 0);
+        const nx = flip ? ty : -ty;
+        const ny = flip ? -tx : tx;
+        const away = reach(nx, ny) + LINK_LABEL_GAP;
+        offset.x += nx * away;
+        offset.y += ny * away;
+    }
+    return offset;
+}
+
+function linkLabelTransform(offset) {
+    return `translate(${formatNumber(offset.x)},${formatNumber(offset.y)})`;
+}
+
+export function translateOf(value) {
+    const inside = (value ?? '').startsWith('translate(') ? value.slice(10, -1).split(',') : [];
+    return { x: Number(inside[0]) || 0, y: Number(inside[1]) || 0 };
+}
+
+export function routePoints(path) {
+    return (path ?? '').replace(/[MLC]/g, ' ').trim().split(' ').filter((pair) => pair.length > 0).map((pair) => {
+        const [x, y] = pair.split(',');
+        return { x: Number(x), y: Number(y) };
+    });
+}
+
+export function nearestAlong(points, x, y) {
+    let best = { x: points[0]?.x ?? 0, y: points[0]?.y ?? 0, distance: 0 };
+    let bestSquare = Number.POSITIVE_INFINITY;
+    let walked = 0;
+    for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const square = (dx * dx) + (dy * dy);
+        const length = Math.sqrt(square);
+        const t = square > 0 ? Math.min(Math.max((((x - a.x) * dx) + ((y - a.y) * dy)) / square, 0), 1) : 0;
+        const px = a.x + (dx * t);
+        const py = a.y + (dy * t);
+        const away = ((x - px) * (x - px)) + ((y - py) * (y - py));
+        if (away < bestSquare) {
+            bestSquare = away;
+            best = { x: px, y: py, distance: walked + (length * t) };
+        }
+        walked += length;
+    }
+    return { ...best, total: walked };
+}
+
+export function labelAlong(placement, distance, total) {
+    if (placement === 'source') {
+        return Math.round(distance * 100) / 100;
+    }
+    if (placement === 'target') {
+        return Math.round((total - distance) * 100) / 100;
+    }
+    return total > 0 ? Math.round((distance / total) * 10000) / 10000 : 0.5;
+}
+
+function movedPoint(line, group) {
+    const placement = group.getAttribute('data-placement') ?? 'middle';
+    const along = Number(group.getAttribute('data-along')) || 0;
+    return placement === 'middle' ? pointAlong(line, 'middle', 0, Math.min(Math.max(along, 0), 1)) : pointAlong(line, placement, Math.max(along, 0));
 }
 
 export function applyEntry(table, id, change) {
@@ -1659,6 +1873,7 @@ class DiagramController {
         this.labels.tooltips = options.tooltipEnabled !== false;
         this.badgeLayer = root.querySelector('.mussel-diagram-badges');
         this.badges = this.badgeLayer ? new BadgeWriter(this.badgeLayer) : null;
+        this.labels.onLinkLabel = (id) => this.badges?.writeFor(id);
         this.commandMap = new Map();
         this.editor = null;
         this.external = null;
@@ -2043,7 +2258,11 @@ class DiagramController {
         if (this.table.boxes.has(id)) {
             return { kind: 'element', id, box: true };
         }
-        return this.table.links.has(id) ? { kind: 'element', id, box: false } : null;
+        if (!this.table.links.has(id)) {
+            return null;
+        }
+        const label = event.target.closest('.mussel-diagram-link-label');
+        return (label && target.contains(label)) ? { kind: 'element', id, box: false, label } : { kind: 'element', id, box: false };
     }
 
     pressTarget(event) {
@@ -2714,7 +2933,7 @@ class DiagramController {
         let started = false;
         switch (hit.kind) {
             case 'element':
-                started = hit.box && this.startMove(press);
+                started = hit.box ? this.startMove(press) : (Boolean(hit.label) && this.startLabelMove(press));
                 break;
             case 'handle':
                 started = this.startResize(press);
@@ -2736,7 +2955,7 @@ class DiagramController {
         }
         if (started) {
             this.drag.point = press.point;
-            this.drag.cursor = { move: 'mussel-diagram-dragging', resize: `mussel-diagram-resizing-${this.drag.handle}`, select: 'mussel-diagram-selecting' }[this.drag.kind] ?? null;
+            this.drag.cursor = this.drag.copy ? 'mussel-diagram-copying' : ({ move: 'mussel-diagram-dragging', label: 'mussel-diagram-dragging', resize: `mussel-diagram-resizing-${this.drag.handle}`, select: 'mussel-diagram-selecting' }[this.drag.kind] ?? null);
             if (this.drag.cursor) {
                 this.root.classList.add(this.drag.cursor);
             }
@@ -2761,6 +2980,9 @@ class DiagramController {
         switch (drag.kind) {
             case 'move':
                 this.updateMove(drag);
+                break;
+            case 'label':
+                this.updateLabelMove(drag);
                 break;
             case 'resize':
                 this.updateResize(drag);
@@ -2788,6 +3010,9 @@ class DiagramController {
             case 'move':
                 this.updateMove(drag);
                 break;
+            case 'label':
+                this.updateLabelMove(drag);
+                break;
             case 'resize':
                 this.updateResize(drag);
                 break;
@@ -2806,6 +3031,9 @@ class DiagramController {
         switch (drag.kind) {
             case 'move':
                 this.finishMove(drag);
+                break;
+            case 'label':
+                this.finishLabelMove(drag);
                 break;
             case 'resize':
                 this.finishResize(drag);
@@ -2958,7 +3186,8 @@ class DiagramController {
             return false;
         }
         const moving = this.table.movingSet(roots);
-        const live = moving.size <= this.options.livePreviewLimit;
+        const copy = this.mac ? press.keys.meta : press.keys.ctrl;
+        const live = !copy && (moving.size <= this.options.livePreviewLimit);
         const links = this.table.linksOf(moving);
         const basis = this.moveBasis(roots, moving, press.hit.id);
         if (!basis) {
@@ -2966,6 +3195,7 @@ class DiagramController {
         }
         this.drag = {
             kind: 'move',
+            copy,
             roots,
             moving,
             live,
@@ -3047,10 +3277,15 @@ class DiagramController {
     }
 
     linkPaths(saved, element, badges) {
-        const paths = { hit: element?.querySelector('.mussel-diagram-link-hit'), line: element?.querySelector('.mussel-diagram-link-line'), badges };
+        const labels = [...(element?.querySelectorAll(':scope > .mussel-diagram-link-label') ?? [])].map((group) => ({ group, body: group.querySelector(':scope > .mussel-diagram-link-label-body') }));
+        const paths = { hit: element?.querySelector('.mussel-diagram-link-hit'), line: element?.querySelector('.mussel-diagram-link-line'), badges, labels };
         this.save(saved, paths.hit, 'd');
         this.save(saved, paths.line, 'd');
         this.save(saved, paths.badges, 'transform');
+        for (const label of labels) {
+            this.save(saved, label.group, 'transform');
+            this.save(saved, label.body, 'transform');
+        }
         return paths;
     }
 
@@ -3097,7 +3332,7 @@ class DiagramController {
         const root = drag.roots.length === 1 ? this.table.boxes.get(drag.roots[0]) : null;
         const rect = this.root.getBoundingClientRect();
         const client = drag.point ? { x: drag.point.x + rect.left, y: drag.point.y + rect.top } : null;
-        const split = (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
+        const split = !drag.copy && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
             ? this.spliceAt(client, { ...root, x: root.x + drag.dx, y: root.y + drag.dy, parent: drag.canReparent && (drag.target !== undefined) ? drag.target : root.parent }, root.id)
             : null;
         this.markSplit(drag, split);
@@ -3172,15 +3407,34 @@ class DiagramController {
         if (paths.line) {
             writeAttribute(written, paths.line, 'd', toPath(points, link.form, link.sourceCut, link.targetCut), saved);
         }
+        if (!paths.badges && !(paths.labels?.length > 0)) {
+            return;
+        }
+        const line = linePoints(points, link.form);
         if (paths.badges) {
-            const middle = routeMidpoint(points);
+            const middle = pointAlong(line, 'middle', 0);
             writeAttribute(written, paths.badges, 'transform', `translate(${formatNumber(middle.x)},${formatNumber(middle.y)})`, saved);
+        }
+        if (paths.labels?.length > 0) {
+            for (const { group, body } of paths.labels) {
+                const placement = group.getAttribute('data-placement') ?? 'middle';
+                const moved = group.hasAttribute('data-offset');
+                const at = moved ? movedPoint(line, group) : pointAlong(line, placement, Number(group.getAttribute('data-distance')) || 0);
+                writeAttribute(written, group, 'transform', `translate(${formatNumber(at.x)},${formatNumber(at.y)})`, saved);
+                if (body && group.musselBox && !moved) {
+                    writeAttribute(written, body, 'transform', linkLabelTransform(linkLabelOffset(placement, group.getAttribute('data-side'), at.tx, at.ty, group.musselBox.w, group.musselBox.h)), saved);
+                }
+            }
         }
     }
 
     finishMove(drag) {
         const splitLinkId = drag.split?.linkId ?? null;
         this.markSplit(drag, null);
+        if (drag.copy) {
+            this.finishCopy(drag);
+            return;
+        }
         if ((drag.dx === 0) && (drag.dy === 0)) {
             this.restoreDrag(drag);
             return;
@@ -3206,6 +3460,21 @@ class DiagramController {
             this.table.index();
         }
         this.commit(drag, { saved: drag.saved, previous }, (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', drag.roots, drag.dx, drag.dy, reparent, parentId, splitLinkId, drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    finishCopy(drag) {
+        if ((drag.dx === 0) && (drag.dy === 0)) {
+            return;
+        }
+        if (drag.nestBlocked) {
+            this.showReason(this.reasonText('nesting'), drag.point);
+            return;
+        }
+        const reparent = drag.canReparent && (drag.target !== undefined) && (drag.target !== drag.parent);
+        const parentId = reparent ? drag.target : null;
+        const frame = svg('rect', { class: 'mussel-diagram-place-frame', x: drag.bounds.x + drag.dx, y: drag.bounds.y + drag.dy, width: drag.bounds.w, height: drag.bounds.h });
+        this.layers.pending.append(frame);
+        this.commit(drag, { saved: new Map(), previous: new Map(), overlays: [frame] }, (number) => this.dotnet.invokeMethodAsync('CommitDuplicateAsync', drag.roots, drag.dx, drag.dy, reparent, parentId, drag.startVersion, this.rejections, this.selectionArgument(), number));
     }
 
     startResize(press) {
@@ -3285,6 +3554,76 @@ class DiagramController {
         }
         this.drawGuides(drag, drag.rect);
         this.layers.preview.replaceChildren(svg('rect', { class: 'mussel-diagram-resize-frame', x: drag.rect.x, y: drag.rect.y, width: drag.rect.w, height: drag.rect.h }));
+    }
+
+    startLabelMove(press) {
+        const link = this.table.links.get(press.hit.id);
+        const group = press.hit.label;
+        const body = group.querySelector(':scope > .mussel-diagram-link-label-body');
+        const hit = this.element(press.hit.id)?.querySelector(':scope > .mussel-diagram-link-hit');
+        if (!this.options.moveEnabled || !link?.labelsMovable || !body || !hit) {
+            return false;
+        }
+        const points = linePoints(routePoints(hit.getAttribute('d')), link.form);
+        if (points.length < 2) {
+            return false;
+        }
+        if (!this.selection.has(link.id) && this.options.selectionEnabled && link.selectable) {
+            this.setSelection([link.id]);
+        }
+        const at = translateOf(group.getAttribute('transform'));
+        const offset = translateOf(body.getAttribute('transform'));
+        this.drag = {
+            kind: 'label',
+            link: link.id,
+            group,
+            body,
+            points,
+            placement: group.getAttribute('data-placement') ?? 'middle',
+            slots: [...body.querySelectorAll(':scope > .mussel-diagram-label')].map((text) => text.getAttribute('data-slot')),
+            center: { x: at.x + offset.x, y: at.y + offset.y },
+            startWorld: press.world,
+            position: null,
+            saved: new Map(),
+            written: new Map(),
+            startVersion: this.table.version,
+        };
+        this.save(this.drag.saved, group, 'transform');
+        this.save(this.drag.saved, body, 'transform');
+        return true;
+    }
+
+    updateLabelMove(drag) {
+        const x = drag.center.x + (drag.world.x - drag.startWorld.x);
+        const y = drag.center.y + (drag.world.y - drag.startWorld.y);
+        const near = nearestAlong(drag.points, x, y);
+        drag.position = { along: labelAlong(drag.placement, near.distance, near.total), x: Math.round((x - near.x) * 100) / 100, y: Math.round((y - near.y) * 100) / 100 };
+        const blocked = Boolean(this.boxAt({ x, y }, (box) => box.kind === 'node'));
+        if (blocked !== Boolean(drag.blocked)) {
+            drag.blocked = blocked;
+            this.setNotAllowed(blocked);
+            if (blocked) {
+                this.showReason(this.reasonText('nesting'), drag.point, true);
+            } else {
+                this.hideReason();
+            }
+        }
+        writeAttribute(drag.written, drag.group, 'transform', `translate(${formatNumber(near.x)},${formatNumber(near.y)})`, drag.saved);
+        writeAttribute(drag.written, drag.body, 'transform', linkLabelTransform(drag.position), drag.saved);
+    }
+
+    finishLabelMove(drag) {
+        if (!drag.position || ((drag.world.x === drag.startWorld.x) && (drag.world.y === drag.startWorld.y))) {
+            this.restoreDrag(drag);
+            return;
+        }
+        if (drag.blocked) {
+            this.restoreDrag(drag);
+            this.showReason(this.reasonText('nesting'), drag.point);
+            return;
+        }
+        const { along, x, y } = drag.position;
+        this.commit(drag, { saved: drag.saved, previous: new Map() }, (number) => this.dotnet.invokeMethodAsync('CommitLabelMoveAsync', drag.link, drag.slots, along, x, y, drag.startVersion, this.rejections, this.selectionArgument(), number));
     }
 
     finishResize(drag) {
@@ -4078,6 +4417,11 @@ class DiagramController {
                 overlay.remove();
             }
             entry.reconnecting?.removeAttribute('data-reconnecting');
+            for (const element of entry.written.keys()) {
+                if (element.isConnected && element.classList?.contains('mussel-diagram-link-label-body')) {
+                    this.labels?.placeLink(element.parentElement);
+                }
+            }
         }
         this.pending = kept;
         settleWritten(kept, this.drag?.written);
@@ -4249,12 +4593,14 @@ class DiagramController {
         }
         const selection = this.currentSelection();
         const sends = this.selectionSends;
+        const pointer = this.pointerInView();
+        const at = pointer ? this.toWorld(pointer) : null;
         const run = this.commandChain.then(async () => {
             await this.whenIdle();
             if (this.dotnet && ((this.selectionsInFlight.size > 0) || this.commandFor(command.name)?.enabled)) {
                 const replaced = changedSelection(this.currentSelection(), new Set(selection)) !== null;
                 this.selectionNumber++;
-                await this.answered(this.dotnet.invokeMethodAsync('ExecuteCommandAsync', command.name, this.selectionArgument(selection), this.selectionNumber));
+                await this.answered(this.dotnet.invokeMethodAsync('ExecuteCommandAsync', command.name, this.selectionArgument(selection), this.selectionNumber, at?.x ?? null, at?.y ?? null));
                 const current = (this.selectionSends === sends) && !replaced ? null : this.selectionArgument();
                 if (current) {
                     this.sendSelection(current);
@@ -4322,6 +4668,11 @@ class DiagramController {
         return { x: this.size.width / 2, y: this.size.height / 2 };
     }
 
+    pointerInView() {
+        const pointer = this.lastPointer;
+        return pointer && (pointer.x >= 0) && (pointer.y >= 0) && (pointer.x <= this.size.width) && (pointer.y <= this.size.height) ? pointer : null;
+    }
+
     zoomStep(direction) {
         if (!this.options.zoomEnabled) {
             return;
@@ -4384,8 +4735,7 @@ class DiagramController {
         this.foldGesture();
         let screen;
         if ((x === undefined) || (x === null)) {
-            const pointer = this.lastPointer;
-            screen = pointer && (pointer.x >= 0) && (pointer.y >= 0) && (pointer.x <= this.size.width) && (pointer.y <= this.size.height) ? pointer : this.centerPoint();
+            screen = this.pointerInView() ?? this.centerPoint();
         } else {
             screen = { x: (x * this.view.zoom) + this.view.x, y: (y * this.view.zoom) + this.view.y };
         }
@@ -4407,7 +4757,7 @@ class DiagramController {
             return;
         }
         const hit = this.pressTarget({ target: under, clientX: event.clientX, clientY: event.clientY });
-        if ((hit.kind === 'element') && hit.box && !this.panTool()) {
+        if ((hit.kind === 'element') && !this.panTool()) {
             const slot = this.slotAt(hit.id, event);
             if (slot) {
                 this.editText(hit.id, slot);
@@ -4419,11 +4769,15 @@ class DiagramController {
     }
 
     editableSlots(id) {
-        const box = this.table.boxes.get(id);
-        if (!this.options.textEditEnabled || !box?.editable) {
+        if (!this.options.textEditEnabled) {
             return [];
         }
-        return (this.schema.types.get(box.type)?.slots ?? []).filter((x) => x.editable);
+        const box = this.table.boxes.get(id);
+        if (box) {
+            return box.editable ? (this.schema.types.get(box.type)?.slots ?? []).filter((x) => x.editable) : [];
+        }
+        const link = this.table.links.get(id);
+        return link?.editable ? (this.schema.linkTypes.get(link.type)?.slots ?? []).filter((x) => x.editable) : [];
     }
 
     slotAt(id, event) {
@@ -4441,6 +4795,9 @@ class DiagramController {
         }
         const first = slots[0];
         const label = this.slotElement(element, first.name);
+        if (this.table.links.has(id)) {
+            return !label || !label.getAttribute('data-label') || label.hasAttribute('data-default') ? first.name : null;
+        }
         const box = this.table.boxes.get(id);
         if ((box?.kind !== 'node') || !label) {
             return null;
@@ -4456,6 +4813,9 @@ class DiagramController {
             return null;
         }
         const name = CSS.escape(slot);
+        if (element.classList.contains('mussel-diagram-link')) {
+            return element.querySelector(`:scope > .mussel-diagram-link-label .mussel-diagram-label[data-slot="${name}"]`);
+        }
         return element.hasAttribute('data-template')
             ? element.querySelector(`[data-slot="${name}"]`)
             : element.querySelector(`:scope > .mussel-diagram-label[data-slot="${name}"]`);
@@ -4466,6 +4826,9 @@ class DiagramController {
         if (texts) {
             return texts[slot] ?? '';
         }
+        if (!label) {
+            return '';
+        }
         return label.hasAttribute('data-default') ? '' : (label.getAttribute('data-label') ?? '');
     }
 
@@ -4475,7 +4838,7 @@ class DiagramController {
         }
         const definition = this.editableSlots(id).find((x) => x.name === slot);
         const label = this.slotElement(this.element(id), slot);
-        if (!definition || !label || ((this.editor?.id === id) && (this.editor.slot === slot))) {
+        if (!definition || (!label && !this.table.links.has(id)) || ((this.editor?.id === id) && (this.editor.slot === slot))) {
             return;
         }
         this.finishEdit(true);
@@ -4484,18 +4847,18 @@ class DiagramController {
         }
         this.hideReason();
         const texts = this.table.boxes.get(id)?.texts;
-        const isDefault = texts ? !texts[slot] : label.hasAttribute('data-default');
+        const isDefault = texts ? !texts[slot] : (label?.hasAttribute('data-default') ?? true);
         const text = this.currentText(id, slot, label);
         const input = document.createElement('textarea');
         input.className = 'mussel-diagram-text-editor mussel-diagram-nowheel';
         input.value = text;
-        input.placeholder = texts ? (definition.placeholder ?? '') : (isDefault ? (label.getAttribute('data-label') ?? '') : '');
+        input.placeholder = texts ? (definition.placeholder ?? '') : (isDefault ? (label?.getAttribute('data-label') ?? definition.placeholder ?? '') : '');
         input.rows = 1;
         input.spellcheck = false;
         input.setAttribute('aria-label', slot);
         this.root.append(input);
         this.editor = { id, slot, label, input, text, startVersion: this.table.version, maxLines: definition.maxLines, pending: false, template: !!texts };
-        label.setAttribute('data-editing', '');
+        label?.setAttribute('data-editing', '');
         input.addEventListener('keydown', (e) => this.onEditorKey(e));
         input.addEventListener('input', () => this.placeEditor());
         input.addEventListener('blur', () => {
@@ -4511,6 +4874,10 @@ class DiagramController {
     placeEditor() {
         const editor = this.editor;
         if (!editor) {
+            return;
+        }
+        if (this.table.links.has(editor.id)) {
+            this.placeLinkEditor(editor);
             return;
         }
         const box = this.table.boxes.get(editor.id);
@@ -4542,6 +4909,41 @@ class DiagramController {
         input.style.fontFamily = style.fontFamily;
         input.style.fontWeight = style.fontWeight;
         input.style.textAlign = anchor === 'middle' ? 'center' : (anchor === 'end' ? 'right' : 'left');
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+    }
+
+    placeLinkEditor(editor) {
+        const link = this.table.links.get(editor.id);
+        const element = this.element(editor.id);
+        const label = editor.label;
+        const style = getComputedStyle(label ?? element ?? this.canvas);
+        const fontSize = parseFloat(style.fontSize) || 12;
+        let center;
+        let width;
+        if (label) {
+            const group = label.closest('.mussel-diagram-link-label');
+            const at = translateOf(group?.getAttribute('transform'));
+            const offset = translateOf(group?.querySelector(':scope > .mussel-diagram-link-label-body')?.getAttribute('transform'));
+            center = { x: at.x + offset.x, y: at.y + offset.y };
+            width = Number(label.getAttribute('data-width')) || Math.max(group?.musselBox?.w ?? 0, LINK_EDITOR_WIDTH);
+        } else {
+            const slot = (this.schema.linkTypes.get(link.type)?.slots ?? []).find((x) => x.name === editor.slot);
+            const line = linePoints(routePoints(element?.querySelector(':scope > .mussel-diagram-link-hit')?.getAttribute('d')), link.form);
+            center = pointAlong(line, slot?.placement ?? 'middle', slot?.distance ?? 0);
+            width = slot?.width || LINK_EDITOR_WIDTH;
+        }
+        const lines = Math.max(1, editor.input.value.split('\n').length);
+        const height = lines * fontSize * LINE_HEIGHT;
+        const zoom = this.view.zoom;
+        const input = editor.input;
+        input.style.left = `${((center.x - (width / 2)) * zoom) + this.view.x}px`;
+        input.style.top = `${((center.y - (height / 2)) * zoom) + this.view.y}px`;
+        input.style.width = `${width * zoom}px`;
+        input.style.fontSize = `${fontSize * zoom}px`;
+        input.style.fontFamily = style.fontFamily;
+        input.style.fontWeight = style.fontWeight;
+        input.style.textAlign = 'center';
         input.style.height = 'auto';
         input.style.height = `${input.scrollHeight}px`;
     }
@@ -4655,9 +5057,9 @@ class DiagramController {
         this.save(saved, label, 'data-label');
         this.save(saved, label, 'data-default');
         this.closeEditor();
-        if (value.length === 0) {
+        if (label && (value.length === 0)) {
             label.setAttribute('data-label', '');
-        } else {
+        } else if (label) {
             label.setAttribute('data-label', value);
             label.removeAttribute('data-default');
         }
@@ -4681,7 +5083,7 @@ class DiagramController {
             return;
         }
         this.editor = null;
-        editor.label.removeAttribute('data-editing');
+        editor.label?.removeAttribute('data-editing');
         editor.input.remove();
     }
 

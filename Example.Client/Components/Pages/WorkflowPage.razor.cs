@@ -95,6 +95,14 @@ public sealed partial class WorkflowPage : IDisposable
         }
     }
 
+    private void OnConnected(DiagramConnectedEventArgs e)
+    {
+        if ((diagram.Find(e.LinkId) is DiagramLink link) && (diagram.Find(e.Source.ElementId) is DiagramNode { Type: "branch" }) && (e.Source.PortId is { } port))
+        {
+            diagram.Replace(link with { Label = port }, new DiagramWriteOptions { History = DiagramHistoryMode.Merge });
+        }
+    }
+
     private void Rename(DiagramNode node, string? name) =>
         diagram.Replace(node with { Label = String.IsNullOrWhiteSpace(name) ? null : name });
 

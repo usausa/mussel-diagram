@@ -1,5 +1,6 @@
 namespace MusselDiagram.E2ETests;
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 using static Microsoft.Playwright.Assertions;
@@ -116,7 +117,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await DragInAsync(page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']"), 120, 500);
         await page.WaitForFunctionAsync("() => window.heldDrops.length === 1");
 
-        await page.EvaluateAsync("() => window.view.invokeMethodAsync('ExecuteCommandAsync', 'Undo', null, 2147483647)");
+        await page.EvaluateAsync("() => window.view.invokeMethodAsync('ExecuteCommandAsync', 'Undo', null, 2147483647, null, null)");
         await Expect(star1).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.EvaluateAsync("() => window.heldDrops[0]()");
         await Expect(nodes).ToHaveCountAsync(10);
@@ -356,6 +357,81 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(nodes).ToHaveCountAsync(10);
         await keyboard.PressAsync("Control+Y");
         await Expect(nodes).ToHaveCountAsync(9);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingWithCtrlDuplicatesInsteadOfMoving(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var nodes = opened.View.Locator("g.mussel-diagram-node");
+        var star1 = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
+        await Expect(nodes).ToHaveCountAsync(9);
+        var (left, top) = await OriginAsync();
+
+        await page.Keyboard.DownAsync("Control");
+        await page.Mouse.MoveAsync((float)left + 250, (float)top + 170);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 700, (float)top + 470, new() { Steps = 10 });
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-copying"));
+        await page.Mouse.UpAsync();
+        await page.Keyboard.UpAsync("Control");
+
+        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(star1).ToHaveAttributeAsync("transform", "translate(226,146)");
+        var copy = opened.View.Locator("g.mussel-diagram-node[data-selected]:not([data-id='star1'])");
+        await Expect(copy).ToHaveCountAsync(1);
+        var match = Regex.Match(await copy.GetAttributeAsync("transform") ?? string.Empty, @"translate\(([-\d.]+),([-\d.]+)\)");
+        Assert.True(match.Success);
+        Assert.InRange(Double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), 666, 686);
+        Assert.InRange(Double.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), 436, 456);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task PastingWithTheKeyPutsTheCopyAtThePointer(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        await ClickAsync(250, 170);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Control+C");
+
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync((float)left + 700, (float)top + 470);
+        await page.Keyboard.PressAsync("Control+V");
+
+        var copy = opened.View.Locator("g.mussel-diagram-node[data-selected]:not([data-id='star1'])");
+        await Expect(copy).ToHaveCountAsync(1);
+        await Expect(copy).ToHaveAttributeAsync("transform", "translate(676,446)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task KeysDuplicateAndPasteInPlace(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var nodes = opened.View.Locator("g.mussel-diagram-node");
+        var selected = opened.View.Locator("g.mussel-diagram-node[data-selected]");
+        var keyboard = opened.Page.Keyboard;
+        await ClickAsync(250, 170);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
+        var origin = await opened.View.Locator("g.mussel-diagram-node[data-id='star1']").GetAttributeAsync("transform");
+
+        await keyboard.PressAsync("Control+D");
+        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]:not([data-id='star1'])")).ToHaveCountAsync(1);
+        var duplicate = await selected.GetAttributeAsync("data-id");
+        var moved = await selected.GetAttributeAsync("transform");
+        Assert.NotNull(moved);
+        Assert.NotEqual(origin, moved);
+
+        await keyboard.PressAsync("Control+C");
+        await keyboard.PressAsync("Control+Shift+V");
+        await Expect(nodes).ToHaveCountAsync(11);
+        await Expect(opened.View.Locator($"g.mussel-diagram-node[data-selected]:not([data-id='star1']):not([data-id='{duplicate}'])")).ToHaveCountAsync(1);
+        await Expect(selected).ToHaveAttributeAsync("transform", moved);
     }
 
     [Theory]

@@ -40,7 +40,20 @@ public static class ErDiagrams
                 CreateContent = static _ => new DiagramContent { Label = "new_table", Data = NewTable() }
             }
         ],
-        LinkTypes = [new DiagramLinkType { Name = "fk", Look = new DiagramLook { Stroke = "var(--example-flow-line)" } }],
+        LinkTypes =
+        [
+            new DiagramLinkType
+            {
+                Name = "fk",
+                Look = new DiagramLook { Stroke = "var(--example-flow-line)" },
+                Slots =
+                [
+                    new DiagramLinkLabelSlot { Name = "name" },
+                    new DiagramLinkLabelSlot { Name = "many", Placement = DiagramLinkLabelPlacement.Source, Side = DiagramLinkLabelSide.Beside, DefaultText = "N" },
+                    new DiagramLinkLabelSlot { Name = "one", Placement = DiagramLinkLabelPlacement.Target, Side = DiagramLinkLabelSide.Beside, DefaultText = "1" }
+                ]
+            }
+        ],
         DefaultLinkType = "fk"
     };
 
@@ -58,9 +71,9 @@ public static class ErDiagrams
         diagram.Add(Table("orders", 360, 40, ("id", "int", true), ("customer_id", "int", false), ("ordered_at", "date", false)));
         diagram.Add(Table("products", 360, 260, ("id", "int", true), ("name", "text", false), ("price", "decimal", false)));
         diagram.Add(Table("customers", 680, 40, ("id", "int", true), ("name", "text", false), ("email", "text", false)));
-        diagram.Connect(Key("items-order", "order_items", "c2", "orders"));
-        diagram.Connect(Key("items-product", "order_items", "c3", "products"));
-        diagram.Connect(Key("order-customer", "orders", "c2", "customers"));
+        diagram.Connect(Key("items-order", "order_items", "c2", "orders", "注文"));
+        diagram.Connect(Key("items-product", "order_items", "c3", "products", "商品"));
+        diagram.Connect(Key("order-customer", "orders", "c2", "customers", "顧客"));
         diagram.ClearHistory();
         return diagram;
     }
@@ -82,6 +95,6 @@ public static class ErDiagrams
         return new DiagramNode { Id = name, Type = "table", Bounds = new DiagramRect(x, y, Width, HeightOf(list.Count)), Label = name, Data = new TableData(list) };
     }
 
-    private static DiagramLink Key(string id, string source, string column, string target) =>
-        new() { Id = id, Type = "fk", Source = new DiagramLinkEnd(source, $"{column}:out"), Target = new DiagramLinkEnd(target, "c1:in") };
+    private static DiagramLink Key(string id, string source, string column, string target, string name) =>
+        new() { Id = id, Type = "fk", Source = new DiagramLinkEnd(source, $"{column}:out"), Target = new DiagramLinkEnd(target, "c1:in"), Label = name };
 }

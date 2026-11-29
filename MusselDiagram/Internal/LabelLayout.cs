@@ -2,7 +2,7 @@ namespace MusselDiagram.Internal;
 
 using System.Collections.Immutable;
 
-internal sealed record LabelBox(string Slot, string Text, bool IsDefault, double X, double Y, string Anchor, string VerticalAlign, double Width, int MaxLines, DiagramTextFormat? Format, string? Stack = null);
+internal sealed record LabelBox(string Slot, string Text, bool IsDefault, double X, double Y, string Anchor, string VerticalAlign, double Width, int MaxLines, DiagramTextFormat? Format, string? Stack = null, string? KeepWithNext = null);
 
 internal static class LabelLayout
 {
@@ -94,7 +94,7 @@ internal static class LabelLayout
             };
         }
 
-        return new LabelBox(slot.Name, text, isDefault, x, y, anchor, align, Math.Max(slotWidth, 1), slot.MaxLines ?? 0, slot.Format);
+        return new LabelBox(slot.Name, text, isDefault, x, y, anchor, align, Math.Max(slotWidth, 1), slot.MaxLines ?? 0, slot.Format, KeepWithNext: slot.KeepWithNext.IsDefaultOrEmpty ? null : String.Join(' ', slot.KeepWithNext));
     }
 
     private static (double X, double Y, string Anchor, string Align) HeaderPosition(DiagramGroupHeader? header, bool hasIcon, double width)

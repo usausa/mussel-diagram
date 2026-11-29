@@ -43,6 +43,8 @@ public sealed record DiagramGroup : DiagramBox
 
 public readonly record struct DiagramLinkEnd(string ElementId, string? PortId = null);
 
+public readonly record struct DiagramLinkLabelPosition(double Along, DiagramPoint Offset);
+
 public sealed record DiagramLink : DiagramElement
 {
     public required DiagramLinkEnd Source { get; init; }
@@ -54,6 +56,12 @@ public sealed record DiagramLink : DiagramElement
     public DiagramRouteState RouteState { get; init; }
 
     public string? RouteError { get; init; }
+
+    public string? Label { get; init; }
+
+    public ImmutableDictionary<string, string> Texts { get; init; } = [];
+
+    public ImmutableDictionary<string, DiagramLinkLabelPosition> LabelPositions { get; init; } = [];
 
     public DiagramLinkLook? Look { get; init; }
 

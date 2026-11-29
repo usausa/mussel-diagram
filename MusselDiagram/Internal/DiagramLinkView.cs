@@ -1,5 +1,6 @@
 namespace MusselDiagram.Internal;
 
+using System.Globalization;
 using System.Text;
 
 using Microsoft.AspNetCore.Components;
@@ -39,6 +40,11 @@ internal sealed class DiagramLinkView : ComponentBase
         builder.OpenElement(0, "g");
         var classes = new StringBuilder(type is null ? "mussel-diagram-link mussel-diagram-unregistered" : "mussel-diagram-link");
         DiagramBoxView.AppendLook(classes, Look);
+        if ((ScriptTables.PermissionsOf(link, Context.Index) & DiagramPermissions.Move) == 0)
+        {
+            classes.Append(" mussel-diagram-fixed");
+        }
+
         builder.AddAttribute(1, "class", classes.ToString());
         builder.AddAttribute(2, "data-id", link.Id);
         builder.AddAttribute(3, "data-type", link.Type);
@@ -71,6 +77,89 @@ internal sealed class DiagramLinkView : ComponentBase
         if (end is not null)
         {
             builder.AddAttribute(24, "marker-end", $"url(#{end})");
+        }
+
+        builder.CloseElement();
+        foreach (var group in LinkLabelLayout.Arrange(link, type, form))
+        {
+            AddLabels(builder, group);
+        }
+
+        builder.CloseElement();
+    }
+
+    internal static string PlacementName(DiagramLinkLabelPlacement placement) => placement switch
+    {
+        DiagramLinkLabelPlacement.Source => "source",
+        DiagramLinkLabelPlacement.Target => "target",
+        _ => "middle"
+    };
+
+    private static void AddLabels(RenderTreeBuilder builder, LinkLabelGroup group)
+    {
+        var placement = PlacementName(group.Placement);
+        var beside = group.Side == DiagramLinkLabelSide.Beside;
+        var moved = group.Moved is { } at ? $":{Svg.Number(at.Along)}:{Svg.Number(at.Offset.X)}:{Svg.Number(at.Offset.Y)}" : null;
+        builder.OpenElement(30, "g");
+        builder.SetKey($"{placement}:{(beside ? "beside" : "on")}:{Svg.Number(group.Distance)}{moved}");
+        builder.AddAttribute(31, "class", "mussel-diagram-link-label");
+        builder.AddAttribute(32, "data-placement", placement);
+        if (group.Moved is { } position)
+        {
+            builder.AddAttribute(33, "data-along", Svg.Number(position.Along));
+            builder.AddAttribute(34, "data-offset", $"{Svg.Number(position.Offset.X)} {Svg.Number(position.Offset.Y)}");
+        }
+        else if (group.Placement != DiagramLinkLabelPlacement.Middle)
+        {
+            builder.AddAttribute(35, "data-distance", Svg.Number(group.Distance));
+        }
+
+        if (beside)
+        {
+            builder.AddAttribute(36, "data-side", "beside");
+        }
+
+        builder.AddAttribute(37, "data-tangent", $"{Svg.Number(group.Tangent.X)} {Svg.Number(group.Tangent.Y)}");
+        builder.AddAttribute(38, "transform", Svg.Translate(group.Point.X, group.Point.Y));
+        builder.OpenElement(39, "g");
+        builder.AddAttribute(40, "class", "mussel-diagram-link-label-body");
+        builder.OpenElement(41, "rect");
+        builder.AddAttribute(42, "class", "mussel-diagram-link-label-background");
+        builder.CloseElement();
+        var stack = group.Labels.Length > 1 ? placement : null;
+        foreach (var label in group.Labels)
+        {
+            builder.OpenElement(43, "text");
+            builder.AddAttribute(44, "class", "mussel-diagram-label");
+            builder.AddAttribute(45, "data-slot", label.Slot);
+            if (label.IsDefault)
+            {
+                builder.AddAttribute(46, "data-default", string.Empty);
+            }
+
+            builder.AddAttribute(47, "data-stack", stack);
+            builder.AddAttribute(48, "x", "0");
+            builder.AddAttribute(49, "text-anchor", label.Format?.Alignment switch
+            {
+                DiagramTextAlignment.Start => "start",
+                DiagramTextAlignment.End => "end",
+                _ => "middle"
+            });
+            builder.AddAttribute(50, "data-label", label.Text);
+            if (label.Width is { } width)
+            {
+                builder.AddAttribute(51, "data-width", Svg.Number(width));
+            }
+
+            builder.AddAttribute(52, "data-lines", label.MaxLines.ToString(CultureInfo.InvariantCulture));
+            builder.AddAttribute(53, "data-valign", "middle");
+            if (DiagramBoxView.TextStyleOf(label.Format, false) is { } textStyle)
+            {
+                builder.AddAttribute(54, "style", textStyle);
+            }
+
+            builder.AddAttribute(55, "data-keep", label.KeepWithNext);
+            builder.CloseElement();
         }
 
         builder.CloseElement();

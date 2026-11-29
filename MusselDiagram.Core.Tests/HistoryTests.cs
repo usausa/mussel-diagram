@@ -139,6 +139,32 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void UndoAndRedoChangeTheTextsOfLinks()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 300, 0));
+        diagram.Connect(Link("ab", "a", "b"));
+        var line = new DiagramLinkLook { Stroke = "#e53935" };
+        diagram.Replace(((DiagramLink)diagram.Find("ab")!) with { Label = "HTTPS", Texts = ImmutableDictionary<string, string>.Empty.Add("port", "443"), LabelPositions = ImmutableDictionary<string, DiagramLinkLabelPosition>.Empty.Add("label", new(0.3, default)) });
+        diagram.Replace(((DiagramLink)diagram.Find("ab")!) with { Look = line }, Skip);
+
+        diagram.Undo();
+        var link = (DiagramLink)diagram.Find("ab")!;
+        Assert.Null(link.Label);
+        Assert.Empty(link.Texts);
+        Assert.Empty(link.LabelPositions);
+        Assert.Equal(line, link.Look);
+
+        diagram.Redo();
+        link = (DiagramLink)diagram.Find("ab")!;
+        Assert.Equal("HTTPS", link.Label);
+        Assert.Equal("443", link.Texts["port"]);
+        Assert.Equal(0.3, link.LabelPositions["label"].Along);
+        Assert.Equal(line, link.Look);
+    }
+
+    [Fact]
     public void StepsThatSkipChangesEmptyAreDropped()
     {
         var diagram = new Diagram(Schema);

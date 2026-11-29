@@ -108,7 +108,7 @@ public sealed partial class MusselDiagramView
             () =>
             {
                 var reason = CheckText(elementId, slot, startVersion);
-                oldText = reason is null ? TextOf((DiagramBox)Snapshot.Find(elementId)!, slot) : null;
+                oldText = reason is null ? TextOf(Snapshot.Find(elementId)!, slot) : null;
                 return reason;
             },
             async () =>
@@ -124,9 +124,14 @@ public sealed partial class MusselDiagramView
             },
             () =>
             {
-                if (!String.Equals(oldText, newText, StringComparison.Ordinal) && (Snapshot.Find(elementId) is DiagramBox box))
+                if (!String.Equals(oldText, newText, StringComparison.Ordinal) && (Snapshot.Find(elementId) is { } element))
                 {
-                    Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Replace(WithText(box, slot, newText)));
+                    Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Replace(element switch
+                    {
+                        DiagramBox box => WithText(box, slot, newText),
+                        DiagramLink link => WithText(link, slot, newText),
+                        _ => element
+                    }));
                 }
             },
             snapshot => String.Equals(oldText, newText, StringComparison.Ordinal)
@@ -150,8 +155,22 @@ public sealed partial class MusselDiagramView
         return [.. TypeSearch.Search(types, query, index, SearchNormalizer).Select(static x => x.Name)];
     }
 
-    private string? TextOf(DiagramBox box, string slot) =>
-        String.Equals(LabelLayout.SlotsOf(box, Diagram.Index.FindBoxType(box))[0].Name, slot, StringComparison.Ordinal) ? box.Label : box.Texts.GetValueOrDefault(slot);
+    private string? TextOf(DiagramElement element, string slot) => element switch
+    {
+        DiagramBox box => String.Equals(LabelLayout.SlotsOf(box, Diagram.Index.FindBoxType(box))[0].Name, slot, StringComparison.Ordinal) ? box.Label : box.Texts.GetValueOrDefault(slot),
+        DiagramLink link => String.Equals(LinkLabelLayout.SlotsOf(Diagram.Index.FindLinkType(link.Type))[0].Name, slot, StringComparison.Ordinal) ? link.Label : link.Texts.GetValueOrDefault(slot),
+        _ => null
+    };
+
+    private DiagramLink WithText(DiagramLink link, string slot, string? text)
+    {
+        if (String.Equals(LinkLabelLayout.SlotsOf(Diagram.Index.FindLinkType(link.Type))[0].Name, slot, StringComparison.Ordinal))
+        {
+            return link with { Label = text };
+        }
+
+        return link with { Texts = text is null ? link.Texts.Remove(slot) : link.Texts.SetItem(slot, text) };
+    }
 
     private DiagramBox WithText(DiagramBox box, string slot, string? text)
     {
@@ -169,6 +188,11 @@ public sealed partial class MusselDiagramView
         if (ReadOnly || !TextEditEnabled)
         {
             return Reason(DiagramReasonKind.Permission);
+        }
+
+        if (Snapshot.Find(elementId) is DiagramLink link)
+        {
+            return CheckLinkText(link, slot, startVersion);
         }
 
         if (Snapshot.Find(elementId) is not DiagramBox box)
@@ -199,6 +223,32 @@ public sealed partial class MusselDiagramView
         }
 
         return stamps.TextChanged(elementId, position == 0 ? null : slot, startVersion) ? Reason(DiagramReasonKind.Changed) : null;
+    }
+
+    private DiagramReason? CheckLinkText(DiagramLink link, string slot, long startVersion)
+    {
+        var slots = Diagram.Index.FindLinkType(link.Type)?.Slots ?? [];
+        var position = -1;
+        for (var i = 0; i < slots.Length; i++)
+        {
+            if (String.Equals(slots[i].Name, slot, StringComparison.Ordinal))
+            {
+                position = i;
+                break;
+            }
+        }
+
+        if (position < 0)
+        {
+            return Reason(slots.IsEmpty ? DiagramReasonKind.Permission : DiagramReasonKind.Changed);
+        }
+
+        if (!slots[position].Editable || ((ScriptTables.PermissionsOf(link, Diagram.Index) & DiagramPermissions.EditText) == 0))
+        {
+            return Reason(DiagramReasonKind.Permission);
+        }
+
+        return stamps.TextChanged(link.Id, position == 0 ? null : slot, startVersion) ? Reason(DiagramReasonKind.Changed) : null;
     }
 
     private DiagramReason? CheckDrop(DiagramBox? element)
@@ -325,27 +375,56 @@ public sealed partial class MusselDiagramView
             snapshot => Deleted.InvokeAsync(new DiagramDeletedEventArgs(removed, isCut, snapshot)));
     }
 
-    private async Task PasteAsync()
+    private Task PasteAsync(bool inPlace, DiagramPoint? at)
     {
         if (clipboard is not { } content)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        pastes++;
-        var step = Diagram.Schema.GridSize * 2 * pastes;
+        if (at is { } point)
+        {
+            var center = Clipboard.Bounds(content).Center;
+            var grid = Diagram.Schema.GridSize;
+            return AddCopyAsync(content, new DiagramPoint(Snap(point.X - center.X, grid), Snap(point.Y - center.Y, grid)), false, PasteParent.Under(point));
+        }
+
+        if (!inPlace)
+        {
+            pastes++;
+        }
+
+        var step = inPlace ? 0 : Diagram.Schema.GridSize * 2 * pastes;
+        return AddCopyAsync(content, new DiagramPoint(step, step), false, default);
+    }
+
+    private static double Snap(double value, double grid) => grid > 0 ? Math.Floor((value / grid) + 0.5) * grid : value;
+
+    private Task DuplicateAsync(DiagramCommandContext context)
+    {
+        if (Clipboard.Copy(Snapshot, Diagram.Index, context.SelectedIds) is not { } content)
+        {
+            return Task.CompletedTask;
+        }
+
+        var step = Diagram.Schema.GridSize * 2;
+        return AddCopyAsync(content, new DiagramPoint(step, step), true, default);
+    }
+
+    private async Task AddCopyAsync(ClipboardContent content, DiagramPoint offset, bool isDuplicate, PasteParent parent)
+    {
         PasteResult? pasted = null;
         var accepted = await RunCommandAsync(
             DiagramOperation.Paste,
             () =>
             {
-                var (result, reason) = Clipboard.Paste(Snapshot, Diagram.Index, content, new DiagramPoint(step, step), pasted?.IdMap);
+                var (result, reason) = Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, parent);
                 pasted = result;
                 return reason;
             },
             async () =>
             {
-                var args = new DiagramPastingEventArgs(pasted!.Elements, pasted.IdMap);
+                var args = new DiagramPastingEventArgs(pasted!.Elements, pasted.IdMap, isDuplicate);
                 await Pasting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
@@ -356,7 +435,7 @@ public sealed partial class MusselDiagramView
                     editor.Add(element);
                 }
             }),
-            snapshot => Pasted.InvokeAsync(new DiagramPastedEventArgs(pasted!.Elements, pasted.IdMap, snapshot))).ConfigureAwait(true);
+            snapshot => Pasted.InvokeAsync(new DiagramPastedEventArgs(pasted!.Elements, pasted.IdMap, isDuplicate, snapshot))).ConfigureAwait(true);
         if (accepted)
         {
             await SelectAsync(pasted!.Selection).ConfigureAwait(true);

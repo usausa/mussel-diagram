@@ -177,6 +177,86 @@ public sealed class CommandTests : BunitContext
     }
 
     [Fact]
+    public async Task DuplicatingCopiesTheSelectionNextToItAndKeepsTheCopy()
+    {
+        var diagram = CreateDiagram();
+        var pasting = new List<DiagramPastingEventArgs>();
+        var pasted = new List<DiagramPastedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Pasting, pasting.Add)
+            .Add(p => p.Pasted, pasted.Add));
+        var commands = cut.Instance.Commands;
+        Assert.Equal(["Ctrl+D"], commands[DiagramCommands.Duplicate].Keys);
+        Assert.False(commands[DiagramCommands.Duplicate].IsEnabled);
+
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Duplicate));
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Duplicate));
+
+        var first = Assert.IsType<DiagramNode>(diagram.Find(pasted[0].IdMap["a"]));
+        var second = Assert.IsType<DiagramNode>(diagram.Find(pasted[1].IdMap[first.Id]));
+        Assert.Equal(new DiagramRect(20, 20, 100, 50), first.Bounds);
+        Assert.Equal(new DiagramRect(40, 40, 100, 50), second.Bounds);
+        Assert.Equal([second.Id], cut.Instance.SelectedIds);
+        Assert.All(pasting, static x => Assert.True(x.IsDuplicate));
+        Assert.All(pasted, static x => Assert.True(x.IsDuplicate));
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Paste));
+        Assert.Equal(new DiagramRect(420, 60, 100, 50), ((DiagramBox)diagram.Find(pasted[2].IdMap["b"])!).Bounds);
+        Assert.False(pasted[2].IsDuplicate);
+    }
+
+    [Fact]
+    public async Task PastingAtAPointCentersTheCopyThereInTheGroupUnderIt()
+    {
+        var diagram = CreateDiagram();
+        diagram.Add(new DiagramGroup { Id = "g", Type = "vpc", Bounds = new DiagramRect(600, 0, 400, 300) });
+        var pasted = new List<DiagramPastedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Pasted, pasted.Add));
+        var commands = cut.Instance.Commands;
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Paste, new DiagramPoint(300, 325)));
+        await cut.InvokeAsync(() => cut.Instance.ExecuteFromScriptAsync(DiagramCommands.Paste, null, new DiagramPoint(800, 150)));
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Paste));
+
+        var top = (DiagramBox)diagram.Find(pasted[0].IdMap["a"])!;
+        var inGroup = (DiagramBox)diagram.Find(pasted[1].IdMap["a"])!;
+        Assert.Equal(new DiagramRect(250, 300, 100, 50), top.Bounds);
+        Assert.Null(top.ParentId);
+        Assert.Equal(new DiagramRect(750, 130, 100, 50), inGroup.Bounds);
+        Assert.Equal("g", inGroup.ParentId);
+        Assert.Equal(new DiagramRect(20, 20, 100, 50), ((DiagramBox)diagram.Find(pasted[2].IdMap["a"])!).Bounds);
+    }
+
+    [Fact]
+    public async Task PastingInPlaceKeepsTheCopiedPositionAndTheSteps()
+    {
+        var diagram = CreateDiagram();
+        var pasted = new List<DiagramPastedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Pasted, pasted.Add));
+        var commands = cut.Instance.Commands;
+        Assert.Equal(["Ctrl+Shift+V"], commands[DiagramCommands.PasteInPlace].Keys);
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.PasteInPlace));
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Paste));
+
+        Assert.Equal(new DiagramRect(0, 0, 100, 50), ((DiagramBox)diagram.Find(pasted[0].IdMap["a"])!).Bounds);
+        Assert.Equal(new DiagramRect(20, 20, 100, 50), ((DiagramBox)diagram.Find(pasted[1].IdMap["a"])!).Bounds);
+        Assert.False(pasted[0].IsDuplicate);
+    }
+
+    [Fact]
     public async Task TextCommitsWriteTheSlot()
     {
         var diagram = CreateDiagram();

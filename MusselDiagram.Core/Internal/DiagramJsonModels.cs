@@ -78,6 +78,12 @@ internal sealed record DiagramJsonLink
 
     public IReadOnlyList<IReadOnlyList<double>>? Route { get; init; }
 
+    public string? Label { get; init; }
+
+    public IReadOnlyDictionary<string, string?>? Texts { get; init; }
+
+    public IReadOnlyDictionary<string, DiagramJsonLabelPosition?>? LabelPositions { get; init; }
+
     public DiagramJsonLinkLook? Look { get; init; }
 
     public JsonElement? Data { get; init; }
@@ -85,6 +91,15 @@ internal sealed record DiagramJsonLink
     public bool Locked { get; init; }
 
     public IReadOnlyList<string>? Permissions { get; init; }
+}
+
+internal sealed record DiagramJsonLabelPosition
+{
+    public double Along { get; init; }
+
+    public double X { get; init; }
+
+    public double Y { get; init; }
 }
 
 internal sealed record DiagramJsonLinkLook

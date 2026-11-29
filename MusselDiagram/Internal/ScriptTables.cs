@@ -172,7 +172,9 @@ internal static class ScriptTables
             SourceCut = sourceCut,
             TargetCut = targetCut,
             Selectable = (permissions & DiagramPermissions.Select) != 0,
-            Connectable = (type is not null) && ((permissions & DiagramPermissions.Connect) != 0)
+            Connectable = (type is not null) && ((permissions & DiagramPermissions.Connect) != 0),
+            LabelsMovable = (permissions & DiagramPermissions.Move) != 0,
+            Editable = (type is not null) && !type.Slots.IsEmpty && ((permissions & DiagramPermissions.EditText) != 0)
         };
     }
 
@@ -246,9 +248,21 @@ internal static class ScriptTables
             AllowCycles = type.AllowCycles,
             Style = DiagramLinkView.StyleOf(context.Index.LookOf(type), null, null),
             SourceMarker = context.ResolveMarker(type.SourceMarker, context.Index.LookOf(type).Stroke),
-            TargetMarker = context.ResolveMarker(type.TargetMarker, context.Index.LookOf(type).Stroke)
+            TargetMarker = context.ResolveMarker(type.TargetMarker, context.Index.LookOf(type).Stroke),
+            Slots = type.Slots.IsEmpty ? null : [.. type.Slots.Select(LinkSlot)]
         };
     }
+
+    private static ScriptSlot LinkSlot(DiagramLinkLabelSlot slot) => new()
+    {
+        Name = slot.Name,
+        Editable = slot.Editable,
+        MaxLines = slot.MaxLines ?? 0,
+        Placeholder = slot.DefaultText,
+        Placement = DiagramLinkView.PlacementName(slot.Placement),
+        Distance = slot.Placement == DiagramLinkLabelPlacement.Middle ? 0 : Math.Max(slot.Distance, 0),
+        Width = slot.Width
+    };
 
     private static ScriptPort Port(PortPlacement port)
     {

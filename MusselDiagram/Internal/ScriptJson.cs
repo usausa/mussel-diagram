@@ -164,6 +164,12 @@ internal sealed record ScriptSlot
     public required int MaxLines { get; init; }
 
     public string? Placeholder { get; init; }
+
+    public string? Placement { get; init; }
+
+    public double? Distance { get; init; }
+
+    public double? Width { get; init; }
 }
 
 internal sealed record ScriptCommand
@@ -202,6 +208,10 @@ internal sealed record ScriptLink
     public required bool Selectable { get; init; }
 
     public required bool Connectable { get; init; }
+
+    public required bool LabelsMovable { get; init; }
+
+    public required bool Editable { get; init; }
 }
 
 internal sealed record ScriptType
@@ -290,6 +300,8 @@ internal sealed record ScriptLinkType
     public string? SourceMarker { get; init; }
 
     public string? TargetMarker { get; init; }
+
+    public IReadOnlyList<ScriptSlot>? Slots { get; init; }
 }
 
 internal sealed record ScriptTexts

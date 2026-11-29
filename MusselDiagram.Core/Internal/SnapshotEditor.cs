@@ -646,6 +646,11 @@ internal sealed class SnapshotEditor
             parts |= DiagramChangeParts.Route;
         }
 
+        if (!String.Equals(before.Label, after.Label, StringComparison.Ordinal) || !SnapshotContent.SameTexts(before.Texts, after.Texts) || !SnapshotContent.SamePositions(before.LabelPositions, after.LabelPositions))
+        {
+            parts |= DiagramChangeParts.Label;
+        }
+
         if (!SnapshotContent.SameData(before.Data, after.Data))
         {
             parts |= DiagramChangeParts.Data;

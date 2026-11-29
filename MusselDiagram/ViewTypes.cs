@@ -41,7 +41,8 @@ public enum DiagramOperation
     Delete,
     TextEdit,
     Paste,
-    Command
+    Command,
+    LabelMove
 }
 
 public sealed record DiagramViewport(double Zoom, DiagramPoint Center, DiagramRect VisibleBounds);
@@ -334,15 +335,18 @@ public sealed class DiagramDeletedEventArgs : EventArgs
 
 public sealed class DiagramPastingEventArgs : EventArgs
 {
-    internal DiagramPastingEventArgs(IReadOnlyList<DiagramElement> elements, IReadOnlyDictionary<string, string> idMap)
+    internal DiagramPastingEventArgs(IReadOnlyList<DiagramElement> elements, IReadOnlyDictionary<string, string> idMap, bool isDuplicate)
     {
         Elements = elements;
         IdMap = idMap;
+        IsDuplicate = isDuplicate;
     }
 
     public IReadOnlyList<DiagramElement> Elements { get; }
 
     public IReadOnlyDictionary<string, string> IdMap { get; }
+
+    public bool IsDuplicate { get; }
 
     public bool Cancel { get; set; }
 
@@ -351,16 +355,19 @@ public sealed class DiagramPastingEventArgs : EventArgs
 
 public sealed class DiagramPastedEventArgs : EventArgs
 {
-    internal DiagramPastedEventArgs(IReadOnlyList<DiagramElement> elements, IReadOnlyDictionary<string, string> idMap, DiagramSnapshot snapshot)
+    internal DiagramPastedEventArgs(IReadOnlyList<DiagramElement> elements, IReadOnlyDictionary<string, string> idMap, bool isDuplicate, DiagramSnapshot snapshot)
     {
         Elements = elements;
         IdMap = idMap;
+        IsDuplicate = isDuplicate;
         Snapshot = snapshot;
     }
 
     public IReadOnlyList<DiagramElement> Elements { get; }
 
     public IReadOnlyDictionary<string, string> IdMap { get; }
+
+    public bool IsDuplicate { get; }
 
     public DiagramSnapshot Snapshot { get; }
 }

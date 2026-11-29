@@ -30,7 +30,8 @@ internal static class SnapshotContent
             (DiagramBox a, DiagramBox b) => SameBox(a, b),
             (DiagramLink a, DiagramLink b) =>
                 (a.Source == b.Source) && (a.Target == b.Target) && a.Route.SequenceEqual(b.Route) && (a.RouteState == b.RouteState) &&
-                String.Equals(a.RouteError, b.RouteError, StringComparison.Ordinal) && (a.Look == b.Look) && (a.Locked == b.Locked) && (a.Permissions == b.Permissions),
+                String.Equals(a.RouteError, b.RouteError, StringComparison.Ordinal) && String.Equals(a.Label, b.Label, StringComparison.Ordinal) && SameTexts(a.Texts, b.Texts) && SamePositions(a.LabelPositions, b.LabelPositions) &&
+                (a.Look == b.Look) && (a.Locked == b.Locked) && (a.Permissions == b.Permissions),
             (DiagramSharedItem a, DiagramSharedItem b) => String.Equals(a.Label, b.Label, StringComparison.Ordinal),
             _ => false
         };
@@ -38,6 +39,29 @@ internal static class SnapshotContent
 
     public static bool SameData(object? x, object? y) =>
         ReferenceEquals(x, y) || ((x is JsonElement a) && (y is JsonElement b) ? JsonElement.DeepEquals(a, b) : Equals(x, y));
+
+    public static bool SamePositions(ImmutableDictionary<string, DiagramLinkLabelPosition> x, ImmutableDictionary<string, DiagramLinkLabelPosition> y)
+    {
+        if (ReferenceEquals(x, y))
+        {
+            return true;
+        }
+
+        if (x.Count != y.Count)
+        {
+            return false;
+        }
+
+        foreach (var (key, value) in x)
+        {
+            if (!y.TryGetValue(key, out var other) || (value != other))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public static bool SameTexts(ImmutableDictionary<string, string> x, ImmutableDictionary<string, string> y)
     {

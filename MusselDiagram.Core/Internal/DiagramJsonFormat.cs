@@ -116,7 +116,7 @@ internal static class DiagramJsonFormat
             Height = overlay ? null : box.Bounds.Height,
             Parent = overlay ? null : box.ParentId,
             Label = String.IsNullOrEmpty(box.Label) ? null : box.Label,
-            Texts = box.Texts.IsEmpty ? null : box.Texts.OrderBy(static x => x.Key, StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => (string?)x.Value, StringComparer.Ordinal),
+            Texts = WriteTexts(box.Texts),
             Icon = box.Icon,
             Look = WriteLook(box.Look),
             Data = WriteData(box, index),
@@ -133,6 +133,9 @@ internal static class DiagramJsonFormat
         Source = new DiagramJsonEnd { Element = link.Source.ElementId, Port = link.Source.PortId },
         Target = new DiagramJsonEnd { Element = link.Target.ElementId, Port = link.Target.PortId },
         Route = (link.RouteState == DiagramRouteState.Routed) && !link.Route.IsEmpty ? [.. link.Route.Select(static x => (IReadOnlyList<double>)[x.X, x.Y])] : null,
+        Label = String.IsNullOrEmpty(link.Label) ? null : link.Label,
+        Texts = WriteTexts(link.Texts),
+        LabelPositions = link.LabelPositions.IsEmpty ? null : link.LabelPositions.OrderBy(static x => x.Key, StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => (DiagramJsonLabelPosition?)new DiagramJsonLabelPosition { Along = x.Value.Along, X = x.Value.Offset.X, Y = x.Value.Offset.Y }, StringComparer.Ordinal),
         Look = WriteLook(link.Look),
         Data = WriteData(link, index),
         Locked = link.Locked,
@@ -171,6 +174,9 @@ internal static class DiagramJsonFormat
                 TargetMarker = LookValues.NameOf(look.TargetMarker, LookValues.MarkerNames),
                 Form = LookValues.NameOf(look.Form, LookValues.FormNames)
             };
+
+    private static Dictionary<string, string?>? WriteTexts(ImmutableDictionary<string, string> texts) =>
+        texts.IsEmpty ? null : texts.OrderBy(static x => x.Key, StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => (string?)x.Value, StringComparer.Ordinal);
 
     private static JsonElement? WriteData(DiagramElement element, SchemaIndex index) => element.Data switch
     {
@@ -364,6 +370,42 @@ internal static class DiagramJsonFormat
             return builder.MoveToImmutable();
         }
 
+        private ImmutableDictionary<string, DiagramLinkLabelPosition> ReadLabelPositions(IReadOnlyDictionary<string, DiagramJsonLabelPosition?>? positions, string id)
+        {
+            if (positions is null)
+            {
+                return [];
+            }
+
+            var builder = ImmutableDictionary.CreateBuilder<string, DiagramLinkLabelPosition>(StringComparer.Ordinal);
+            var invalid = false;
+            foreach (var (slot, position) in positions)
+            {
+                if (position is null)
+                {
+                    continue;
+                }
+
+                if ((Math.Abs(position.Along) > SnapshotEditor.Limit) || (Math.Abs(position.X) > SnapshotEditor.Limit) || (Math.Abs(position.Y) > SnapshotEditor.Limit))
+                {
+                    invalid = true;
+                    continue;
+                }
+
+                builder[slot] = new DiagramLinkLabelPosition(position.Along, new DiagramPoint(position.X, position.Y));
+            }
+
+            if (invalid)
+            {
+                Report(DiagramIssueSeverity.Warning, DiagramIssueKind.InvalidLook, id);
+            }
+
+            return builder.ToImmutable();
+        }
+
+        private static ImmutableDictionary<string, string>? ReadTexts(IReadOnlyDictionary<string, string?>? texts) =>
+            texts?.Where(static x => x.Value is not null).ToImmutableDictionary(static x => x.Key, static x => x.Value!, StringComparer.Ordinal) is { IsEmpty: false } result ? result : null;
+
         private static string? NullIfEmpty(string? value) => String.IsNullOrEmpty(value) ? null : value;
 
         private static string? ReadColor(string? color, ref bool invalid)
@@ -515,13 +557,12 @@ internal static class DiagramJsonFormat
                 }
             }
 
-            var texts = json.Texts?.Where(static x => x.Value is not null).ToImmutableDictionary(static x => x.Key, static x => x.Value!, StringComparer.Ordinal);
             return box with
             {
                 Bounds = bounds,
                 ParentId = kind == DiagramGroupKind.Overlay ? null : NullIfEmpty(json.Parent),
                 Label = json.Label,
-                Texts = texts is { IsEmpty: false } ? texts : box.Texts,
+                Texts = ReadTexts(json.Texts) ?? box.Texts,
                 Icon = NullIfEmpty(json.Icon),
                 Look = ReadLook(json.Look, id),
                 Data = ReadData(json.Data, id, type, boxType),
@@ -546,6 +587,9 @@ internal static class DiagramJsonFormat
                 Source = new DiagramLinkEnd(source, NullIfEmpty(json.Source.Port)),
                 Target = new DiagramLinkEnd(target, NullIfEmpty(json.Target.Port)),
                 Route = ReadRoute(json.Route),
+                Label = json.Label,
+                Texts = ReadTexts(json.Texts) ?? [],
+                LabelPositions = ReadLabelPositions(json.LabelPositions, id),
                 Look = ReadLook(json.Look, id),
                 Data = ReadData(json.Data, id, type, index.FindLinkType(type)),
                 Locked = json.Locked,

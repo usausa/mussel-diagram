@@ -11,6 +11,14 @@ public sealed class ParityTests
 {
     private static readonly double[] Grids = [0, 10, 15];
 
+    private static readonly (DiagramLinkLabelPlacement Placement, double Distance)[] LabelPlaces =
+    [
+        (DiagramLinkLabelPlacement.Source, 12),
+        (DiagramLinkLabelPlacement.Middle, 0),
+        (DiagramLinkLabelPlacement.Target, 30),
+        (DiagramLinkLabelPlacement.Source, 5000)
+    ];
+
     private static readonly DiagramSchema Schema = new()
     {
         NodeTypes =
@@ -172,6 +180,20 @@ public sealed class ParityTests
         var to = (DiagramBox)snapshot.Find(target.ElementId)!;
         var (start, end) = LinkRouting.Anchors(from.Bounds, index.FindPort(from, source.PortId), to.Bounds, index.FindPort(to, target.PortId));
         var (sourceCut, targetCut) = LinkRouting.Cuts(type);
+        var route = LinkRouting.Simple(start, end, type, type.Form, grid);
+        var line = LinkLabelLayout.Polyline(route, type.Form);
+        var labels = new JsonArray();
+        foreach (var (placement, distance) in LabelPlaces)
+        {
+            var (point, tangent) = LinkLabelLayout.PointAlong(line, placement, distance);
+            labels.Add(new JsonObject
+            {
+                ["placement"] = DiagramLinkView.PlacementName(placement),
+                ["distance"] = distance,
+                ["expected"] = String.Join(',', new[] { point.X, point.Y, tangent.X, tangent.Y }.Select(LinkRouting.Format))
+            });
+        }
+
         return new JsonObject
         {
             ["link"] = new JsonObject
@@ -186,7 +208,8 @@ public sealed class ParityTests
                 ["targetCut"] = targetCut,
                 ["grid"] = grid
             },
-            ["expected"] = LinkRouting.ToPath(LinkRouting.Simple(start, end, type, type.Form, grid), type.Form, sourceCut, targetCut)
+            ["expected"] = LinkRouting.ToPath(route, type.Form, sourceCut, targetCut),
+            ["labels"] = labels
         };
     }
 

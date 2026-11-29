@@ -23,6 +23,10 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
         ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitMoveAsync(ids, new DiagramPoint(dx, dy), reparent, parentId, splitLinkId, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
 
     [JSInvokable]
+    public async Task<JsonElement> CommitDuplicateAsync(string[] ids, double dx, double dy, bool reparent, string? parentId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
+        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitDuplicateAsync(ids, new DiagramPoint(dx, dy), reparent, parentId, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
+
+    [JSInvokable]
     public async Task<JsonElement> CommitDropAsync(string type, double x, double y, double width, double height, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
         ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitDropAsync(type, new DiagramRect(x, y, width, height), parentId, value, splitLinkId, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
 
@@ -31,7 +35,8 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
         ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitTextAsync(id, slot, text, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
 
     [JSInvokable]
-    public Task ExecuteCommandAsync(string name, string[]? selection, int selectionNumber) => RunAsync(selectionNumber, () => view.ExecuteFromScriptAsync(name, selection));
+    public Task ExecuteCommandAsync(string name, string[]? selection, int selectionNumber, double? x, double? y) =>
+        RunAsync(selectionNumber, () => view.ExecuteFromScriptAsync(name, selection, (x is { } px) && (y is { } py) ? new DiagramPoint(px, py) : null));
 
     [JSInvokable]
     public Task OnClickedAsync(string? id, double x, double y, bool shift, bool ctrl, bool alt, bool meta, bool twice) =>
@@ -51,6 +56,10 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
             view.WantIconIds(ids);
         }
     }
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitLabelMoveAsync(string linkId, string[] slots, double along, double x, double y, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
+        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitLabelMoveAsync(linkId, slots, new DiagramLinkLabelPosition(along, new DiagramPoint(x, y)), startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
 
     [JSInvokable]
     public async Task<JsonElement> CommitResizeAsync(string id, double left, double top, double right, double bottom, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>

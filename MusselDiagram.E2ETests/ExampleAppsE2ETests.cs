@@ -113,6 +113,104 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task LinkLabelsFollowTheRouteWhileDraggingAndGoBackOnEscape(string mode)
+    {
+        opened = await app.OpenAsync("er", mode);
+        var view = opened.View;
+        var page = opened.Page;
+        var link = view.Locator("g.mussel-diagram-link[data-id='items-order']");
+        var target = link.Locator("> g.mussel-diagram-link-label[data-placement='target']");
+        await Expect(target).ToHaveAttributeAsync("transform", "translate(348,90)");
+        await Expect(target).ToHaveAttributeAsync("data-side", "beside");
+        await Expect(target.Locator("text.mussel-diagram-label")).ToHaveAttributeAsync("data-label", "1");
+        await Expect(target.Locator("> .mussel-diagram-link-label-body")).ToHaveAttributeAsync("transform", new Regex(@"^translate\(-[0-9.]+,-[0-9.]+\)$"));
+        var middle = link.Locator("> g.mussel-diagram-link-label[data-placement='middle'] > .mussel-diagram-link-label-body");
+        await Expect(middle.Locator("text.mussel-diagram-label tspan")).ToHaveTextAsync("注文");
+        await Expect(middle.Locator("rect.mussel-diagram-link-label-background")).ToHaveAttributeAsync("width", new Regex("^[1-9]"));
+
+        var (x, y) = await CenterAsync("g.mussel-diagram-node[data-id='orders'] .er-header");
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x, y + 100, new() { Steps = 8 });
+        await Expect(target).Not.ToHaveAttributeAsync("transform", "translate(348,90)");
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await Expect(target).ToHaveAttributeAsync("transform", "translate(348,90)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ALinkLabelMovesByDraggingAndGoesBackWithUndoAndTheResetButton(string mode)
+    {
+        opened = await app.OpenAsync("er", mode);
+        var view = opened.View;
+        var page = opened.Page;
+        var name = view.Locator("g.mussel-diagram-link[data-id='items-order'] > g.mussel-diagram-link-label[data-placement='middle']");
+        var moved = new Regex("^-?[0-9.]+ -?[0-9.]+$");
+        await Expect(name.Locator("text.mussel-diagram-label tspan")).ToHaveTextAsync("注文");
+        var (x, y) = await CenterAsync("g.mussel-diagram-link[data-id='items-order'] > g.mussel-diagram-link-label[data-placement='middle'] rect");
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 40, y + 10, new() { Steps = 6 });
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await Expect(name).Not.ToHaveAttributeAsync("data-offset", moved);
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 100, y - 50, new() { Steps = 6 });
+        await Expect(page.Locator(".mussel-diagram-reason")).ToHaveTextAsync("ここには置けません");
+        await page.Mouse.UpAsync();
+        await Expect(name).Not.ToHaveAttributeAsync("data-offset", moved);
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 40, y + 10, new() { Steps = 6 });
+        await page.Mouse.UpAsync();
+        await Expect(name).ToHaveAttributeAsync("data-offset", moved);
+        await Expect(view.Locator("g.mussel-diagram-link[data-id='items-order'][data-selected]")).ToHaveCountAsync(1);
+
+        await page.Keyboard.PressAsync("Control+z");
+        await Expect(name).Not.ToHaveAttributeAsync("data-offset", moved);
+        await page.Keyboard.PressAsync("Control+y");
+        await Expect(name).ToHaveAttributeAsync("data-offset", moved);
+        await page.Locator("[data-action='reset-labels']").ClickAsync();
+        await Expect(name).Not.ToHaveAttributeAsync("data-offset", moved);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task LinkLabelsAreEditedInPlaceOnlyWhenTheLinkTypeDeclaresSlots(string mode)
+    {
+        opened = await app.OpenAsync("er", mode);
+        var page = opened.Page;
+        var editor = page.Locator(".mussel-diagram-text-editor");
+        var name = opened.View.Locator("g.mussel-diagram-link[data-id='items-order'] > g.mussel-diagram-link-label[data-placement='middle'] text.mussel-diagram-label");
+        var (x, y) = await CenterAsync("g.mussel-diagram-link[data-id='items-order'] > g.mussel-diagram-link-label[data-placement='middle'] text");
+
+        await page.Mouse.DblClickAsync(x, y);
+        await Expect(editor).ToHaveValueAsync("注文");
+        await editor.FillAsync("受注");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(name).ToHaveAttributeAsync("data-label", "受注");
+        await Expect(editor).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToHaveValueAsync("受注");
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(editor).ToHaveCountAsync(0);
+
+        await opened.DisposeAsync();
+        opened = await app.OpenAsync("workflow", mode);
+        var (bx, by) = await CenterAsync("g.mussel-diagram-link[data-id='check-agent'] > g.mussel-diagram-link-label text");
+        await opened.Page.Mouse.DblClickAsync(bx, by);
+        await Expect(opened.View.Locator("g.mussel-diagram-link[data-id='check-agent'][data-selected]")).ToHaveCountAsync(1);
+        await opened.Page.Keyboard.PressAsync("F2");
+        await Expect(opened.Page.Locator(".mussel-diagram-text-editor")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheMonitorShowsLiveStatesAndDetails(string mode)
     {
         opened = await app.OpenAsync("monitor", mode);
@@ -510,7 +608,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         opened = await app.OpenAsync("monitor", mode);
         var page = opened.Page;
 
-        foreach (var action in new[] { "undo", "redo", "cut", "paste", "delete", "bring-to-front", "bring-forward", "send-backward", "send-to-back", "group", "ungroup", "lock" })
+        foreach (var action in new[] { "undo", "redo", "cut", "paste", "duplicate", "delete", "bring-to-front", "bring-forward", "send-backward", "send-to-back", "group", "ungroup", "lock", "reset-labels" })
         {
             await Expect(page.Locator($"[data-action='{action}']")).ToBeDisabledAsync();
         }
@@ -540,11 +638,11 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         string[][] groups =
         [
             ["undo", "redo"],
-            ["cut", "copy", "paste", "delete"],
+            ["cut", "copy", "paste", "duplicate", "delete"],
             ["box-select", "pan", "none"],
             ["zoom-out", "zoom-menu", "zoom-in", "zoom-fit", "zoom-selection"],
             ["bring-to-front", "bring-forward", "send-backward", "send-to-back"],
-            ["group", "ungroup", "lock", "align-menu"]
+            ["group", "ungroup", "lock", "reset-labels", "align-menu"]
         ];
         foreach (var group in groups)
         {
