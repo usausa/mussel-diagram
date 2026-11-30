@@ -18,6 +18,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     private readonly Queue<(string Identifier, object?[] Args)> pendingViews = new();
 
+    private readonly List<TaskCompletionSource> scriptSyncs = [];
+
     private IJSObjectReference? module;
 
     private IJSObjectReference? controller;
@@ -176,24 +178,26 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     public ValueTask SetViewportAsync(double zoom, DiagramPoint center) =>
         RunViewAsync("setView", zoom, center.X, center.Y);
 
-    public ValueTask ZoomToFitAsync()
+    public async ValueTask ZoomToFitAsync()
     {
+        await WhenScriptSyncedAsync().ConfigureAwait(true);
         var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Select(static x => x.Bounds).ToList();
-        if (boxes.Count == 0)
+        if (IsDisposed || (boxes.Count == 0))
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
         var left = boxes.Min(static x => x.X);
         var top = boxes.Min(static x => x.Y);
         var bounds = new ScriptBounds(left, top, boxes.Max(static x => x.Right) - left, boxes.Max(static x => x.Bottom) - top);
-        return RunViewAsync("fit", ScriptJson.ToElement(bounds), FitMargin);
+        await RunViewAsync("fit", ScriptJson.ToElement(bounds), FitMargin).ConfigureAwait(true);
     }
 
     public async ValueTask DisposeAsync()
     {
         IsDisposed = true;
         EndExportRenders();
+        EndScriptSyncs(scriptSyncs);
         Subscribe(null);
         symbols?.Dispose();
         await ReleaseAsync().ConfigureAwait(true);
@@ -341,7 +345,17 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
             var changed = tableChanged;
             tableChanged = false;
-            await SyncScriptAsync(current, changed).ConfigureAwait(true);
+            var syncs = scriptSyncs.Count > 0 ? scriptSyncs.ToList() : null;
+            scriptSyncs.Clear();
+            try
+            {
+                await SyncScriptAsync(current, changed).ConfigureAwait(true);
+            }
+            finally
+            {
+                EndScriptSyncs(syncs);
+            }
+
             if (IsDisposed)
             {
                 return;
@@ -438,6 +452,34 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
             snapshot.AddDescendants(id, ids);
         }
+    }
+
+    private static void EndScriptSyncs(List<TaskCompletionSource>? syncs)
+    {
+        if (syncs is null)
+        {
+            return;
+        }
+
+        foreach (var synced in syncs)
+        {
+            synced.TrySetResult();
+        }
+
+        syncs.Clear();
+    }
+
+    private Task WhenScriptSyncedAsync()
+    {
+        if ((controller is null) || IsDisposed || (pendingChanges.IsEmpty && !tableChanged))
+        {
+            return Task.CompletedTask;
+        }
+
+        var synced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        scriptSyncs.Add(synced);
+        StateHasChanged();
+        return synced.Task;
     }
 
     private async ValueTask RunViewAsync(string identifier, params object?[] args)

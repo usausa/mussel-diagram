@@ -96,6 +96,7 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 | **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
 | **Editing** | Move, resize, connect and reconnect, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, group and ungroup, and text editing in place |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, and a router that can be replaced |
+| **Layout** | Layered, tree, force and stack layouts in one undo step, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
 | **Palette** | Categories, search, dragging from the palette and from lists of the app, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection |
 | **Export** | SVG, PNG and JPEG, with images and fonts embedded |

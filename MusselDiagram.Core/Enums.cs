@@ -167,3 +167,33 @@ public enum DiagramHistoryMode
     Skip,
     Merge
 }
+
+public enum DiagramLayoutDirection
+{
+    Down,
+    Right,
+    Up,
+    Left
+}
+
+public enum DiagramStackDirection
+{
+    Horizontal,
+    Vertical
+}
+
+public enum DiagramStackAlignment
+{
+    Start,
+    Center,
+    End,
+    Stretch
+}
+
+public enum DiagramArrangeOutcome
+{
+    Arranged,
+    Changed,
+    Superseded,
+    Failed
+}

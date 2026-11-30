@@ -39,6 +39,8 @@ public sealed class Diagram
 
     private MusselDiagramOptions? registeredOptions;
 
+    private CancellationTokenSource? arranging;
+
     public Diagram(DiagramSchema schema)
         : this(schema, DiagramSnapshot.Empty)
     {
@@ -138,6 +140,67 @@ public sealed class Diagram
         Write(options, DiagramChangeOrigin.Api, editor => editor.Reorder(ids, OrderMove.Backward));
 
     public IDisposable BeginUpdate(DiagramWriteOptions? options = null) => BeginUpdate(options, DiagramChangeOrigin.Api);
+
+    public async Task<DiagramArrangeResult> ArrangeAsync(IDiagramLayout? layout = null, string? groupId = null, DiagramWriteOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var plan = LayoutPlan.Create(Snapshot, Index, layout, groupId);
+        if (plan.IsEmpty)
+        {
+            return new DiagramArrangeResult(DiagramArrangeOutcome.Arranged);
+        }
+
+        if (arranging is { } previous)
+        {
+            await previous.CancelAsync().ConfigureAwait(true);
+        }
+
+        using var own = new CancellationTokenSource();
+        arranging = own;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, own.Token);
+        DiagramLayoutResult result;
+        try
+        {
+            result = await plan.Layout.ArrangeAsync(plan.Request, linked.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (own.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return new DiagramArrangeResult(DiagramArrangeOutcome.Superseded);
+        }
+        finally
+        {
+            if (ReferenceEquals(arranging, own))
+            {
+                arranging = null;
+            }
+        }
+
+        if (own.IsCancellationRequested)
+        {
+            return new DiagramArrangeResult(DiagramArrangeOutcome.Superseded);
+        }
+
+        if (result.Error is { } error)
+        {
+            return new DiagramArrangeResult(DiagramArrangeOutcome.Failed, error);
+        }
+
+        if (!plan.Matches(Snapshot))
+        {
+            return new DiagramArrangeResult(DiagramArrangeOutcome.Changed);
+        }
+
+        var (boxes, paths) = plan.Apply(result);
+        try
+        {
+            Write(options, DiagramChangeOrigin.Api, editor => editor.ApplyLayout(boxes, paths));
+        }
+        catch (DiagramException exception)
+        {
+            return new DiagramArrangeResult(DiagramArrangeOutcome.Failed, exception.Message);
+        }
+
+        return new DiagramArrangeResult(DiagramArrangeOutcome.Arranged);
+    }
 
     public void Undo() => UndoStep();
 

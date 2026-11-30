@@ -1,0 +1,413 @@
+namespace MusselDiagram.Internal;
+
+using System.Collections.Immutable;
+
+internal sealed class LayoutPlan
+{
+    private const double LabelGap = 4;
+
+    private const double SideGap = 6;
+
+    private const double DefaultFontSize = 12;
+
+    private const double LineHeightRatio = 1.25;
+
+    private const double CharacterRatio = 0.6;
+
+    private static readonly DiagramThickness DefaultPadding = new DiagramGroupType { Name = string.Empty }.Padding;
+
+    private static readonly DiagramLayeredLayout DefaultLayout = new();
+
+    private static readonly List<DiagramBox> NoChildren = [];
+
+    private readonly SchemaIndex index;
+
+    private readonly string? groupId;
+
+    private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
+
+    private readonly List<Entry> roots = [];
+
+    private readonly HashSet<string> linkIds = new(StringComparer.Ordinal);
+
+    private readonly List<object> signature;
+
+    private LayoutPlan(DiagramSnapshot snapshot, SchemaIndex index, IDiagramLayout? layout, string? groupId)
+    {
+        this.index = index;
+        this.groupId = groupId;
+        var scope = new Scope(snapshot, groupId);
+        signature = scope.Signature();
+        Layout = layout ?? (groupId is not null ? Arrangement(scope.Roots[0]) : null) ?? index.Schema.Layout ?? DefaultLayout;
+        var nodes = ImmutableArray.CreateBuilder<DiagramLayoutNode>(scope.Roots.Count);
+        foreach (var root in scope.Roots)
+        {
+            nodes.Add(Build(scope, root, default, null, groupId is not null ? Layout : null));
+        }
+
+        var links = ImmutableArray.CreateBuilder<DiagramLayoutLink>();
+        foreach (var link in snapshot.Links)
+        {
+            var source = scope.Map(link.Source.ElementId, out var sourceMoved);
+            var target = scope.Map(link.Target.ElementId, out var targetMoved);
+            if ((source is null) || (target is null) || !entries.ContainsKey(source) || !entries.ContainsKey(target))
+            {
+                continue;
+            }
+
+            linkIds.Add(link.Id);
+            links.Add(new DiagramLayoutLink
+            {
+                Id = link.Id,
+                Type = link.Type,
+                Source = source,
+                SourcePort = sourceMoved ? null : link.Source.PortId,
+                Target = target,
+                TargetPort = targetMoved ? null : link.Target.PortId,
+                LabelSize = LabelSizeOf(link)
+            });
+        }
+
+        Request = new DiagramLayoutRequest { Nodes = nodes.MoveToImmutable(), Links = links.ToImmutable(), GridSize = index.Schema.GridSize };
+    }
+
+    public IDiagramLayout Layout { get; }
+
+    public DiagramLayoutRequest Request { get; }
+
+    public bool IsEmpty => roots.Count == 0;
+
+    public static LayoutPlan Create(DiagramSnapshot snapshot, SchemaIndex index, IDiagramLayout? layout, string? groupId)
+    {
+        if ((groupId is not null) && (snapshot.Find(groupId) is not DiagramGroup { Kind: DiagramGroupKind.Tree }))
+        {
+            throw new DiagramException($"The element '{groupId}' is not a tree group.");
+        }
+
+        return new LayoutPlan(snapshot, index, layout, groupId);
+    }
+
+    public bool Matches(DiagramSnapshot snapshot) => signature.SequenceEqual(new Scope(snapshot, groupId).Signature());
+
+    public (List<(string Id, DiagramRect Bounds)> Boxes, Dictionary<string, ImmutableArray<DiagramPoint>> Routes) Apply(DiagramLayoutResult result)
+    {
+        var boxes = new List<(string Id, DiagramRect Bounds)>(entries.Count);
+        var resultLeft = Double.PositiveInfinity;
+        var resultTop = Double.PositiveInfinity;
+        var currentLeft = Double.PositiveInfinity;
+        var currentTop = Double.PositiveInfinity;
+        foreach (var root in roots)
+        {
+            var position = result.Positions.TryGetValue(root.Box.Id, out var placed) ? placed : new DiagramPoint(root.LayoutBox.X, root.LayoutBox.Y);
+            resultLeft = Math.Min(resultLeft, position.X);
+            resultTop = Math.Min(resultTop, position.Y);
+            currentLeft = Math.Min(currentLeft, root.LayoutBox.X);
+            currentTop = Math.Min(currentTop, root.LayoutBox.Y);
+        }
+
+        var shift = new DiagramPoint(currentLeft - resultLeft, currentTop - resultTop);
+        var snaps = (Layout is ILevelLayout) && (index.Schema.GridSize > 0);
+        foreach (var root in roots)
+        {
+            var position = result.Positions.TryGetValue(root.Box.Id, out var placed) ? placed : new DiagramPoint(root.LayoutBox.X, root.LayoutBox.Y);
+            Place(root, new DiagramPoint(position.X + shift.X, position.Y + shift.Y), snaps && (groupId is null));
+        }
+
+        var routes = new Dictionary<string, ImmutableArray<DiagramPoint>>(StringComparer.Ordinal);
+        foreach (var (id, points) in result.Routes)
+        {
+            if (linkIds.Contains(id) && !points.IsDefaultOrEmpty)
+            {
+                routes[id] = [.. points.Select(x => new DiagramPoint(x.X + shift.X, x.Y + shift.Y))];
+            }
+        }
+
+        return (boxes, routes);
+
+        void Place(Entry entry, DiagramPoint topLeft, bool snap)
+        {
+            var size = result.Sizes.TryGetValue(entry.Box.Id, out var resized) ? resized : new DiagramSize(entry.LayoutBox.Width, entry.LayoutBox.Height);
+            DiagramRect bounds;
+            if (entry.Box is DiagramNode node)
+            {
+                var width = Math.Max(size.Width - (entry.LayoutBox.Width - node.Bounds.Width), 1);
+                var height = Math.Max(size.Height - (entry.LayoutBox.Height - node.Bounds.Height), 1);
+                var x = topLeft.X + (node.Bounds.X - entry.LayoutBox.X);
+                var y = topLeft.Y + (node.Bounds.Y - entry.LayoutBox.Y);
+                if (snap)
+                {
+                    x = Snap(x + (width / 2)) - (width / 2);
+                    y = Snap(y + (height / 2)) - (height / 2);
+                }
+
+                bounds = new DiagramRect(x, y, width, height);
+            }
+            else
+            {
+                bounds = new DiagramRect(snap ? Snap(topLeft.X) : topLeft.X, snap ? Snap(topLeft.Y) : topLeft.Y, size.Width, size.Height);
+            }
+
+            boxes.Add((entry.Box.Id, bounds));
+            foreach (var child in entry.Children)
+            {
+                var position = result.Positions.TryGetValue(child.Box.Id, out var placed) ? placed : new DiagramPoint(child.LayoutBox.X - entry.LayoutBox.X, child.LayoutBox.Y - entry.LayoutBox.Y);
+                Place(child, new DiagramPoint(bounds.X + position.X, bounds.Y + position.Y), snaps);
+            }
+        }
+    }
+
+    private double Snap(double value) => Math.Floor((value / index.Schema.GridSize) + 0.5) * index.Schema.GridSize;
+
+    private IDiagramLayout? Arrangement(DiagramBox box) =>
+        index.FindBoxType(box) is DiagramGroupType type ? (IDiagramLayout?)type.Arrangement ?? type.Layout : null;
+
+    private DiagramLayoutNode Build(Scope scope, DiagramBox box, DiagramPoint origin, Entry? parent, IDiagramLayout? layout)
+    {
+        var layoutBox = box is DiagramNode node ? LabelBoxOf(node) : box.Bounds;
+        var entry = new Entry(box, layoutBox);
+        entries[box.Id] = entry;
+        if (parent is null)
+        {
+            roots.Add(entry);
+        }
+        else
+        {
+            parent.Children.Add(entry);
+        }
+
+        var children = ImmutableArray.CreateBuilder<DiagramLayoutNode>();
+        foreach (var child in scope.ChildrenOf(box.Id))
+        {
+            children.Add(Build(scope, child, new DiagramPoint(box.Bounds.X, box.Bounds.Y), entry, null));
+        }
+
+        var ports = ImmutableArray.CreateBuilder<DiagramLayoutPort>();
+        foreach (var port in LinkRouting.GetPorts(box, index.PortsOf(box)))
+        {
+            ports.Add(new DiagramLayoutPort { Id = port.Id, Position = new DiagramPoint(port.Position.X - layoutBox.X, port.Position.Y - layoutBox.Y), Side = port.Side });
+        }
+
+        var groupType = box is DiagramGroup ? index.FindBoxType(box) as DiagramGroupType : null;
+        return new DiagramLayoutNode
+        {
+            Id = box.Id,
+            Type = box.Type,
+            Bounds = new DiagramRect(layoutBox.X - origin.X, layoutBox.Y - origin.Y, layoutBox.Width, layoutBox.Height),
+            IsGroup = box is DiagramGroup,
+            Ports = ports.ToImmutable(),
+            Children = children.ToImmutable(),
+            Padding = box is DiagramGroup ? groupType?.Padding ?? DefaultPadding : default,
+            MinSize = groupType?.MinSize,
+            Layout = layout ?? (box is DiagramGroup ? Arrangement(box) : null)
+        };
+    }
+
+    private DiagramRect LabelBoxOf(DiagramNode node)
+    {
+        var bounds = node.Bounds;
+        if (index.FindBoxType(node) is not { } type)
+        {
+            return bounds;
+        }
+
+        var left = bounds.X;
+        var top = bounds.Y;
+        var right = bounds.Right;
+        var bottom = bounds.Bottom;
+        for (var i = 0; i < type.Slots.Length; i++)
+        {
+            var slot = type.Slots[i];
+            var text = i == 0 ? node.Label : node.Texts.GetValueOrDefault(slot.Name);
+            if (String.IsNullOrEmpty(text))
+            {
+                text = slot.DefaultText;
+            }
+
+            if (String.IsNullOrEmpty(text) || (slot.Placement is not (DiagramLabelPlacement.Above or DiagramLabelPlacement.Below or DiagramLabelPlacement.Before or DiagramLabelPlacement.After)))
+            {
+                continue;
+            }
+
+            var width = slot.Width ?? bounds.Width;
+            var height = Math.Max(slot.MaxLines ?? 1, 1) * (slot.Format?.FontSize ?? DefaultFontSize) * LineHeightRatio;
+            var center = bounds.X + (bounds.Width / 2);
+            var middle = bounds.Y + (bounds.Height / 2);
+            switch (slot.Placement)
+            {
+                case DiagramLabelPlacement.Above:
+                    left = Math.Min(left, center - (width / 2));
+                    right = Math.Max(right, center + (width / 2));
+                    top = Math.Min(top, bounds.Y - LabelGap - height);
+                    break;
+                case DiagramLabelPlacement.Below:
+                    left = Math.Min(left, center - (width / 2));
+                    right = Math.Max(right, center + (width / 2));
+                    bottom = Math.Max(bottom, bounds.Bottom + LabelGap + height);
+                    break;
+                case DiagramLabelPlacement.Before:
+                    left = Math.Min(left, bounds.X - SideGap - width);
+                    top = Math.Min(top, middle - (height / 2));
+                    bottom = Math.Max(bottom, middle + (height / 2));
+                    break;
+                default:
+                    right = Math.Max(right, bounds.Right + SideGap + width);
+                    top = Math.Min(top, middle - (height / 2));
+                    bottom = Math.Max(bottom, middle + (height / 2));
+                    break;
+            }
+        }
+
+        return new DiagramRect(left, top, right - left, bottom - top);
+    }
+
+    private DiagramSize LabelSizeOf(DiagramLink link)
+    {
+        var type = index.FindLinkType(link.Type);
+        var width = 0d;
+        var height = 0d;
+        if ((type is null) || type.Slots.IsEmpty)
+        {
+            Measure(link.Label, null);
+        }
+        else
+        {
+            for (var i = 0; i < type.Slots.Length; i++)
+            {
+                Measure(i == 0 ? link.Label : link.Texts.GetValueOrDefault(type.Slots[i].Name), type.Slots[i].Format);
+            }
+        }
+
+        return new DiagramSize(width, height);
+
+        void Measure(string? text, DiagramTextFormat? format)
+        {
+            if (String.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            var size = format?.FontSize ?? DefaultFontSize;
+            width = Math.Max(width, text.Length * size * CharacterRatio);
+            height = Math.Max(height, size * LineHeightRatio);
+        }
+    }
+
+    private sealed record Entry(DiagramBox Box, DiagramRect LayoutBox)
+    {
+        public List<Entry> Children { get; } = [];
+    }
+
+    private sealed class Scope
+    {
+        private readonly DiagramSnapshot snapshot;
+
+        private readonly Dictionary<string, List<DiagramBox>> children = new(StringComparer.Ordinal);
+
+        private readonly HashSet<string> included = new(StringComparer.Ordinal);
+
+        public Scope(DiagramSnapshot snapshot, string? groupId)
+        {
+            this.snapshot = snapshot;
+            foreach (var group in snapshot.Groups)
+            {
+                Add(group);
+            }
+
+            foreach (var node in snapshot.Nodes)
+            {
+                Add(node);
+            }
+
+            if (groupId is not null)
+            {
+                Roots.Add((DiagramBox)snapshot.Find(groupId)!);
+            }
+            else
+            {
+                foreach (var group in snapshot.Groups)
+                {
+                    if ((group.ParentId is null) && (group.Kind == DiagramGroupKind.Tree))
+                    {
+                        Roots.Add(group);
+                    }
+                }
+
+                foreach (var node in snapshot.Nodes)
+                {
+                    if (node.ParentId is null)
+                    {
+                        Roots.Add(node);
+                    }
+                }
+            }
+
+            var stack = new Stack<DiagramBox>(Roots);
+            while (stack.Count > 0)
+            {
+                var box = stack.Pop();
+                included.Add(box.Id);
+                foreach (var child in ChildrenOf(box.Id))
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        public List<DiagramBox> Roots { get; } = [];
+
+        public List<DiagramBox> ChildrenOf(string id) => children.GetValueOrDefault(id, NoChildren);
+
+        public string? Map(string id, out bool moved)
+        {
+            moved = false;
+            if (snapshot.Find(id) is DiagramNode { Attachment: not null, ParentId: { } parentId })
+            {
+                moved = true;
+                id = parentId;
+            }
+
+            return included.Contains(id) ? id : null;
+        }
+
+        public List<object> Signature()
+        {
+            var items = new List<object>();
+            var stack = new Stack<DiagramBox>(Roots);
+            while (stack.Count > 0)
+            {
+                var box = stack.Pop();
+                items.Add((box.Id, box.Bounds, box.ParentId));
+                foreach (var child in ChildrenOf(box.Id))
+                {
+                    stack.Push(child);
+                }
+            }
+
+            foreach (var link in snapshot.Links)
+            {
+                if ((Map(link.Source.ElementId, out _) is not null) && (Map(link.Target.ElementId, out _) is not null))
+                {
+                    items.Add((link.Id, link.Source, link.Target));
+                }
+            }
+
+            return items;
+        }
+
+        private void Add(DiagramBox box)
+        {
+            if ((box.ParentId is not { } parentId) || (box is DiagramGroup { Kind: DiagramGroupKind.Overlay }) || (box is DiagramNode { Attachment: not null }))
+            {
+                return;
+            }
+
+            if (!children.TryGetValue(parentId, out var list))
+            {
+                list = [];
+                children[parentId] = list;
+            }
+
+            list.Add(box);
+        }
+    }
+}

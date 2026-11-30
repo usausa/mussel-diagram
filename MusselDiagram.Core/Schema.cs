@@ -27,6 +27,8 @@ public sealed record DiagramSchema
 
     public IDiagramRouter? Router { get; init; }
 
+    public IDiagramLayout? Layout { get; init; }
+
     public DiagramAppRules Rules { get; init; } = new();
 }
 
@@ -137,6 +139,10 @@ public sealed record DiagramGroupType : DiagramBoxType
     public DiagramGroupHeader? Header { get; init; }
 
     public bool FillHitTest { get; init; }
+
+    public IDiagramLayout? Layout { get; init; }
+
+    public DiagramStackLayout? Arrangement { get; init; }
 }
 
 public sealed record DiagramGroupHeader

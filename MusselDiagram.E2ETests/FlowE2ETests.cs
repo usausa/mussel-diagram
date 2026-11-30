@@ -74,6 +74,35 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task LaneHeightsFollowTheResizedLaneAndKeepTheirContent(string mode)
+    {
+        await OpenAsync(mode);
+        var page = opened!.Page;
+        var view = opened.View;
+        var scale = await ScaleAsync();
+        await ClickAsync("g.mussel-diagram-group[data-id='applicant'] > text.mussel-diagram-label");
+        await Expect(view.Locator(".mussel-diagram-overlay [data-handle]")).ToHaveCountAsync(8);
+
+        await DragAsync(".mussel-diagram-overlay [data-handle='s']", 0, (float)(-100 * scale));
+
+        await ExpectHeightsAsync("728");
+        await Expect(view.Locator("g.mussel-diagram-group[data-id='company'] > rect.mussel-diagram-shape")).ToHaveAttributeAsync("height", "768");
+
+        await page.Keyboard.PressAsync("Escape");
+        var viewport = view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var fitted = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+        await page.Locator("[data-action='zoom-out']").ClickAsync();
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", fitted);
+        scale = await ScaleAsync();
+        await ClickAsync("g.mussel-diagram-group[data-id='approver'] > text.mussel-diagram-label");
+        await Expect(view.Locator("g.mussel-diagram-group[data-id='approver'][data-selected]")).ToHaveCountAsync(1);
+        await DragAsync(".mussel-diagram-overlay [data-handle='s']", 0, (float)(100 * scale));
+
+        await ExpectHeightsAsync("830");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheLastLaneAndThePoolStay(string mode)
     {
         await OpenAsync(mode);
@@ -172,6 +201,14 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     {
         var transform = await opened!.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport").GetAttributeAsync("transform").ConfigureAwait(true) ?? string.Empty;
         return Double.Parse(Regex.Match(transform, @"scale\((?<scale>[-0-9.e]+)\)").Groups["scale"].Value, CultureInfo.InvariantCulture);
+    }
+
+    private async Task ExpectHeightsAsync(string height)
+    {
+        foreach (var lane in new[] { "applicant", "approver", "accounting" })
+        {
+            await Expect(opened!.View.Locator($"g.mussel-diagram-group[data-id='{lane}'] > rect.mussel-diagram-shape")).ToHaveAttributeAsync("height", height).ConfigureAwait(true);
+        }
     }
 
     private async Task<(float X, float Y)> CenterAsync(string selector)

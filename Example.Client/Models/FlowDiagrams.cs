@@ -32,13 +32,9 @@ public static class FlowDiagrams
 
     private const double LaneWidth = 220;
 
-    private const double MinimumLaneHeight = 160;
-
     private const string TaskPath = "M0.0667,0H0.9333A0.0667,0.1333 0 0 1 1,0.1333V0.8667A0.0667,0.1333 0 0 1 0.9333,1H0.0667A0.0667,0.1333 0 0 1 0,0.8667V0.1333A0.0667,0.1333 0 0 1 0.0667,0Z";
 
     private static readonly DiagramThickness LanePadding = new(20, 40, 20, 20);
-
-    private static readonly DiagramWriteOptions MergeHistory = new() { History = DiagramHistoryMode.Merge };
 
     private static readonly DiagramGroupHeader CenterName = new() { Form = DiagramHeaderForm.NameOnly, NameAlignment = DiagramTextAlignment.Center, NameTop = 10 };
 
@@ -80,6 +76,7 @@ public static class FlowDiagrams
                 Category = "pool",
                 Sizing = DiagramGroupSizing.Content,
                 Padding = new DiagramThickness(0, 40, 0, 0),
+                Arrangement = new DiagramStackLayout { Spacing = 0, Alignment = DiagramStackAlignment.Stretch },
                 Size = new DiagramSize(660, 400),
                 Look = GroupLook,
                 Header = CenterName,
@@ -195,86 +192,8 @@ public static class FlowDiagrams
         _ => null
     };
 
-    public static void Arrange(Diagram diagram, DiagramSnapshot before)
-    {
-        var snapshot = diagram.Snapshot;
-        using (diagram.BeginUpdate(MergeHistory))
-        {
-            foreach (var pool in snapshot.Groups.Where(static x => x.Type == PoolType))
-            {
-                ArrangeLanes(diagram, snapshot, before, pool.Id);
-            }
-        }
-    }
-
-    private static void ArrangeLanes(Diagram diagram, DiagramSnapshot snapshot, DiagramSnapshot before, string poolId)
-    {
-        var lanes = LanesOf(snapshot, poolId).OrderBy(static x => x.Bounds.Center.X).ToList();
-        if ((lanes.Count == 0) || Arranged(lanes))
-        {
-            return;
-        }
-
-        var earlier = LanesOf(before, poolId).ToDictionary(static x => x.Id, static x => x.Bounds, StringComparer.Ordinal);
-        var moved = lanes.Where(x => earlier.TryGetValue(x.Id, out var bounds) && SameSize(bounds, x.Bounds) && !SamePlace(bounds, x.Bounds)).Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
-        var resized = lanes.Where(x => earlier.TryGetValue(x.Id, out var bounds) && !SameSize(bounds, x.Bounds)).Select(static x => x.Bounds).ToList();
-        var kept = lanes.Where(x => earlier.ContainsKey(x.Id) && !moved.Contains(x.Id)).Select(static x => x.Bounds).ToList();
-        var known = earlier.Count > 0 ? earlier.Values.ToList() : lanes.Select(static x => x.Bounds).ToList();
-        var left = Math.Min(known.Min(static x => x.X), kept.Count > 0 ? kept.Min(static x => x.X) : Double.PositiveInfinity);
-        var top = resized.Count > 0 ? resized.Min(static x => x.Y) : known.Min(static x => x.Y);
-        var bottom = resized.Count > 0 ? resized.Max(static x => x.Bottom) : known.Max(static x => x.Bottom);
-        foreach (var lane in lanes)
-        {
-            var children = snapshot.Nodes.Where(x => String.Equals(x.ParentId, lane.Id, StringComparison.Ordinal)).Select(static x => x.Bounds).ToList();
-            if (children.Count > 0)
-            {
-                top = Math.Min(top, children.Min(static x => x.Y) - LanePadding.Top);
-                bottom = Math.Max(bottom, children.Max(static x => x.Bottom) + LanePadding.Bottom);
-            }
-        }
-
-        bottom = Math.Max(bottom, top + MinimumLaneHeight);
-        var next = left;
-        foreach (var lane in lanes)
-        {
-            var offset = new DiagramPoint(next - lane.Bounds.X, moved.Contains(lane.Id) ? top - lane.Bounds.Y : 0);
-            if (!Near(offset.X, 0) || !Near(offset.Y, 0))
-            {
-                diagram.Move([lane.Id], offset);
-            }
-
-            var target = new DiagramRect(next, top, lane.Bounds.Width, bottom - top);
-            if ((diagram.Find(lane.Id) is DiagramGroup current) && !(SamePlace(current.Bounds, target) && SameSize(current.Bounds, target)))
-            {
-                diagram.Resize(lane.Id, target);
-            }
-
-            next += lane.Bounds.Width;
-        }
-    }
-
-    private static bool Arranged(List<DiagramGroup> lanes)
-    {
-        for (var i = 0; i < lanes.Count; i++)
-        {
-            var bounds = lanes[i].Bounds;
-            if (!Near(bounds.Y, lanes[0].Bounds.Y) || !Near(bounds.Bottom, lanes[0].Bounds.Bottom) || ((i > 0) && !Near(bounds.X, lanes[i - 1].Bounds.Right)))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private static IEnumerable<DiagramGroup> LanesOf(DiagramSnapshot snapshot, string poolId) =>
         snapshot.Groups.Where(x => (x.Type == LaneType) && String.Equals(x.ParentId, poolId, StringComparison.Ordinal));
-
-    private static bool SameSize(DiagramRect x, DiagramRect y) => Near(x.Width, y.Width) && Near(x.Height, y.Height);
-
-    private static bool SamePlace(DiagramRect x, DiagramRect y) => Near(x.X, y.X) && Near(x.Y, y.Y);
-
-    private static bool Near(double x, double y) => Math.Abs(x - y) < 0.5;
 
     private static DiagramRuleResult CanConnect(DiagramConnectionContext context)
     {

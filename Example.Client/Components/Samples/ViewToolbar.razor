@@ -61,6 +61,18 @@
             <MudMenuItem Icon="@Icons.Material.Filled.HorizontalDistribute" Label="左右に等間隔" data-action="distribute-horizontally" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeHorizontally))" />
             <MudMenuItem Icon="@Icons.Material.Filled.VerticalDistribute" Label="上下に等間隔" data-action="distribute-vertically" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeVertically))" />
         </MudMenu>
+        @if (!ReadOnly)
+        {
+            <MudMenu Icon="@Icons.Material.Filled.AccountTree" Size="Size.Small" Dense="true" Disabled="@EditDisabled" AriaLabel="並べる" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="並べる" data-action="arrange-menu">
+                <MudMenuItem Label="既定" data-action="arrange-default" OnClick="@(() => ArrangeAsync(null))" />
+                <MudMenuItem Label="層状(下へ)" data-action="arrange-layered-down" OnClick="@(() => ArrangeAsync(LayeredDown))" />
+                <MudMenuItem Label="層状(右へ)" data-action="arrange-layered-right" OnClick="@(() => ArrangeAsync(LayeredRight))" />
+                <MudMenuItem Label="木(下へ)" data-action="arrange-tree-down" OnClick="@(() => ArrangeAsync(TreeDown))" />
+                <MudMenuItem Label="木(右へ)" data-action="arrange-tree-right" OnClick="@(() => ArrangeAsync(TreeRight))" />
+                <MudMenuItem Label="力学" data-action="arrange-force" OnClick="@(() => ArrangeAsync(Force))" />
+                <MudMenuItem Label="円" data-action="arrange-circle" OnClick="@(() => ArrangeAsync(Circle))" />
+            </MudMenu>
+        }
     </div>
     <span class="view-toolbar-separator"></span>
     <div class="view-toolbar-group">

@@ -24,8 +24,6 @@ public sealed partial class FlowPage : IDisposable
 
     private string saved = string.Empty;
 
-    private bool arranging;
-
     [CascadingParameter]
     private GridMode Grid { get; set; }
 
@@ -53,29 +51,7 @@ public sealed partial class FlowPage : IDisposable
     private void OnDiagramChanged(object? sender, DiagramChangedEventArgs e)
     {
         issues = diagram.Validate();
-        if (!arranging && (e.Origin is DiagramChangeOrigin.User or DiagramChangeOrigin.Api))
-        {
-            _ = ArrangeAsync(e.Before);
-        }
-
         _ = InvokeAsync(StateHasChanged);
-    }
-
-    private async Task ArrangeAsync(DiagramSnapshot before)
-    {
-        await Task.Yield();
-        await InvokeAsync(() =>
-        {
-            arranging = true;
-            try
-            {
-                FlowDiagrams.Arrange(diagram, before);
-            }
-            finally
-            {
-                arranging = false;
-            }
-        });
     }
 
     private void ChangeKind(DiagramNode node, string? type)

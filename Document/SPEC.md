@@ -371,7 +371,7 @@ From back to front:
 |---|---|
 | Pan | Space+drag, middle-button drag, wheel (vertical), Shift+wheel (horizontal). On touch, a one-finger drag on the background. A left drag on the background is box selection by default, and pans with `BackgroundDragMode` `Pan`. With `Tool` `Pan`, a left drag and a one-finger drag pan from anywhere (Selection and moving) |
 | Zoom | Ctrl+wheel, Alt+wheel, pinch (keeping the point under the pointer still), and the zoom commands |
-| Fit | Sets the zoom and position so that the whole diagram, or the selected elements, fit with a margin. The whole diagram includes the labels and badges drawn outside the elements. An element can also be brought to the center |
+| Fit | Sets the zoom and position so that the whole diagram, or the selected elements, fit with a margin. The whole diagram includes the labels and badges drawn outside the elements, and right after a change it waits until the change is drawn. An element can also be brought to the center |
 
 - `WheelMode` makes the plain wheel zoom instead. A wheel the view does not use goes to the page and the browser: with `PanEnabled` false the page scrolls, and with `ZoomEnabled` false Ctrl+wheel zooms the browser
 - The zoom goes from `MinZoom` (default 0.05, greater than 0) to `MaxZoom` (default 8). Command zoom moves in steps that pass 100% and sit on a 5% grid. Wheel and pinch use a 1% grid. A zoom below 5%, which a smaller `MinZoom` allows, is not rounded to a grid. The view starts at 100% brought inside the limits. When the limits change, a zoom outside them comes inside around the center of the view
@@ -737,6 +737,36 @@ The link type declares the form, and the `Look` of a link can change it for that
 
 - The core computes bounds, intersections and distances of rectangles and segments for the routing and checks of C#. In the first version, only the geometry of links is public (`GetLinkGeometry`)
 - JS has the same formulas for the simple route while dragging and for cutting the ends
+
+## 📐 Layout
+
+The diagram places its elements by a built-in layout or one the app adds (`ArrangeAsync`).
+
+### Arranging
+
+- It places the whole diagram, or the children of one tree group. Without a layout given, it uses the arrangement or layout of the group type (for a group), the layout of the schema, then the layered layout
+- The result is one undo step and keeps the top-left of what it places. Locked elements are placed too. The built-in layouts snap node centers and group top-lefts to the grid
+- A route from the layout is kept when both of its ends match; the other links are routed again
+- The built-in layouts compute in slices so that the view keeps responding. A newer call takes over from the older one. When the diagram changes while the layout runs, nothing is applied and the call says so
+- Nothing is animated. The app fits the view afterwards when it wants to
+
+### Built-in layouts
+
+- Layered (the default): layers along the links with few crossings. Links are reversed to break cycles, and link labels widen the gap of their layers. Spacing 30 in a layer and 60 between layers
+- Tree: the roots are the nodes without incoming links, a node with more than one parent goes under the first, and children keep their order. Spacing 20 between siblings and 60 between levels
+- Force: 300 rounds from the current positions, so the same start gives the same result. Spacing 80
+- Stack: a row or a column that wraps after a count, with spacing 20 and the alignment start, center, end or stretch. The order follows the current positions
+- Layered and tree layouts go down, right, up or left. Labels outside the nodes take their room
+
+### Groups
+
+- Groups are placed from the inside out: the children first (by the layout of the group type when it has one), then the group takes the size of its children and padding (not under its minimum size) and is placed as one node
+- A link across group frames counts as a link between the groups that contain its ends. Overlay groups follow their members, and elements on a frame stay on it with their links counting as the group's
+- A group type can have an arrangement (a stack) that places the children again in every change that adds, deletes, moves or resizes them, so dragging a child changes the order. With stretch, a line follows the child resized in the change, or else the largest child, and is not less than its children need
+
+### Outside layouts
+
+- The app adds a layout with one asynchronous call. It receives the nodes (sizes with outside labels, ports, children, padding and positions relative to the parent) and the links (ports and label sizes), and returns positions relative to the parent, group sizes and, if it has them, routes, or an error
 
 ## 🧰 Palette
 

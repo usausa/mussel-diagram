@@ -42,6 +42,10 @@ internal sealed class SnapshotEditor
 
     private ObstacleIndex? obstacles;
 
+    private Dictionary<string, ImmutableArray<DiagramPoint>>? providedRoutes;
+
+    private Dictionary<string, List<string>>? allChildren;
+
     private bool nodesChanged;
 
     private bool reorder;
@@ -106,6 +110,7 @@ internal sealed class SnapshotEditor
         rerouted.Clear();
         dirty.Clear();
         reorder = false;
+        allChildren = null;
         if (WaitForRoutes)
         {
             WaitRoutes();
@@ -149,6 +154,22 @@ internal sealed class SnapshotEditor
         }
 
         Replace(box with { Bounds = bounds });
+    }
+
+    public void ApplyLayout(List<(string Id, DiagramRect Bounds)> boxes, Dictionary<string, ImmutableArray<DiagramPoint>> routes)
+    {
+        foreach (var (id, bounds) in boxes)
+        {
+            if ((elements.GetValueOrDefault(id) is DiagramBox box) && !Near(box.Bounds, bounds))
+            {
+                Replace(box with { Bounds = bounds });
+            }
+        }
+
+        if (routes.Count > 0)
+        {
+            providedRoutes = routes;
+        }
     }
 
     public void Reconnect(string linkId, DiagramLinkEndSide side, DiagramLinkEnd end)
@@ -1216,6 +1237,11 @@ internal sealed class SnapshotEditor
 
         foreach (var link in links.Items.ToArray())
         {
+            if ((providedRoutes is not null) && providedRoutes.TryGetValue(link.Id, out var provided) && TakeRoute(link, provided))
+            {
+                continue;
+            }
+
             if (!rerouted.Contains(link.Source.ElementId) && !rerouted.Contains(link.Target.ElementId) &&
                 ((reach is not { } area) || !OverlapsRoute(link.Route, area) || !CrossesDirty(link)))
             {
@@ -1224,6 +1250,32 @@ internal sealed class SnapshotEditor
 
             Reroute(link, false);
         }
+
+        providedRoutes = null;
+    }
+
+    private bool TakeRoute(DiagramLink link, ImmutableArray<DiagramPoint> route)
+    {
+        if ((route.Length < 2) || !route.All(IsInRouteRange) ||
+            (elements.GetValueOrDefault(link.Source.ElementId) is not DiagramBox sourceBox) ||
+            (elements.GetValueOrDefault(link.Target.ElementId) is not DiagramBox targetBox))
+        {
+            return false;
+        }
+
+        var (start, end) = LinkRouting.Anchors(sourceBox.Bounds, index.FindPort(sourceBox, link.Source.PortId), targetBox.Bounds, index.FindPort(targetBox, link.Target.PortId));
+        if (!Near(start.Position, route[0]) || !Near(end.Position, route[^1]))
+        {
+            return false;
+        }
+
+        if ((link.RouteState != DiagramRouteState.Routed) || !link.Route.SequenceEqual(route))
+        {
+            Put(link with { Route = route, RouteState = DiagramRouteState.Routed, RouteError = null });
+            Changes.MarkUpdated(link.Id, DiagramChangeParts.Route);
+        }
+
+        return true;
     }
 
     private double MaxMargin()
@@ -1339,6 +1391,11 @@ internal sealed class SnapshotEditor
 
                 var type = index.FindBoxType(group) as DiagramGroupType;
                 var padding = type?.Padding ?? DefaultPadding;
+                if ((type?.Arrangement is { } arrangement) && children.TryGetValue(id, out var members))
+                {
+                    ArrangeChildren(group, padding, arrangement, members);
+                }
+
                 var content = children.TryGetValue(id, out var list) ? ContentOf(list) : null;
                 DiagramRect bounds;
                 if (type?.Sizing == DiagramGroupSizing.Content)
@@ -1403,6 +1460,116 @@ internal sealed class SnapshotEditor
             }
 
             return depths[id];
+        }
+    }
+
+    private void ArrangeChildren(DiagramGroup group, DiagramThickness padding, DiagramStackLayout arrangement, List<string> members)
+    {
+        var boxes = new List<DiagramBox>(members.Count);
+        foreach (var member in members)
+        {
+            if ((elements[member] is DiagramBox box) && (box is not DiagramNode { Attachment: not null }))
+            {
+                boxes.Add(box);
+            }
+        }
+
+        if (boxes.Count == 0)
+        {
+            return;
+        }
+
+        var entries = new LevelNode[boxes.Count];
+        var stretch = arrangement.Alignment == DiagramStackAlignment.Stretch;
+        var horizontal = arrangement.Direction == DiagramStackDirection.Horizontal;
+        var resized = stretch ? new bool[boxes.Count] : null;
+        var least = stretch ? new double[boxes.Count] : null;
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            var bounds = box.Bounds;
+            entries[i] = new LevelNode(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            if ((resized is not null) && (least is not null))
+            {
+                resized[i] = (source.Find(box.Id) is DiagramBox before) && String.Equals(before.ParentId, group.Id, StringComparison.Ordinal) &&
+                    !Near(horizontal ? before.Bounds.Height : before.Bounds.Width, horizontal ? bounds.Height : bounds.Width);
+                least[i] = LeastAcross(box, horizontal);
+            }
+        }
+
+        var placement = StackLayouter.Arrange(new LayoutLevel(entries, [], 0), arrangement, resized, least);
+        var left = group.Bounds.X + padding.Left;
+        var top = group.Bounds.Y + padding.Top;
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            var offset = new DiagramPoint(left + placement.Positions[i].X - box.Bounds.X, top + placement.Positions[i].Y - box.Bounds.Y);
+            if (!Near(offset, default))
+            {
+                Shift(box.Id, offset);
+            }
+
+            if ((placement.Sizes is { } sizes) && (!Near(sizes[i].Width, box.Bounds.Width) || !Near(sizes[i].Height, box.Bounds.Height)))
+            {
+                var current = (DiagramBox)elements[box.Id];
+                var stretched = current with { Bounds = current.Bounds with { Width = sizes[i].Width, Height = sizes[i].Height } };
+                Put(stretched);
+                Changes.MarkUpdated(box.Id, DiagramChangeParts.Size);
+                touched.Add(box.Id);
+                rerouted.Add(box.Id);
+                if (current is DiagramNode)
+                {
+                    dirty.Add(current.Bounds);
+                    dirty.Add(stretched.Bounds);
+                }
+            }
+        }
+    }
+
+    private double LeastAcross(DiagramBox box, bool horizontal)
+    {
+        var type = index.FindBoxType(box);
+        var least = type?.MinSize is { } minimum ? (horizontal ? minimum.Height : minimum.Width) : 0;
+        if ((box is DiagramGroup { Kind: DiagramGroupKind.Tree }) && (allChildren ??= ChildrenMap()).TryGetValue(box.Id, out var children) && (ContentOf(children) is { } content))
+        {
+            var padding = (type as DiagramGroupType)?.Padding ?? DefaultPadding;
+            least = Math.Max(least, horizontal ? content.Bottom + padding.Bottom - box.Bounds.Y : content.Right + padding.Right - box.Bounds.X);
+        }
+
+        return least;
+    }
+
+    private void Shift(string id, DiagramPoint offset)
+    {
+        var children = allChildren ??= ChildrenMap();
+        var stack = new Stack<string>();
+        stack.Push(id);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (elements.GetValueOrDefault(current) is not DiagramBox box)
+            {
+                continue;
+            }
+
+            var moved = box with { Bounds = box.Bounds.Offset(offset) };
+            Put(moved);
+            Changes.MarkUpdated(current, DiagramChangeParts.Position);
+            touched.Add(current);
+            rerouted.Add(current);
+            if (box is DiagramNode)
+            {
+                dirty.Add(box.Bounds);
+                dirty.Add(moved.Bounds);
+            }
+
+            if (children.TryGetValue(current, out var list))
+            {
+                foreach (var child in list)
+                {
+                    stack.Push(child);
+                }
+            }
         }
     }
 

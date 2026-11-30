@@ -526,6 +526,55 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheToolbarArrangesInOneStepAndFitsTheView(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var view = opened.View;
+        var start = view.Locator("g.mussel-diagram-node[data-id='start']");
+        var fetch = view.Locator("g.mussel-diagram-node[data-id='fetch']");
+        var check = view.Locator("g.mussel-diagram-node[data-id='check']");
+        var viewport = view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var fitted = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await ArrangeAsync("層状(下へ)");
+
+        await Expect(start).ToHaveAttributeAsync("transform", "translate(280,60)");
+        await Expect(fetch).ToHaveAttributeAsync("transform", "translate(280,210)");
+        await Expect(check).ToHaveAttributeAsync("transform", "translate(280,370)");
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", fitted);
+        await ExpectCenteredAsync();
+        fitted = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await opened.Page.Locator("[data-action='undo']").ClickAsync();
+        await Expect(start).ToHaveAttributeAsync("transform", "translate(40,120)");
+        await Expect(check).ToHaveAttributeAsync("transform", "translate(360,120)");
+
+        await ArrangeAsync("既定");
+        await Expect(start).ToHaveAttributeAsync("transform", "translate(40,250)");
+        await Expect(fetch).ToHaveAttributeAsync("transform", "translate(220,250)");
+        await Expect(check).ToHaveAttributeAsync("transform", "translate(400,250)");
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", fitted);
+        fitted = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await ArrangeAsync("円");
+        await Expect(start).Not.ToHaveAttributeAsync("transform", "translate(40,250)");
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", fitted);
+        await ExpectCenteredAsync();
+        var centers = new List<(double X, double Y)>();
+        foreach (var id in new[] { "start", "fetch", "check", "agent", "model", "stock", "reply", "idle" })
+        {
+            var (x, y) = Translation(await view.Locator($"g.mussel-diagram-node[data-id='{id}']").GetAttributeAsync("transform"));
+            centers.Add((x + (id == "agent" ? 80 : 30), y + 30));
+        }
+
+        var middleX = centers.Average(static x => x.X);
+        var middleY = centers.Average(static x => x.Y);
+        var distances = centers.Select(x => Math.Sqrt(((x.X - middleX) * (x.X - middleX)) + ((x.Y - middleY) * (x.Y - middleY)))).ToList();
+        Assert.InRange(distances.Max() - distances.Min(), 0, 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheToolbarDownloadsSvgAndPng(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);
@@ -614,6 +663,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         }
 
         await Expect(page.Locator("[data-action='align-menu'] button").First).ToBeDisabledAsync();
+        await Expect(page.Locator("[data-action='arrange-menu']")).ToHaveCountAsync(0);
         await Expect(page.Locator("[data-action='copy']")).ToBeEnabledAsync();
         await Expect(page.Locator("[data-action='export-menu'] button").First).ToBeEnabledAsync();
     }
@@ -642,7 +692,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
             ["box-select", "pan", "none"],
             ["zoom-out", "zoom-menu", "zoom-in", "zoom-fit", "zoom-selection"],
             ["bring-to-front", "bring-forward", "send-backward", "send-to-back"],
-            ["group", "ungroup", "lock", "reset-labels", "align-menu"]
+            ["group", "ungroup", "lock", "reset-labels", "align-menu", "arrange-menu"]
         ];
         foreach (var group in groups)
         {
@@ -945,6 +995,20 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
     {
         var (x, y) = await CenterAsync(selector).ConfigureAwait(true);
         await opened!.Page.Mouse.ClickAsync(x, y).ConfigureAwait(true);
+    }
+
+    private async Task ArrangeAsync(string name)
+    {
+        await opened!.Page.Locator("[data-action='arrange-menu'] button").First.ClickAsync().ConfigureAwait(true);
+        await opened.Page.GetByRole(AriaRole.Menuitem, new() { Name = name, Exact = true }).ClickAsync().ConfigureAwait(true);
+    }
+
+    private async Task ExpectCenteredAsync()
+    {
+        var offset = await opened!.View.EvaluateAsync<double[]>(
+            "view => { const canvas = view.querySelector('svg.mussel-diagram-canvas'); const area = canvas.getBoundingClientRect(); const boxes = [...canvas.querySelectorAll(':scope > .mussel-diagram-viewport > :is(.mussel-diagram-groups, .mussel-diagram-overlay-groups, .mussel-diagram-links, .mussel-diagram-nodes, .mussel-diagram-badges)')].map(x => x.getBoundingClientRect()).filter(x => (x.width > 0) || (x.height > 0)); const left = Math.min(...boxes.map(x => x.left)); const right = Math.max(...boxes.map(x => x.right)); const top = Math.min(...boxes.map(x => x.top)); const bottom = Math.max(...boxes.map(x => x.bottom)); return [((left + right) / 2) - (area.left + (area.width / 2)), ((top + bottom) / 2) - (area.top + (area.height / 2))]; }").ConfigureAwait(true);
+        Assert.InRange(offset[0], -2, 2);
+        Assert.InRange(offset[1], -2, 2);
     }
 
     private async Task<float> MiddleAsync(string name)

@@ -9,10 +9,25 @@ public sealed partial class ViewToolbar
 {
     private static readonly double[] Levels = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 
+    private static readonly DiagramLayeredLayout LayeredDown = new();
+
+    private static readonly DiagramLayeredLayout LayeredRight = new() { Direction = DiagramLayoutDirection.Right };
+
+    private static readonly DiagramTreeLayout TreeDown = new();
+
+    private static readonly DiagramTreeLayout TreeRight = new() { Direction = DiagramLayoutDirection.Right };
+
+    private static readonly DiagramForceLayout Force = new();
+
+    private static readonly CircleLayout Circle = new();
+
     private string? message;
 
     [Parameter]
     public MusselDiagramView? View { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
 
     [Parameter]
     public DiagramTool Tool { get; set; }
@@ -40,7 +55,7 @@ public sealed partial class ViewToolbar
 
     private string ZoomText => String.Create(CultureInfo.InvariantCulture, $"{Math.Round(Zoom * 100)}%");
 
-    private bool EditDisabled => (View is null) || View.ReadOnly;
+    private bool EditDisabled => ReadOnly || (View is null) || View.ReadOnly;
 
     private static string Percent(double level) => String.Create(CultureInfo.InvariantCulture, $"{level * 100}%");
 
@@ -61,6 +76,26 @@ public sealed partial class ViewToolbar
     }
 
     private Task ExecuteAsync(string command) => View?.Commands.ExecuteAsync(command) ?? Task.CompletedTask;
+
+    private async Task ArrangeAsync(IDiagramLayout? layout)
+    {
+        if (View is not { } view)
+        {
+            return;
+        }
+
+        var result = await view.Diagram.ArrangeAsync(layout);
+        message = result.Outcome switch
+        {
+            DiagramArrangeOutcome.Changed => "並べている間に図が変わったので、並べませんでした。",
+            DiagramArrangeOutcome.Failed => result.Error ?? "並べられませんでした。",
+            _ => null
+        };
+        if (result.Outcome == DiagramArrangeOutcome.Arranged)
+        {
+            await view.ZoomToFitAsync();
+        }
+    }
 
     private async Task SetZoomAsync(double level)
     {

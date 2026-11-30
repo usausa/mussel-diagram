@@ -70,6 +70,8 @@ The arguments of the before events (`…ing`) have `Cancel` and `Reason` (`strin
 | `ExportSvgAsync(options, cancellationToken)`, `ExportImageAsync(options, cancellationToken)` | Export; see Export |
 | `FocusAsync()` | Gives the view the focus |
 
+`ZoomToFitAsync()` waits until the changes so far are drawn, so it can follow a change such as `ArrangeAsync`.  
+
 ### Templates
 
 ```razor
@@ -152,6 +154,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `Connect(link)`, `Reconnect(linkId, side, end)` | Adds a link, and moves one end (`DiagramLinkEndSide`: `Source` or `Target`) |
 | `SetParent(ids, parentId)`, `SetMembers(groupId, memberIds)` | Changes parents (`null` for the top level), and the members of an overlay group |
 | `BringToFront(ids)`, `SendToBack(ids)`, `BringForward(ids)`, `SendBackward(ids)` | Changes the order in the layer |
+| `ArrangeAsync(layout, groupId, options, cancellationToken)` | Places the elements by a layout; see Layout |
 | `BeginUpdate()` | An `IDisposable` scope; the changes inside become one change when the outermost scope ends |
 | `Changed` | `DiagramChangedEventArgs` after each change; see below |
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `UndoLimit`, `ClearHistory()` | Undo; `UndoLimit` is 100 by default |
@@ -230,6 +233,7 @@ An immutable record.
 | `DefaultLinkType`, `DefaultGroupType` | Type names |
 | `GridSize` | Grid spacing (default 10): the grid of the view, snapping, and the bends of orthogonal routes. `0` turns the rounding off and hides the grid |
 | `Router` | `IDiagramRouter?`; the built-in router when `null` |
+| `Layout` | `IDiagramLayout?`; the layout of `ArrangeAsync` without one, `DiagramLayeredLayout` when `null` |
 | `Rules` | `DiagramAppRules`; see App rules |
 
 ### Types
@@ -239,7 +243,7 @@ An immutable record.
 | `DiagramType` | The abstract base of the types: `Name`, `DisplayName`, `Category`, `SearchWords`, `DataType` (`JsonTypeInfo?`), `DefaultData`, `GetReferences` (the shared item IDs in the data), `Permissions` (all by default) |
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
 | `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent) |
-| `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Sizing` (`DiagramGroupSizing`: `Manual` or `Content`), `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers` and `FillHitTest` |
+| `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Sizing` (`DiagramGroupSizing`: `Manual` or `Content`), `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `FillHitTest`, `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
 | `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
 
@@ -272,6 +276,25 @@ An immutable record.
 
 `IDiagramRouter.RouteAsync(request, cancellationToken)` returns a `ValueTask<DiagramRouteResult>`. A router that finishes synchronously gives the route at commit; one that does not gives a simple route first. The token is canceled when the result is no longer needed.  
 `DiagramRouteRequest`: `Source` and `Target` (`DiagramRouteEnd` with `Position` and `Direction`), `Obstacles` (rectangles), `LinkType`, `Form` (of the link, after its `Look`) and `GridSize` (of the schema). `DiagramRouteResult`: `Points`, or `Error` with a reason. The points start at the position of `Source` and end at that of `Target`; loading and undo or redo compute other routes again. When the router throws or is canceled, or the result is `null`, has fewer than two points or has a point that is not finite or lies beyond ±2e12, the link keeps the simple route as `Failed`.  
+
+## 📐 Layout
+
+`Diagram.ArrangeAsync(layout, groupId, options, cancellationToken)` places the elements and returns `DiagramArrangeResult` (`Outcome` and `Error`). `DiagramArrangeOutcome`: `Arranged`, `Changed` (the diagram changed while the layout ran, and nothing is applied), `Superseded` (a newer call took over) or `Failed` (`Error` from the layout, or a result the diagram does not accept). A canceled `cancellationToken` throws `OperationCanceledException`.  
+Without `layout`, it uses the `Arrangement` or `Layout` of the group type when `groupId` is given, then `DiagramSchema.Layout`, then `DiagramLayeredLayout`. With `groupId`, only the children of that tree group move; anything else throws `DiagramException`.  
+The result is one change (one undo), and keeps the top-left of what it places. A route in the result is kept when both ends match it; other links are routed again. Groups are placed from the inside out: their children first (by the `Layout` of their type when it has one), then the group takes the size of its children and padding (not under `MinSize`) and is placed as one node. Links across group frames count as links between the groups that contain their ends. Overlay groups follow their members, and nodes on a frame stay on it with their links counting as the group's. Locked elements are placed too.  
+The built-in layouts compute in slices so the view keeps responding, and snap node centers and group top-lefts to the grid.  
+
+| Type | Members |
+|---|---|
+| `DiagramLayeredLayout` | Layers along the links: `Direction` (`DiagramLayoutDirection`: `Down`, `Right`, `Up` or `Left`), `Spacing` (30, in a layer) and `LayerSpacing` (60). Cycles are broken by reversing links, and link labels widen the gap of their layers |
+| `DiagramTreeLayout` | A tree: `Direction`, `Spacing` (20) and `LevelSpacing` (60). Roots are the nodes without incoming links, a node with more than one parent goes under the first, and children keep their current order |
+| `DiagramForceLayout` | Forces between the nodes: `Iterations` (300) and `Spacing` (80). It starts from the current positions, so the same start gives the same result |
+| `DiagramStackLayout` | Rows or columns: `Direction` (`DiagramStackDirection`: `Horizontal` or `Vertical`), `Wrap` (nodes in a line; 0 does not wrap), `Spacing` (20) and `Alignment` (`DiagramStackAlignment`: `Start`, `Center`, `End` or `Stretch`). The order follows the current positions |
+
+`DiagramGroupType.Arrangement` places the children of its groups again in every change that adds, deletes, moves or resizes them, so a child dragged to another place changes the order. With `Stretch`, the cross size of a line follows the child resized in the change, or else the largest child, and is not less than what a child group needs for its children or its `MinSize`.  
+`IDiagramLayout.ArrangeAsync(request, cancellationToken)` returns a `ValueTask<DiagramLayoutResult>`, so an app can add a layout.  
+`DiagramLayoutRequest`: `Nodes`, `Links` and `GridSize`. `DiagramLayoutNode`: `Id`, `Type`, `Bounds` (relative to the top-left of the parent, with outside labels), `IsGroup`, `Ports` (`DiagramLayoutPort`: `Id`, `Position` relative to the node and `Side`), `Children`, `Padding`, `MinSize` and `Layout` (of the group type). `DiagramLayoutLink`: `Id`, `Type`, `Source`, `SourcePort`, `Target`, `TargetPort` and `LabelSize`.  
+`DiagramLayoutResult`: `Positions` (top-left, relative to the parent) and `Sizes` by ID, `Routes` by link ID, or `Error`. Elements not in `Positions` keep their place in their parent.  
 
 ## 🖼️ Icons
 
@@ -440,4 +463,4 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 
 ## 🚧 Not supported yet
 
-Automatic layout, editing waypoints, labels of nodes and groups that move on their own, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, keyboard navigation between elements, screen readers, hover-only ports, and page frames.
+Editing waypoints, labels of nodes and groups that move on their own, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, keyboard navigation between elements, screen readers, hover-only ports, and page frames.

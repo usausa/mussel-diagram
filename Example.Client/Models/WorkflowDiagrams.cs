@@ -107,6 +107,7 @@ public static class WorkflowDiagrams
             new DiagramLinkType { Name = "ai", Form = DiagramLineForm.Curved, TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "#A855F7", Dash = DiagramDash.Dashed } }
         ],
         DefaultLinkType = "main",
+        Layout = new DiagramLayeredLayout { Direction = DiagramLayoutDirection.Right },
         Rules = new DiagramAppRules { Check = Issues },
         IconSets =
         [
