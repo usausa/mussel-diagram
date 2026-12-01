@@ -10,6 +10,8 @@ public static class DiagramCommands
 
     public const string Delete = nameof(Delete);
 
+    public const string DeleteAndReconnect = nameof(DeleteAndReconnect);
+
     public const string Cut = nameof(Cut);
 
     public const string Copy = nameof(Copy);

@@ -77,6 +77,8 @@ public abstract record DiagramBoxType : DiagramType
 
     public bool StayInParent { get; init; }
 
+    public DiagramMoveAxis MoveAxis { get; init; }
+
     public double RowHeaderHeight { get; init; }
 
     public double RowHeight { get; init; } = 20;

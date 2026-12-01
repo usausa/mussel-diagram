@@ -274,6 +274,8 @@ internal sealed record ScriptType
 
     public bool Stay { get; init; }
 
+    public string? Axis { get; init; }
+
     public bool Attachable { get; init; }
 
     public bool DarkIcon { get; init; }

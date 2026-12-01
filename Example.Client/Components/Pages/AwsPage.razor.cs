@@ -88,6 +88,8 @@ public sealed partial class AwsPage
 
     private void Renumber() => AwsDiagrams.Renumber(diagram);
 
+    private Task PlaceVpcAsync() => view?.PlaceAsync(AwsDiagrams.CreateVpcTemplate()) ?? Task.CompletedTask;
+
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;
 
     private Task OnContextMenu(DiagramContextMenuEventArgs e) => menu?.OpenAsync(e) ?? Task.CompletedTask;

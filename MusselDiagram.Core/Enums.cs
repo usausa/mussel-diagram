@@ -26,6 +26,13 @@ public enum DiagramPermissions
     All = Select | Move | Resize | Delete | Connect | EditText
 }
 
+public enum DiagramMoveAxis
+{
+    Both,
+    Horizontal,
+    Vertical
+}
+
 public enum DiagramChangeOrigin
 {
     User,

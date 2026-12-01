@@ -210,6 +210,17 @@ public static class AwsDiagrams
         return diagram;
     }
 
+    public static IReadOnlyList<DiagramElement> CreateVpcTemplate() =>
+    [
+        Group("vpc", "aws-vpc", 0, 0, 960, 570, null, "VPC", "10.0.0.0/16"),
+        Group("az-a", "aws-availability-zone", 40, 60, 420, 470, "vpc", "Availability Zone a"),
+        Group("az-c", "aws-availability-zone", 500, 60, 420, 470, "vpc", "Availability Zone c"),
+        Group("public-a", "aws-public-subnet", 70, 110, 360, 190, "az-a", "Public subnet", "10.0.1.0/24"),
+        Group("private-a", "aws-private-subnet", 70, 320, 360, 190, "az-a", "Private subnet", "10.0.2.0/24"),
+        Group("public-c", "aws-public-subnet", 530, 110, 360, 190, "az-c", "Public subnet", "10.0.3.0/24"),
+        Group("private-c", "aws-private-subnet", 530, 320, 360, 190, "az-c", "Private subnet", "10.0.4.0/24")
+    ];
+
     public static void Renumber(Diagram diagram)
     {
         var callouts = diagram.Snapshot.Nodes.Where(static x => IsCallout(x.Type)).OrderBy(static x => NumberOf(x.Label) ?? Int32.MaxValue).ToList();

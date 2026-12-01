@@ -52,6 +52,7 @@ public sealed record DiagramTexts
             ["Undo"] = "Undo",
             ["Redo"] = "Redo",
             ["Delete"] = "Delete",
+            ["DeleteAndReconnect"] = "Delete and reconnect",
             ["Cut"] = "Cut",
             ["Copy"] = "Copy",
             ["Paste"] = "Paste",

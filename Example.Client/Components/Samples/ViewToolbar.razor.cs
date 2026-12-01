@@ -50,6 +50,9 @@ public sealed partial class ViewToolbar
     [Parameter]
     public double Zoom { get; set; } = 1;
 
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
     [Inject]
     private IJSRuntime Runtime { get; set; } = default!;
 

@@ -94,7 +94,7 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 |---|---|
 | **Model** | Nodes, ports, links, tree groups, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
 | **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
-| **Editing** | Move, resize, connect and reconnect, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, group and ungroup, and text editing in place |
+| **Editing** | Move, resize, connect and reconnect, Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, placing templates, deleting a step and joining its neighbours, group and ungroup, and text editing in place |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, and a router that can be replaced |
 | **Layout** | Layered, tree, force and stack layouts in one undo step, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
 | **Palette** | Categories, search, dragging from the palette and from lists of the app, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown |

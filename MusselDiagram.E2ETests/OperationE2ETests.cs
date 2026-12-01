@@ -105,6 +105,98 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ShiftKeepsTheRatioOfAResize(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var node = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
+        var shape = node.Locator(":scope > rect.mussel-diagram-shape");
+        await ClickAsync(380, 190);
+        await Expect(opened.View.Locator(".mussel-diagram-overlay [data-handle]")).ToHaveCountAsync(8);
+
+        await page.Keyboard.DownAsync("Shift");
+        await DragAsync(430, 220, 30, 90, false, async () =>
+            Assert.Equal(0, await opened.View.Locator(".mussel-diagram-overlay line.mussel-diagram-guide").EvaluateAllAsync<int>("lines => lines.filter((line) => line.getAttribute('x1') === line.getAttribute('x2')).length").ConfigureAwait(true)));
+        await Expect(shape).ToHaveAttributeAsync("width", "250");
+        await Expect(shape).ToHaveAttributeAsync("height", "150");
+        await DragAsync(580, 235, 50, 30, false, null);
+        await page.Keyboard.UpAsync("Shift");
+
+        await Expect(shape).Not.ToHaveAttributeAsync("width", "250");
+        var width = Double.Parse(await shape.GetAttributeAsync("width") ?? string.Empty, CultureInfo.InvariantCulture);
+        var height = Double.Parse(await shape.GetAttributeAsync("height") ?? string.Empty, CultureInfo.InvariantCulture);
+        Assert.InRange(width, 280, 320);
+        Assert.Equal(width * 0.6, height, 0.01);
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(330,160)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ShiftAndAltTakeEffectWhenPressedWithoutMoving(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var node = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
+        var guides = opened.View.Locator(".mussel-diagram-overlay line.mussel-diagram-guide");
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync((float)left + 250, (float)top + 170);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 310, (float)top + 210, new() { Steps = 10 });
+        await Expect(guides.First).ToBeAttachedAsync();
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(282,190)");
+
+        await page.Keyboard.DownAsync("Alt");
+        await Expect(guides).ToHaveCountAsync(0);
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(286,186)");
+        await page.Keyboard.UpAsync("Alt");
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(282,190)");
+        await page.Keyboard.DownAsync("Shift");
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(282,146)");
+        await page.Mouse.UpAsync();
+        await page.Keyboard.UpAsync("Shift");
+
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(282,146)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AShiftMoveLooksUnderTheNodeNotUnderThePointer(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var group = opened.View.Locator("g.mussel-diagram-group[data-id='group']");
+        var gate = opened.View.Locator("g.mussel-diagram-node[data-id='gate']");
+        var (left, top) = await OriginAsync();
+        await page.Keyboard.DownAsync("Shift");
+
+        await page.Mouse.MoveAsync((float)left + 250, (float)top + 170);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 550, (float)top + 80, new() { Steps = 10 });
+        await Expect(opened.View.Locator("g.mussel-diagram-group[data-id='right']")).ToHaveAttributeAsync("data-drop-target", string.Empty);
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+
+        await page.Mouse.MoveAsync((float)left + 460, (float)top + 60);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 610, (float)top + 70, new() { Steps = 10 });
+        await Expect(gate).ToHaveAttributeAsync("transform", new Regex(@"^translate\(5[0-9.]+,36\)$"));
+        await Expect(group).Not.ToHaveAttributeAsync("data-drop-target", string.Empty);
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+
+        await page.Mouse.MoveAsync((float)left + 460, (float)top + 60);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 470, (float)top + 160, new() { Steps = 10 });
+        await Expect(gate).ToHaveAttributeAsync("transform", new Regex(@"^translate\(436,1[0-9.]+\)$"));
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await page.Keyboard.UpAsync("Shift");
+
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(436,36)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task ConnectingFromAPortAddsALink(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);

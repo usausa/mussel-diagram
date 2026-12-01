@@ -141,6 +141,48 @@ public sealed class OperationCommitTests : BunitContext
     }
 
     [Fact]
+    public async Task MovesOffTheAxisOfTheTypeAreRejectedAndAligningKeepsTheAxis()
+    {
+        var diagram = new Diagram(Schema with
+        {
+            NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "rail", MoveAxis = DiagramMoveAxis.Horizontal }, new DiagramNodeType { Name = "lift", MoveAxis = DiagramMoveAxis.Vertical }],
+            GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "team", Kind = DiagramGroupKind.Overlay }]
+        });
+        diagram.Add(new DiagramNode { Id = "rail", Type = "rail", Bounds = new DiagramRect(0, 100, 100, 10) });
+        diagram.Add(new DiagramNode { Id = "lift", Type = "lift", Bounds = new DiagramRect(300, 0, 10, 100) });
+        diagram.Add(new DiagramNode { Id = "box", Type = "server", Bounds = new DiagramRect(150, 40, 100, 50) });
+        diagram.Add(new DiagramGroup { Id = "team", Type = "team", Kind = DiagramGroupKind.Overlay, MemberIds = ["lift", "box"] });
+        diagram.Add(new DiagramGroup { Id = "vpc", Type = "vpc", Bounds = new DiagramRect(0, 300, 400, 200) });
+        diagram.Add(new DiagramNode { Id = "inner", Type = "rail", Bounds = new DiagramRect(20, 350, 100, 10), ParentId = "vpc" });
+        var rejected = new List<DiagramCommitRejectedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram).Add(p => p.CommitRejected, rejected.Add));
+
+        var across = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["rail"], new DiagramPoint(30, 0), false, null, null, cut.Instance.ScriptVersion, 0));
+        var down = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["rail", "box"], new DiagramPoint(0, 10), false, null, null, cut.Instance.ScriptVersion, across.Rejections));
+        var team = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["team"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, down.Rejections));
+        var group = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["vpc"], new DiagramPoint(0, 40), false, null, null, cut.Instance.ScriptVersion, team.Rejections));
+        var both = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["vpc", "inner"], new DiagramPoint(0, 10), false, null, null, cut.Instance.ScriptVersion, group.Rejections));
+
+        Assert.True(across.Accepted);
+        Assert.False(down.Accepted);
+        Assert.False(team.Accepted);
+        Assert.True(group.Accepted);
+        Assert.True(both.Accepted);
+        Assert.Equal(2, rejected.Count);
+        Assert.All(rejected, static x => Assert.Equal(DiagramReasonKind.Permission, x.Reason.Kind));
+        Assert.Equal(new DiagramRect(30, 100, 100, 10), ((DiagramBox)diagram.Find("rail")!).Bounds);
+        Assert.Equal(new DiagramRect(20, 400, 100, 10), ((DiagramBox)diagram.Find("inner")!).Bounds);
+
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["rail", "lift", "box"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.AlignTop));
+        await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.AlignLeft));
+
+        Assert.Equal(new DiagramRect(30, 100, 100, 10), ((DiagramBox)diagram.Find("rail")!).Bounds);
+        Assert.Equal(new DiagramRect(300, 0, 10, 100), ((DiagramBox)diagram.Find("lift")!).Bounds);
+        Assert.Equal(new DiagramRect(30, 0, 100, 50), ((DiagramBox)diagram.Find("box")!).Bounds);
+    }
+
+    [Fact]
     public async Task DistributingBoxesOutOfTheRangeIsRejected()
     {
         var diagram = new Diagram(Schema);

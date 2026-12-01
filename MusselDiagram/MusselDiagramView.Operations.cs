@@ -78,7 +78,8 @@ public sealed partial class MusselDiagramView
             () =>
             {
                 var reason = CheckMove(ids, offset, startVersion) ?? (reparent ? CheckParent(ids, parentId) : null) ??
-                    (StayRules.Allows(Snapshot, Diagram.Index, ids, offset) ? null : Reason(DiagramReasonKind.Nesting));
+                    (StayRules.Allows(Snapshot, Diagram.Index, ids, offset) ? null : Reason(DiagramReasonKind.Nesting)) ??
+                    (StayRules.AllowsAxis(Snapshot, Diagram.Index, ids, offset) ? null : Reason(DiagramReasonKind.Permission));
                 var node = ids.Length == 1 ? Snapshot.Find(ids[0]) as DiagramNode : null;
                 if ((reason is null) && (attachment is not null))
                 {

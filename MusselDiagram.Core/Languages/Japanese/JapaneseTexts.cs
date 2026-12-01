@@ -50,6 +50,7 @@ public static class JapaneseTexts
             ["Undo"] = "元に戻す",
             ["Redo"] = "やり直す",
             ["Delete"] = "削除",
+            ["DeleteAndReconnect"] = "つないだまま削除",
             ["Cut"] = "切り取り",
             ["Copy"] = "コピー",
             ["Paste"] = "貼り付け",

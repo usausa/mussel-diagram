@@ -1,5 +1,8 @@
 namespace MusselDiagram;
 
+using System.Collections.Immutable;
+using System.Text.Json;
+
 public sealed class CommandTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()
@@ -177,6 +180,112 @@ public sealed class CommandTests : BunitContext
     }
 
     [Fact]
+    public async Task DeletingAndReconnectingJoinsWhatCameInToWhatWentOutAsOneChange()
+    {
+        var diagram = new Diagram(StepSchema);
+        foreach (var id in new[] { "a", "b", "c", "d", "e" })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = "step", Bounds = new DiagramRect(id[0] * 10, 0, 100, 50) });
+        }
+
+        diagram.Connect(Step("ab", "a", "b") with { Label = "go", Texts = ImmutableDictionary<string, string>.Empty.Add("note", "first"), Data = JsonElement.Parse("7") });
+        diagram.Connect(Step("bc", "b", "c"));
+        diagram.Connect(Step("be", "b", "e"));
+        diagram.Connect(Step("cd", "c", "d"));
+        diagram.ClearHistory();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var commands = cut.Instance.Commands;
+        Assert.Equal(["Ctrl+Delete"], commands[DiagramCommands.DeleteAndReconnect].Keys);
+        Assert.Equal("Delete and reconnect", commands[DiagramCommands.DeleteAndReconnect].DisplayName);
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b", "c"]).AsTask());
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
+
+        Assert.False(diagram.Snapshot.Contains("b"));
+        Assert.False(diagram.Snapshot.Contains("c"));
+        var joined = diagram.Snapshot.Links.OrderBy(static x => x.Target.ElementId, StringComparer.Ordinal).ToList();
+        Assert.Equal([new DiagramLinkEnd("d", "in"), new DiagramLinkEnd("e", "in")], joined.Select(static x => x.Target));
+        Assert.All(joined, static x =>
+        {
+            Assert.Equal(new DiagramLinkEnd("a", "out"), x.Source);
+            Assert.Equal(("arrow", "go", "first", 7), (x.Type, x.Label, x.Texts["note"], ((JsonElement)x.Data!).GetInt32()));
+        });
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
+
+        Assert.Equal(["ab", "bc", "be", "cd"], diagram.Snapshot.Links.Select(static x => x.Id).Order(StringComparer.Ordinal));
+        Assert.True(diagram.Snapshot.Contains("c"));
+    }
+
+    [Fact]
+    public async Task DeletingAndReconnectingSkipsWhatTheRulesRefuseAndTheLinksBeingDeleted()
+    {
+        var diagram = new Diagram(StepSchema);
+        foreach (var (id, type) in new[] { ("a", "step"), ("f", "step"), ("c", "step"), ("s", "sink") })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = type, Bounds = new DiagramRect(id[0] * 10, 0, 100, 50) });
+        }
+
+        diagram.Connect(Step("ac", "a", "c"));
+        diagram.Connect(Step("fc", "f", "c"));
+        diagram.Connect(Step("cs", "c", "s"));
+        diagram.ClearHistory();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var commands = cut.Instance.Commands;
+
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
+        var joined = Assert.Single(diagram.Snapshot.Links);
+        Assert.Equal((new DiagramLinkEnd("a", "out"), new DiagramLinkEnd("s", "in")), (joined.Source, joined.Target));
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c", "ac"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
+        joined = Assert.Single(diagram.Snapshot.Links);
+        Assert.Equal((new DiagramLinkEnd("f", "out"), new DiagramLinkEnd("s", "in")), (joined.Source, joined.Target));
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c", "cs"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
+        Assert.Empty(diagram.Snapshot.Links);
+
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Delete));
+        Assert.Empty(diagram.Snapshot.Links);
+
+        cut.Render(static parameters => parameters.Add(static p => p.ConnectEnabled, false));
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        Assert.True(commands[DiagramCommands.Delete].IsEnabled);
+        Assert.False(commands[DiagramCommands.DeleteAndReconnect].IsEnabled);
+    }
+
+    [Fact]
+    public async Task DeletingAndReconnectingMakesOneLinkForTwoWaysToTheSameEnd()
+    {
+        var diagram = new Diagram(StepSchema);
+        foreach (var id in new[] { "a", "b", "c", "d", "e" })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = "step", Bounds = new DiagramRect(id[0] * 10, 0, 100, 50) });
+        }
+
+        foreach (var (source, target) in new[] { ("a", "b"), ("b", "c"), ("b", "d"), ("c", "e"), ("d", "e") })
+        {
+            diagram.Connect(Step(source + target, source, target) with { Type = "loose" });
+        }
+
+        diagram.ClearHistory();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b", "c", "d"]).AsTask());
+
+        await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
+
+        var joined = Assert.Single(diagram.Snapshot.Links);
+        Assert.Equal((new DiagramLinkEnd("a", "out"), new DiagramLinkEnd("e", "in"), "loose"), (joined.Source, joined.Target, joined.Type));
+    }
+
+    [Fact]
     public async Task DuplicatingCopiesTheSelectionNextToItAndKeepsTheCopy()
     {
         var diagram = CreateDiagram();
@@ -254,6 +363,96 @@ public sealed class CommandTests : BunitContext
         Assert.Equal(new DiagramRect(0, 0, 100, 50), ((DiagramBox)diagram.Find(pasted[0].IdMap["a"])!).Bounds);
         Assert.Equal(new DiagramRect(20, 20, 100, 50), ((DiagramBox)diagram.Find(pasted[1].IdMap["a"])!).Bounds);
         Assert.False(pasted[0].IsDuplicate);
+    }
+
+    [Fact]
+    public async Task PlacingElementsPastesThemCenteredAtThePointInTheGroupUnderIt()
+    {
+        var diagram = CreateDiagram();
+        diagram.Add(new DiagramGroup { Id = "g", Type = "vpc", Bounds = new DiagramRect(600, 0, 400, 300) });
+        diagram.ClearHistory();
+        var pasting = new List<DiagramPastingEventArgs>();
+        var pasted = new List<DiagramPastedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Pasting, pasting.Add)
+            .Add(p => p.Pasted, pasted.Add));
+        DiagramElement[] template =
+        [
+            new DiagramLink { Id = "yo", Type = "arrow", Source = new DiagramLinkEnd("y"), Target = new DiagramLinkEnd("o") },
+            new DiagramGroup { Id = "o", Type = "ring", Kind = DiagramGroupKind.Overlay, MemberIds = ["x", "y"] },
+            new DiagramNode { Id = "x", Type = "server", Bounds = new DiagramRect(20, 40, 100, 50), ParentId = "t" },
+            new DiagramLink { Id = "xy", Type = "arrow", Source = new DiagramLinkEnd("x"), Target = new DiagramLinkEnd("y") },
+            new DiagramNode { Id = "y", Type = "server", Bounds = new DiagramRect(300, 0, 100, 50), ParentId = "elsewhere" },
+            new DiagramGroup { Id = "u", Type = "vpc", Bounds = new DiagramRect(130, 40, 50, 60), ParentId = "t" },
+            new DiagramGroup { Id = "t", Type = "vpc", Bounds = new DiagramRect(0, 0, 200, 120), ParentId = "g" }
+        ];
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.PlaceAsync(template, new DiagramPoint(803, 148))));
+
+        var map = pasted[0].IdMap;
+        var group = Assert.IsType<DiagramGroup>(diagram.Find(map["t"]));
+        var x = Assert.IsType<DiagramNode>(diagram.Find(map["x"]));
+        var y = Assert.IsType<DiagramNode>(diagram.Find(map["y"]));
+        var link = Assert.IsType<DiagramLink>(diagram.Find(map["xy"]));
+        var overlay = Assert.IsType<DiagramGroup>(diagram.Find(map["o"]));
+        var toOverlay = Assert.IsType<DiagramLink>(diagram.Find(map["yo"]));
+        var inner = Assert.IsType<DiagramGroup>(diagram.Find(map["u"]));
+        Assert.Empty(map.Values.Intersect(["t", "u", "x", "y", "xy", "o", "yo"]));
+        Assert.Equal((new DiagramRect(600, 90, 200, 120), "g"), (group.Bounds, group.ParentId));
+        Assert.Equal((new DiagramRect(730, 130, 50, 60), group.Id), (inner.Bounds, inner.ParentId));
+        Assert.Equal((new DiagramRect(620, 130, 100, 50), group.Id), (x.Bounds, x.ParentId));
+        Assert.Equal((new DiagramRect(900, 90, 100, 50), "g"), (y.Bounds, y.ParentId));
+        Assert.Equal((x.Id, y.Id), (link.Source.ElementId, link.Target.ElementId));
+        Assert.Equal([x.Id, y.Id], overlay.MemberIds);
+        Assert.Equal((y.Id, overlay.Id), (toOverlay.Source.ElementId, toOverlay.Target.ElementId));
+        Assert.Equal([group.Id, y.Id, overlay.Id], cut.Instance.SelectedIds);
+        Assert.False(pasting[0].IsDuplicate);
+        Assert.False(pasted[0].IsDuplicate);
+
+        diagram.Undo();
+        Assert.Equal(["g"], diagram.Snapshot.Groups.Select(static x => x.Id));
+        Assert.Equal(["a", "b", "n"], diagram.Snapshot.Nodes.Select(static x => x.Id));
+        Assert.Equal(["ab"], diagram.Snapshot.Links.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public async Task PlacingWithoutAPointUsesTheMiddleOfTheView()
+    {
+        var diagram = CreateDiagram();
+        var pasting = new List<DiagramPastingEventArgs>();
+        var rejected = new List<DiagramCommitRejectedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Pasting, e =>
+            {
+                pasting.Add(e);
+                e.Cancel = pasting.Count == 2;
+            })
+            .Add(p => p.CommitRejected, rejected.Add));
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -1000, 0, 200, 200));
+        DiagramElement[] template =
+        [
+            new DiagramNode { Id = "s", Type = "server", Bounds = new DiagramRect(0, 0, 100, 50), ParentId = "r" },
+            new DiagramGroup { Id = "r", Type = "vpc", Bounds = new DiagramRect(0, 0, 100, 100) }
+        ];
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.PlaceAsync(template)));
+        var placed = Assert.IsType<DiagramGroup>(diagram.Find(Assert.Single(cut.Instance.SelectedIds)));
+        Assert.Equal(new DiagramRect(1030, 30, 140, 140), placed.Bounds);
+        Assert.Null(placed.ParentId);
+        Assert.Equal(new DiagramRect(1050, 70, 100, 50), Assert.Single(diagram.Snapshot.Nodes, x => x.ParentId == placed.Id).Bounds);
+
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.PlaceAsync(template)));
+        Assert.Equal(DiagramOperation.Paste, Assert.Single(rejected).Operation);
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.PlaceAsync([])));
+        Assert.Equal(4, diagram.Snapshot.Nodes.Length);
+
+        cut.Render(static parameters => parameters.Add(static p => p.ReadOnly, true));
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.PlaceAsync(template)));
+        Assert.Equal(4, diagram.Snapshot.Nodes.Length);
+        Assert.Equal(2, pasting.Count);
+        await Assert.ThrowsAsync<DiagramException>(() => cut.Instance.PlaceAsync([.. template, new DiagramLink { Id = "l", Type = "arrow", Source = new DiagramLinkEnd("s"), Target = new DiagramLinkEnd("a") }]));
     }
 
     [Fact]
@@ -384,6 +583,28 @@ public sealed class CommandTests : BunitContext
         Assert.Equal("server", item.GetAttribute("data-mussel-type"));
         Assert.True(item.HasAttribute("data-disabled"));
     }
+
+    private static readonly DiagramSchema StepSchema = new()
+    {
+        NodeTypes =
+        [
+            new DiagramNodeType
+            {
+                Name = "step",
+                Ports =
+                [
+                    new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, Side = DiagramSide.Left },
+                    new DiagramPortDefinition { Id = "out", Direction = DiagramPortDirection.Out, Side = DiagramSide.Right }
+                ]
+            },
+            new DiagramNodeType { Name = "sink", Ports = [new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, Side = DiagramSide.Left, MaxLinks = 1 }] }
+        ],
+        LinkTypes = [new DiagramLinkType { Name = "arrow" }, new DiagramLinkType { Name = "loose", AllowDuplicate = true }],
+        DefaultLinkType = "arrow"
+    };
+
+    private static DiagramLink Step(string id, string source, string target) =>
+        new() { Id = id, Type = "arrow", Source = new DiagramLinkEnd(source, "out"), Target = new DiagramLinkEnd(target, "in") };
 
     private static Diagram CreateDiagram()
     {

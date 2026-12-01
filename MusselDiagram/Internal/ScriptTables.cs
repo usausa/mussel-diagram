@@ -227,6 +227,12 @@ internal static class ScriptTables
             Children = group?.AllowedChildren is { } children ? [.. children] : null,
             TopLevel = type.TopLevel,
             Stay = type.StayInParent,
+            Axis = type.MoveAxis switch
+            {
+                DiagramMoveAxis.Horizontal => "x",
+                DiagramMoveAxis.Vertical => "y",
+                _ => null
+            },
             Attachable = type is DiagramNodeType { Attachable: true },
             DarkIcon = (look.Icon is { } reference) && context.HasDarkIcon(reference),
             Max = type.MaxCount,

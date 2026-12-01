@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
-    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, checkConnection, canNest, searchTypes, placeBeside,
+    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox,
@@ -276,6 +276,62 @@ test('resizing keeps the minimum size and the children inside', () => {
     assert.deepEqual(limitResize(edges, 'nw', { minW: 20, minH: 20, inner: null }), { x: 80, y: 80, w: 20, h: 20 });
     const inner = { left: 10, top: 10, right: 70, bottom: 70 };
     assert.deepEqual(limitResize(resizeEdges({ x: 0, y: 0, w: 100, h: 100 }, 'e', -60, 0), 'e', { minW: 10, minH: 10, inner }), { x: 0, y: 0, w: 70, h: 100 });
+});
+
+test('shift keeps a move on the axis it moves most along unless the type fixes one', () => {
+    assert.deepEqual(moveLock(30, 10, null, false), { x: false, y: false });
+    assert.deepEqual(moveLock(30, 10, null, true), { x: false, y: true });
+    assert.deepEqual(moveLock(10, -30, null, true), { x: true, y: false });
+    assert.deepEqual(moveLock(10, 10, null, true), { x: true, y: false });
+    assert.deepEqual(moveLock(10, 30, { x: false, y: true }, true), { x: false, y: true });
+    assert.deepEqual(moveLock(10, 30, { x: true, y: false }, false), { x: true, y: false });
+});
+
+test('the axis of a move comes from the moving boxes and the members of overlays', () => {
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [
+            { ...box('rail', 0, 0), type: 'rail' },
+            { ...box('lift', 200, 0), type: 'lift' },
+            { ...box('plain', 400, 0), type: 'plain' },
+            { ...box('group', 0, 200), kind: 'group', type: 'plain' },
+            { ...box('inner', 10, 210), type: 'rail', parent: 'group' },
+            { ...box('team', 0, 0), kind: 'overlay', type: 'plain', members: ['lift', 'plain'] },
+        ],
+        links: [],
+    });
+    const schema = { types: new Map([['rail', { axis: 'x' }], ['lift', { axis: 'y' }], ['plain', {}]]) };
+    assert.deepEqual(axisLock(table, schema, ['rail']), { x: false, y: true });
+    assert.deepEqual(axisLock(table, schema, ['team']), { x: true, y: false });
+    assert.deepEqual(axisLock(table, schema, ['rail', 'team']), { x: true, y: true });
+    assert.deepEqual(axisLock(table, schema, ['plain', 'group']), { x: false, y: false });
+    assert.deepEqual(axisLock(table, schema, ['group', 'inner']), { x: false, y: false });
+});
+
+test('a resize that keeps the ratio holds the corner or the edge across from the handle', () => {
+    const box = { x: 100, y: 100, w: 100, h: 50 };
+    const limits = { minW: 10, minH: 10, inner: null };
+    const resize = (handle, dx, dy) => {
+        const edges = resizeEdges(box, handle, dx, dy);
+        return aspectResize(box, handle, edges, limits, aspectAxis(box, handle, edges));
+    };
+    assert.deepEqual(resize('se', 100, 10), { x: 100, y: 100, w: 200, h: 100 });
+    assert.deepEqual(resize('se', 10, 50), { x: 100, y: 100, w: 200, h: 100 });
+    assert.deepEqual(resize('nw', -100, 0), { x: 0, y: 50, w: 200, h: 100 });
+    assert.deepEqual(resize('ne', 0, -50), { x: 100, y: 50, w: 200, h: 100 });
+    assert.deepEqual(resize('sw', -100, 0), { x: 0, y: 100, w: 200, h: 100 });
+    assert.deepEqual(resize('e', 100, 40), { x: 100, y: 100, w: 200, h: 100 });
+    assert.deepEqual(resize('w', -100, 0), { x: 0, y: 100, w: 200, h: 100 });
+    assert.deepEqual(resize('n', 30, -50), { x: 100, y: 50, w: 200, h: 100 });
+    assert.deepEqual(resize('s', 0, 50), { x: 100, y: 100, w: 200, h: 100 });
+});
+
+test('a resize that keeps the ratio stops at the minimum size and the children', () => {
+    const box = { x: 0, y: 0, w: 100, h: 50 };
+    assert.deepEqual(aspectResize(box, 'se', resizeEdges(box, 'se', -95, -45), { minW: 10, minH: 20, inner: null }, 'x'), { x: 0, y: 0, w: 40, h: 20 });
+    const inner = { left: 10, top: 10, right: 60, bottom: 45 };
+    assert.deepEqual(aspectResize(box, 'e', resizeEdges(box, 'e', -60, 0), { minW: 10, minH: 10, inner }, 'x'), { x: 0, y: 0, w: 90, h: 45 });
+    assert.deepEqual(aspectResize(box, 'nw', resizeEdges(box, 'nw', 80, 40), { minW: 10, minH: 10, inner }, 'x'), { x: 10, y: 5, w: 90, h: 45 });
 });
 
 test('connections follow the declared rules', () => {

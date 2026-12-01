@@ -125,6 +125,30 @@ body {
     background-color: var(--mussel-tooltip-border, #d0d7de);
 }
 
+.large-search {
+    width: 160px;
+    height: 26px;
+    padding: 0 8px;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    font-size: 13px;
+    background-color: var(--mud-palette-surface);
+    border: 1px solid var(--mussel-tooltip-border, #d0d7de);
+    border-radius: 0;
+}
+
+.large-search:focus {
+    border-color: var(--mud-palette-primary);
+    outline: none;
+}
+
+.large-search-count {
+    min-width: 3.5em;
+    color: var(--mud-palette-text-secondary);
+    font-size: 12px;
+    text-align: center;
+}
+
 .selection-buttons {
     display: flex;
     align-items: center;

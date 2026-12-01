@@ -74,6 +74,42 @@ internal static class Clipboard
         return new ClipboardContent([.. elements], [.. roots]);
     }
 
+    public static ClipboardContent? FromElements(IEnumerable<DiagramElement> elements, SchemaIndex index)
+    {
+        var list = elements.ToList();
+        var ids = list.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
+        var tree = new List<DiagramGroup>();
+        var nodes = new List<DiagramNode>();
+        var rest = new List<DiagramElement>();
+        foreach (var element in list)
+        {
+            switch (element)
+            {
+                case DiagramGroup { Kind: DiagramGroupKind.Tree } group:
+                    tree.Add(IsInside(group.ParentId) ? group : group with { ParentId = null });
+                    break;
+                case DiagramNode node:
+                    nodes.Add(IsInside(node.ParentId) ? node : node with { ParentId = null });
+                    break;
+                default:
+                    rest.Add(element);
+                    break;
+            }
+        }
+
+        var editor = new SnapshotEditor(DiagramSnapshot.Empty, index) { SkipRoutes = true };
+        foreach (var element in SnapshotEditor.TreeOrder(tree).Concat<DiagramElement>(nodes).Concat(rest.OrderBy(static x => x is DiagramGroup ? 0 : 1)))
+        {
+            editor.Add(element);
+        }
+
+        editor.Complete();
+        var snapshot = editor.Build(0);
+        return Copy(snapshot, index, snapshot.Groups.Cast<DiagramBox>().Concat(snapshot.Nodes).Where(static x => x.ParentId is null).Select(static x => x.Id));
+
+        bool IsInside(string? parentId) => (parentId is null) || ids.Contains(parentId);
+    }
+
     public static DiagramRect Bounds(ClipboardContent content)
     {
         var boxes = content.Elements.OfType<DiagramBox>().Where(static x => x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }).Select(static x => x.Bounds).ToList();

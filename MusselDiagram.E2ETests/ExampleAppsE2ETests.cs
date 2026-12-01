@@ -407,6 +407,130 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheLargeDiagramFindsNamesAndShowsEachMatch(string mode)
+    {
+        opened = await app.OpenAsync("large", mode);
+        var page = opened.Page;
+        var search = page.Locator("[data-action='search']");
+        var count = page.Locator("[data-action='search-count']");
+        var selected = opened.View.Locator("[data-selected]");
+        const string centered =
+            """
+            (id) => {
+                const shape = document.querySelector(`.mussel-diagram g[data-id='${id}'] > .mussel-diagram-shape`)?.getBoundingClientRect();
+                const view = document.querySelector('.mussel-diagram').getBoundingClientRect();
+                return !!shape && (Math.hypot((shape.x + (shape.width / 2)) - (view.x + (view.width / 2)), (shape.y + (shape.height / 2)) - (view.y + (view.height / 2))) < 2);
+            }
+            """;
+
+        await search.FillAsync("ﾌﾟﾘﾝﾀｰ 0");
+        await Expect(count).ToHaveTextAsync("0 / 20");
+        await search.PressAsync("Enter");
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n003");
+        await Expect(count).ToHaveTextAsync("1 / 20");
+        await page.WaitForFunctionAsync(centered, "n003");
+        await search.PressAsync("Enter");
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n068");
+        await Expect(count).ToHaveTextAsync("2 / 20");
+        await page.WaitForFunctionAsync(centered, "n068");
+        await search.PressAsync("Shift+Enter");
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n003");
+        await search.PressAsync("Shift+Enter");
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n063");
+        await Expect(count).ToHaveTextAsync("20 / 20");
+        await search.PressAsync("Enter");
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n003");
+        await page.Locator("[data-action='search-previous']").ClickAsync();
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n063");
+        await page.Locator("[data-action='search-next']").ClickAsync();
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n003");
+
+        await search.FillAsync("りんたー 00");
+        await Expect(count).ToHaveTextAsync("0 / 2");
+        await search.PressAsync("Shift+Enter");
+        await Expect(selected).ToHaveAttributeAsync("data-id", "n008");
+        await Expect(count).ToHaveTextAsync("2 / 2");
+        await search.FillAsync("pc 00");
+        await Expect(count).ToHaveTextAsync("0 / 2");
+        await search.FillAsync(" 経理部 ");
+        await Expect(count).ToHaveTextAsync("0 / 2");
+        await search.PressAsync("Enter");
+        await Expect(selected).ToHaveAttributeAsync("data-id", "section2");
+        await page.WaitForFunctionAsync(centered, "section2");
+        await search.FillAsync("ない名前");
+        await Expect(count).ToHaveTextAsync("0");
+        await Expect(page.Locator("[data-action='search-next']")).ToBeDisabledAsync();
+        await search.FillAsync(" ");
+        await Expect(count).ToHaveTextAsync(string.Empty);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DeletingAStepAndReconnectingJoinsTheStepsAroundIt(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var view = opened.View;
+        var page = opened.Page;
+        var links = view.Locator("g.mussel-diagram-link");
+        var fetch = view.Locator("g.mussel-diagram-node[data-id='fetch']");
+        await Expect(links).ToHaveCountAsync(7);
+        string[] known = ["start-fetch", "fetch-check", "check-agent", "check-idle", "agent-reply", "agent-model", "agent-stock"];
+
+        await ClickAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape");
+        await page.Keyboard.PressAsync("Control+Delete");
+
+        await Expect(fetch).ToHaveCountAsync(0);
+        await Expect(links).ToHaveCountAsync(6);
+        var gaps = await view.EvaluateAsync<double[]>(
+            """
+            (root, known) => {
+                const path = [...root.querySelectorAll('g.mussel-diagram-link')].find((g) => !known.includes(g.getAttribute('data-id'))).querySelector('.mussel-diagram-link-hit');
+                const matrix = path.getScreenCTM();
+                const screen = (point) => ({ x: (matrix.a * point.x) + (matrix.c * point.y) + matrix.e, y: (matrix.b * point.x) + (matrix.d * point.y) + matrix.f });
+                const center = (selector) => {
+                    const box = root.querySelector(selector).getBoundingClientRect();
+                    return { x: box.x + (box.width / 2), y: box.y + (box.height / 2) };
+                };
+                const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+                return [
+                    gap(screen(path.getPointAtLength(0)), center("g.mussel-diagram-node[data-id='start'] circle.mussel-diagram-port[data-port='out']")),
+                    gap(screen(path.getPointAtLength(path.getTotalLength())), center("g.mussel-diagram-node[data-id='check'] circle.mussel-diagram-port[data-port='in']"))];
+            }
+            """,
+            known);
+        Assert.All(gaps, static x => Assert.InRange(x, 0, 3));
+
+        await page.Keyboard.PressAsync("Control+Z");
+        await Expect(fetch).ToHaveCountAsync(1);
+        await Expect(links).ToHaveCountAsync(7);
+        var (x, y) = await CenterAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape");
+        await page.Mouse.ClickAsync(x, y, new() { Button = MouseButton.Right });
+        await page.Locator(".mud-popover-open .diagram-menu [data-command='DeleteAndReconnect']").ClickAsync();
+        await Expect(fetch).ToHaveCountAsync(0);
+        await Expect(links).ToHaveCountAsync(6);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheBusbarsOfTheSingleLineDiagramMoveOnlyAcross(string mode)
+    {
+        opened = await app.OpenAsync("electric", mode);
+        var page = opened.Page;
+        var bus = opened.View.Locator("g.mussel-diagram-node[data-id='hv-bus']");
+        await Expect(bus).ToHaveAttributeAsync("transform", "translate(0,416)");
+        var box = await bus.Locator(":scope > .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The bus is not shown.");
+        var (x, y) = (box.X + (box.Width / 3), box.Y + (box.Height / 2));
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 60, y + 50, new() { Steps = 10 });
+        await page.Mouse.UpAsync();
+
+        await Expect(bus).ToHaveAttributeAsync("transform", new Regex(@"^translate\([1-9][0-9.]*,416\)$"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheSingleLineDiagramConnectsOnlyTheSameVoltage(string mode)
     {
         opened = await app.OpenAsync("electric", mode);

@@ -7,6 +7,7 @@
         <div class="diagram-actions">
             <InputFile OnChange="ImportAsync" accept=".zip" class="diagram-import" data-action="import" />
             <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="Renumber" data-action="renumber">番号を振り直す</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="PlaceVpcAsync" data-action="place-vpc">VPC の雛形を置く</MudButton>
         </div>
         @if (message is not null)
         {

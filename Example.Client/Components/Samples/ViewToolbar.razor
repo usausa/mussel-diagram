@@ -82,6 +82,11 @@
             <MudMenuItem Label="JPEG" data-action="export-jpeg" OnClick="@(() => ExportImageAsync(DiagramImageFormat.Jpeg))" />
         </MudMenu>
     </div>
+    @if (ChildContent is not null)
+    {
+        <span class="view-toolbar-separator"></span>
+        <div class="view-toolbar-group">@ChildContent</div>
+    }
 </div>
 @if (message is not null)
 {

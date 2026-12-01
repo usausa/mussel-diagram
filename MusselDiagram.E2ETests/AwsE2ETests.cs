@@ -367,6 +367,32 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
         await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync(new Regex("ここには置けません|The element cannot be placed here"));
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheVpcTemplateIsPlacedInTheMiddleOfTheViewAsOneChange(string mode)
+    {
+        opened = await app.OpenAsync("aws", mode);
+        var view = opened.View;
+        var page = opened.Page;
+        var groups = view.Locator("g.mussel-diagram-group");
+        await Expect(groups).ToHaveCountAsync(10);
+        await Expect(view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+
+        await page.Locator("[data-action='place-vpc']").ClickAsync();
+
+        await Expect(groups).ToHaveCountAsync(17);
+        var placed = view.Locator("g.mussel-diagram-group[data-type='aws-vpc'][data-selected]");
+        await Expect(placed).Not.ToHaveAttributeAsync("data-id", "vpc");
+        await Expect(view.Locator("g.mussel-diagram-group[data-type='aws-public-subnet']")).ToHaveCountAsync(4);
+        var shape = await placed.Locator("> .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The VPC is not shown.");
+        var area = await view.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        Assert.InRange(Math.Abs((shape.X + (shape.Width / 2)) - (area.X + (area.Width / 2))), 0, 6);
+        Assert.InRange(Math.Abs((shape.Y + (shape.Height / 2)) - (area.Y + (area.Height / 2))), 0, 6);
+
+        await page.Locator("[data-action='undo']").ClickAsync();
+        await Expect(groups).ToHaveCountAsync(10);
+    }
+
     private static async Task<(float X, float Y)> CenterAsync(ILocator locator)
     {
         var box = await locator.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");

@@ -241,6 +241,31 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task AShiftMoveSplicesTheLinkUnderTheNode(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var links = opened.View.Locator("g.mussel-diagram-link");
+        await DragInAsync(opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']"), 120, 500);
+        var star = opened.View.Locator("g.mussel-diagram-node[data-selected]");
+        await Expect(star).ToHaveCountAsync(1);
+        var x = (await star.GetAttributeAsync("transform") ?? string.Empty).Split(',')[0];
+
+        var page = opened.Page;
+        var (left, top) = await OriginAsync();
+        await page.Keyboard.DownAsync("Shift");
+        await page.Mouse.MoveAsync((float)left + 120, (float)top + 500);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 320, (float)top + 180, new() { Steps = 12 });
+        await Expect(opened.View.Locator("g.mussel-diagram-link[data-split-target]")).ToHaveCountAsync(1);
+        await page.Mouse.UpAsync();
+        await page.Keyboard.UpAsync("Shift");
+
+        await Expect(links).ToHaveCountAsync(8);
+        await Expect(star).ToHaveAttributeAsync("transform", new Regex($"^{Regex.Escape(x)},"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TryingASpliceKeepsTheOrderOfOverlappingNodes(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);

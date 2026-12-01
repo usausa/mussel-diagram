@@ -235,7 +235,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Nesting | Allowed parent types, whether it can be at the top level, whether it stays inside its parent, whether a node can be on the frame of its parent (Nesting rules) | Nodes, groups |
 | Counts | Maximum count, required, undeletable (Counts and permissions) | Nodes, groups, shared items |
 | Start | Start mark (Counts and permissions) | Nodes, groups |
-| Permissions | Select, move, resize, delete, connect, edit text | Nodes, groups, links |
+| Permissions | Select, move, resize, delete, connect, edit text, and for nodes and groups the axis a move goes along (`MoveAxis`, Selection and moving) | Nodes, groups, links |
 | Tooltip | A function that returns text from the data (Selection and moving) | Nodes, groups, links |
 | Groups only | Kind (tree or overlay), sizing (manual or to the contents), padding, header form (AWS architecture diagrams), allowed child or member types | Groups |
 | Links only | Line form, stub length, end markers, a replacement router (Link routes), and whether self, duplicate, cross-parent and cyclic links are allowed (Connection rules) | Links |
@@ -500,6 +500,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - The descendants of tree groups and the members of overlay groups move with the group (Model). Links follow their end elements; dragging a link alone does not move it
 - Dragging a label of a link moves it along and away from the line and selects the link; the labels at the same place move together. The link keeps the place, and the label follows the route when it changes. Esc cancels. Released over a node, which would hide it, the label goes back (`Nesting`). It needs the move permission of the link (a lock stops it) and `MoveEnabled`, and `ResetLabels` puts the labels of the selected links back
 - Elements that cannot move (lock, permissions) stay even when selected. An element that stays inside its parent moves only inside a manually sized parent, within its frame minus the padding of the type (Types and rules)
+- With Shift held, a move goes only along the axis of the larger movement from the press, which can switch while dragging. With an element of a type with `MoveAxis` (`Horizontal` or `Vertical`) in the selection, the whole selection moves only along that axis, by the same offset. Duplicates (Ctrl), pastes, elements moving with their parent group, and `Move` and `ArrangeAsync` of the API are not limited. The fixed axis neither snaps nor shows guides, and the group and the link to splice into are looked for where the elements go, not under the pointer (a node with `Attachable` does not snap onto a frame meanwhile). The commit refuses a move off the axis of a type (`Permission`). Align and distribute move such an element only along its axis
 - Snapping and guides work while moving (Snapping and guides). On release, the parent is decided again (Model) and the move is committed as one change (Commit and validation)
 - When the release will give a new parent, that group shows the drop target look while moving
 - While one node of a type with `Attachable` is dragged and the pointer is within 16 px on screen of the frame of a tree group that accepts it, the node snaps onto that frame and slides along it, and the group shows the drop target look. Released there, the node goes on the frame; released elsewhere, it moves as usual and comes off its frame. When several elements move, an element on a frame moves only with its parent and does not snap
@@ -513,7 +514,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - An element never gets smaller than the minimum size of its type, or 10 when the type has none. A tree group never gets smaller than the bounds of its children without the elements on its frame plus its padding. The children neither move nor change size, except that the elements on its frame follow it (Model)
 - Groups sized to their contents, overlay groups and elements on a frame show no handles
 - Ports follow by ratio. While resizing, the edges snap to the grid and the guides
-- Keeping the aspect ratio and locking an axis are planned for the next version
+- With Shift held, a resize keeps the aspect ratio of the element at the press. A corner handle keeps the opposite corner and follows the pointer on the axis that grows more. A side handle sets the size along its axis, and the other axis grows from the top or the left edge, as in draw.io. Only the edges of that axis snap, and the minimum size and the children of a tree group are kept with the ratio
 
 ### Align, distribute, order and lock
 
@@ -615,7 +616,7 @@ JS computes snapping and guides while dragging. They work for moving, resizing a
 
 - On each axis, snapping to elements comes first. On an axis that snapped to an element, the grid is not used
 - Snapping uses the position before snapping. A snapped position is never the base of the next check
-- While Alt is held, neither the grid nor other elements snap, and no guides show
+- While Alt is held, neither the grid nor other elements snap, and no guides show. Pressing or releasing Alt or Shift takes effect at once, without moving the pointer
 
 ## 🔗 Connecting
 
@@ -1053,7 +1054,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Command | Name | Keys |
 |---|---|---|
 | Undo, redo | `Undo`, `Redo` | Ctrl+Z; Ctrl+Y and Ctrl+Shift+Z |
-| Delete | `Delete` | Delete, Backspace |
+| Delete, delete and reconnect | `Delete`, `DeleteAndReconnect` | Delete, Backspace; Ctrl+Delete |
 | Cut, copy, paste | `Cut`, `Copy`, `Paste` | Ctrl+X, Ctrl+C, Ctrl+V |
 | Paste in place, duplicate | `PasteInPlace`, `Duplicate` | Ctrl+Shift+V, Ctrl+D |
 | Select all, clear selection | `SelectAll`, `ClearSelection` | Ctrl+A, Ctrl+Shift+A |
@@ -1078,7 +1079,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 
 - Deletes the selected elements. A tree group is deleted with its descendants, and the attached links are deleted in the same change. For an overlay group, only the group is deleted, and the members stay (Model)
 - Elements that cannot be deleted (lock, permissions, undeletable types) stay. A tree group with a descendant that cannot be deleted is not deleted. With nothing deletable, the command is disabled
-- Deleting a node in the middle and joining its neighbours is planned for the next version
+- Delete and reconnect deletes in the same way and joins the neighbours, as Node-RED does: for each link that enters the deleted elements from outside, a link goes from its start (with the port) to every end reached by following links through the deleted elements. A new link takes the type, label, texts, data and look of the entering link, while links the selection deletes are not followed. A link the connection rules refuse (port kinds, directions, counts, duplicates, cycles, `CanConnect`), checked after the deletion and the links made before it, is not made. It is one change and raises `Deleting` and `Deleted`, and it is disabled without `ConnectEnabled`
 
 ### Copy, cut and paste
 
@@ -1095,6 +1096,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 - `Pasting` and `Pasted` hold the mapping from the old to the new IDs. The app fixes references to other elements inside data by writing with `Merge` in `Pasted` (Undo)
 - Duplicate (`Duplicate`) copies the selected elements by the rules of copy and pastes them 2 grid spacings right and down, without changing the copy. `Pasting` and `Pasted` tell a duplicate by `IsDuplicate`. A drag with Ctrl also duplicates (Moving)
 - A paste with a position (the argument of `Paste`, or Ctrl+V while the pointer is over the view) puts the center of the copied elements at that position, on the grid. Their parent is the innermost tree group at that position that accepts all of them (as for moving), otherwise the top level. The next paste does not move further for it
+- `PlaceAsync` adds elements the app gives, such as a template, as a paste with a position does: new IDs, the center at the given position on the grid (the middle of the view without one), and the same parent, rules, `Pasting` and `Pasted` (not `IsDuplicate`), selection and one undo step. A parent outside the given elements is ignored, and the elements are checked as `Add` checks them
 
 ### Group and ungroup
 

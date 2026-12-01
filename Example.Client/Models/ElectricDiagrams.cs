@@ -327,6 +327,7 @@ public static class ElectricDiagrams
         Category = "bus",
         Size = new DiagramSize(WidthOf(name, 2), BusHeight),
         Permissions = DiagramPermissions.All & ~DiagramPermissions.Resize,
+        MoveAxis = DiagramMoveAxis.Horizontal,
         Look = new DiagramLook { Fill = "var(--example-electric-line)", Stroke = "none" },
         Slots = [new DiagramLabelSlot { Name = "name", Placement = DiagramLabelPlacement.Before, Width = 70, MaxLines = 2 }],
         DataType = ElectricJsonContext.Default.BusData,

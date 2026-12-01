@@ -60,6 +60,9 @@ public sealed partial class MusselDiagramView
     [Parameter]
     public EventCallback<DiagramPointerEventArgs> BackgroundDoubleClicked { get; set; }
 
+    public Task<bool> PlaceAsync(IEnumerable<DiagramElement> elements, DiagramPoint? at = null) =>
+        (Clipboard.FromElements(elements, Diagram.Index) is { } content) && Editable ? AddCopyAtAsync(content, at ?? Center) : Task.FromResult(false);
+
     internal async Task<ScriptCommitResult> CommitDropAsync(string type, DiagramRect bounds, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null)
     {
         var element = NewBox(type, bounds, parentId, value);
@@ -339,10 +342,10 @@ public sealed partial class MusselDiagramView
     private async Task CutAsync(DiagramCommandContext context)
     {
         await CopyAsync(context).ConfigureAwait(true);
-        await DeleteAsync(context.SelectedIds, true).ConfigureAwait(true);
+        await DeleteAsync(context.SelectedIds, true, false).ConfigureAwait(true);
     }
 
-    private Task DeleteAsync(IEnumerable<string> selection, bool isCut)
+    private Task DeleteAsync(IEnumerable<string> selection, bool isCut, bool reconnect)
     {
         var index = Diagram.Index;
         string[] selected = [.. selection];
@@ -353,6 +356,7 @@ public sealed partial class MusselDiagramView
         }
 
         ImmutableArray<string> removed = [];
+        ImmutableArray<DiagramLink> added = [];
         return RunCommandAsync(
             DiagramOperation.Delete,
             () =>
@@ -369,6 +373,7 @@ public sealed partial class MusselDiagramView
                     return new DiagramReason(DiagramReasonKind.App, result.Reason);
                 }
 
+                added = reconnect ? Reconnection.Links(Snapshot, index, ids, removed) : [];
                 return null;
             },
             async () =>
@@ -377,7 +382,14 @@ public sealed partial class MusselDiagramView
                 await Deleting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Delete(ids)),
+            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            {
+                editor.Delete(ids);
+                foreach (var link in added)
+                {
+                    editor.Add(link);
+                }
+            }),
             snapshot => Deleted.InvokeAsync(new DiagramDeletedEventArgs(removed, isCut, snapshot)));
     }
 
@@ -390,9 +402,7 @@ public sealed partial class MusselDiagramView
 
         if (at is { } point)
         {
-            var center = Clipboard.Bounds(content).Center;
-            var grid = Diagram.Schema.GridSize;
-            return AddCopyAsync(content, new DiagramPoint(Snap(point.X - center.X, grid), Snap(point.Y - center.Y, grid)), false, PasteParent.Under(point));
+            return AddCopyAtAsync(content, point);
         }
 
         if (!inPlace)
@@ -417,7 +427,14 @@ public sealed partial class MusselDiagramView
         return AddCopyAsync(content, new DiagramPoint(step, step), true, default);
     }
 
-    private async Task AddCopyAsync(ClipboardContent content, DiagramPoint offset, bool isDuplicate, PasteParent parent)
+    private Task<bool> AddCopyAtAsync(ClipboardContent content, DiagramPoint point)
+    {
+        var center = Clipboard.Bounds(content).Center;
+        var grid = Diagram.Schema.GridSize;
+        return AddCopyAsync(content, new DiagramPoint(Snap(point.X - center.X, grid), Snap(point.Y - center.Y, grid)), false, PasteParent.Under(point));
+    }
+
+    private async Task<bool> AddCopyAsync(ClipboardContent content, DiagramPoint offset, bool isDuplicate, PasteParent parent)
     {
         PasteResult? pasted = null;
         var accepted = await RunCommandAsync(
@@ -446,6 +463,8 @@ public sealed partial class MusselDiagramView
         {
             await SelectAsync(pasted!.Selection).ConfigureAwait(true);
         }
+
+        return accepted;
     }
 
     private sealed record Splice(DiagramLink Link, DiagramLinkEnd In, DiagramLinkEnd Out, string NewLinkId);

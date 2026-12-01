@@ -430,6 +430,7 @@ const EDGE_ZONE = 40;
 const EDGE_SPEED = 16;
 const GRID_MINIMUM = 8;
 const MIN_SIZE = 10;
+const NO_SNAP = Object.freeze({ delta: 0, line: null });
 const MAX_CURVE_REACH = 1e12;
 const ROUTE_RANGE = 2e12;
 const GUIDE_EPSILON = 0.01;
@@ -962,6 +963,52 @@ export function limitResize(edges, handle, limits) {
         bottom = Math.max(bottom, top + limits.minH, inner ? inner.bottom : Number.NEGATIVE_INFINITY);
     }
     return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+export function moveLock(dx, dy, lock, shift) {
+    const fixed = { x: !!lock?.x, y: !!lock?.y };
+    if (shift && !fixed.x && !fixed.y) {
+        if (Math.abs(dx) > Math.abs(dy)) {
+            fixed.y = true;
+        } else {
+            fixed.x = true;
+        }
+    }
+    return fixed;
+}
+
+export function axisLock(table, schema, roots) {
+    const starts = new Set(roots.flatMap((id) => {
+        const box = table.boxes.get(id);
+        return box?.kind === 'overlay' ? (box.members ?? []) : [id];
+    }));
+    const axes = [...starts].map((id) => table.boxes.get(id)).filter((b) => b && !starts.has(b.parent)).map((b) => schema.types.get(b.type)?.axis);
+    return { x: axes.includes('y'), y: axes.includes('x') };
+}
+
+export function aspectAxis(box, handle, edges) {
+    if ((handle === 'n') || (handle === 's')) {
+        return 'y';
+    }
+    if ((handle === 'e') || (handle === 'w')) {
+        return 'x';
+    }
+    return ((edges.right - edges.left) / box.w) >= ((edges.bottom - edges.top) / box.h) ? 'x' : 'y';
+}
+
+export function aspectResize(box, handle, edges, limits, axis) {
+    const fromRight = handle.includes('w');
+    const fromBottom = handle.includes('n');
+    const ax = fromRight ? box.x + box.w : box.x;
+    const ay = fromBottom ? box.y + box.h : box.y;
+    const inner = limits.inner;
+    const needW = inner ? (fromRight ? ax - inner.left : inner.right - ax) : 0;
+    const needH = inner ? (fromBottom ? ay - inner.top : inner.bottom - ay) : 0;
+    const driven = axis === 'x' ? (edges.right - edges.left) / box.w : (edges.bottom - edges.top) / box.h;
+    const scale = Math.max(driven, limits.minW / box.w, limits.minH / box.h, needW / box.w, needH / box.h);
+    const w = box.w * scale;
+    const h = box.h * scale;
+    return { x: fromRight ? ax - w : ax, y: fromBottom ? ay - h : ay, w, h };
 }
 
 function resolvePoint(box, portId) {
@@ -2529,6 +2576,7 @@ class DiagramController {
         }
         this.drag.point = this.point(event);
         this.drag.alt = event.altKey;
+        this.drag.shift = event.shiftKey;
         this.requestFrame();
     }
 
@@ -2552,6 +2600,7 @@ class DiagramController {
         if (this.drag) {
             this.drag.point = this.point(event);
             this.drag.alt = event.altKey;
+            this.drag.shift = event.shiftKey;
             this.finishDrag();
         } else if (!press.consumed) {
             this.focusPressed(press);
@@ -3567,6 +3616,7 @@ class DiagramController {
             parent: canReparent ? [...parents][0] : undefined,
             rootTypes: rootBoxes.map((b) => b.type),
             stays: rootBoxes.filter((b, i) => types[i]?.stay && b.parent).map((b) => ({ box: b, parent: this.table.boxes.get(b.parent) })).filter((x) => x.parent && !this.schema.types.get(x.parent.type)?.content),
+            lock: axisLock(this.table, this.schema, roots),
         };
     }
 
@@ -3601,11 +3651,14 @@ class DiagramController {
     }
 
     updateMove(drag) {
-        let dx = drag.world.x - drag.startWorld.x;
-        let dy = drag.world.y - drag.startWorld.y;
+        const fixed = moveLock(drag.world.x - drag.startWorld.x, drag.world.y - drag.startWorld.y, drag.copy ? null : drag.lock, drag.shift);
+        const locked = fixed.x || fixed.y;
+        drag.at = locked ? { x: fixed.x ? drag.startWorld.x : drag.world.x, y: fixed.y ? drag.startWorld.y : drag.world.y } : drag.world;
+        let dx = drag.at.x - drag.startWorld.x;
+        let dy = drag.at.y - drag.startWorld.y;
         const rect = { x: drag.bounds.x + dx, y: drag.bounds.y + dy, w: drag.bounds.w, h: drag.bounds.h };
-        const snapX = this.snapAxisOrGrid(drag.lines.x, [rect.x, rect.x + (rect.w / 2), rect.x + rect.w], drag.anchor.x + dx, drag.alt);
-        const snapY = this.snapAxisOrGrid(drag.lines.y, [rect.y, rect.y + (rect.h / 2), rect.y + rect.h], drag.anchor.y + dy, drag.alt);
+        const snapX = fixed.x ? NO_SNAP : this.snapAxisOrGrid(drag.lines.x, [rect.x, rect.x + (rect.w / 2), rect.x + rect.w], drag.anchor.x + dx, drag.alt);
+        const snapY = fixed.y ? NO_SNAP : this.snapAxisOrGrid(drag.lines.y, [rect.y, rect.y + (rect.h / 2), rect.y + rect.h], drag.anchor.y + dy, drag.alt);
         dx += snapX.delta;
         dy += snapY.delta;
         for (const { box, parent } of drag.stays) {
@@ -3617,7 +3670,7 @@ class DiagramController {
             dx = Math.min(Math.max(dx, minX), Math.max(minX, maxX));
             dy = Math.min(Math.max(dy, minY), Math.max(minY, maxY));
         }
-        drag.attach = drag.attachable && !drag.copy ? this.frameNear(drag.world, drag.rootTypes[0], drag.moving) : null;
+        drag.attach = drag.attachable && !drag.copy && !locked ? this.frameNear(drag.world, drag.rootTypes[0], drag.moving) : null;
         if (drag.attach) {
             const box = this.table.boxes.get(drag.roots[0]);
             dx = drag.attach.x - (box.x + (box.w / 2));
@@ -3644,7 +3697,8 @@ class DiagramController {
     updateSplit(drag) {
         const root = drag.roots.length === 1 ? this.table.boxes.get(drag.roots[0]) : null;
         const rect = this.root.getBoundingClientRect();
-        const client = drag.point ? { x: drag.point.x + rect.left, y: drag.point.y + rect.top } : null;
+        const point = drag.at === drag.world ? drag.point : { x: (drag.at.x * this.view.zoom) + this.view.x, y: (drag.at.y * this.view.zoom) + this.view.y };
+        const client = point ? { x: point.x + rect.left, y: point.y + rect.top } : null;
         const split = !drag.copy && !drag.attach && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
             ? this.spliceAt(client, { ...root, x: root.x + drag.dx, y: root.y + drag.dy, parent: drag.canReparent && (drag.target !== undefined) ? drag.target : root.parent }, root.id)
             : null;
@@ -3684,7 +3738,7 @@ class DiagramController {
             drag.target = undefined;
             return;
         }
-        const group = this.boxAt(drag.world, (box) => (box.kind === 'group') && !drag.moving.has(box.id) && drag.rootTypes.every((type) => canNest(this.schema, type, box)));
+        const group = this.boxAt(drag.at, (box) => (box.kind === 'group') && !drag.moving.has(box.id) && drag.rootTypes.every((type) => canNest(this.schema, type, box)));
         const target = group?.id ?? null;
         const blocked = (target === null) && (drag.parent !== null) && !drag.rootTypes.every((type) => canNest(this.schema, type, null));
         if (blocked !== !!drag.nestBlocked) {
@@ -3894,12 +3948,13 @@ class DiagramController {
         const dx = drag.world.x - drag.startWorld.x;
         const dy = drag.world.y - drag.startWorld.y;
         const edges = resizeEdges(drag.box, drag.handle, dx, dy);
+        const driving = drag.shift ? aspectAxis(drag.box, drag.handle, edges) : null;
         drag.snappedX = false;
         drag.snappedY = false;
         const snapEdge = (lines, value) => this.snapAxisOrGrid(lines, [value], value, drag.alt);
         for (const [name, axis] of [['left', 'x'], ['right', 'x'], ['top', 'y'], ['bottom', 'y']]) {
             const moving = { left: 'w', right: 'e', top: 'n', bottom: 's' }[name];
-            if (!drag.handle.includes(moving)) {
+            if (!drag.handle.includes(moving) || (driving && (axis !== driving))) {
                 continue;
             }
             const snap = snapEdge(drag.lines[axis], edges[name]);
@@ -3908,7 +3963,7 @@ class DiagramController {
                 drag[axis === 'x' ? 'snappedX' : 'snappedY'] = true;
             }
         }
-        drag.rect = limitResize(edges, drag.handle, drag.limits);
+        drag.rect = driving ? aspectResize(drag.box, drag.handle, edges, drag.limits, driving) : limitResize(edges, drag.handle, drag.limits);
         const placed = new Map([[drag.id, { ...drag.box, ...drag.rect }]]);
         for (const [id, targets] of drag.attached) {
             const child = this.table.boxes.get(id);
@@ -4839,6 +4894,7 @@ class DiagramController {
     }
 
     onKeyDown(event) {
+        this.updateModifiers(event);
         if (this.picker?.element.contains(event.target) || this.bar?.element.contains(event.target)) {
             return;
         }
@@ -4894,8 +4950,17 @@ class DiagramController {
     }
 
     onKeyUp(event) {
+        this.updateModifiers(event);
         if (event.code === 'Space') {
             this.setSpace(false);
+        }
+    }
+
+    updateModifiers(event) {
+        if (this.drag && ((event.key === 'Shift') || (event.key === 'Alt'))) {
+            this.drag.shift = event.shiftKey;
+            this.drag.alt = event.altKey;
+            this.requestFrame();
         }
     }
 

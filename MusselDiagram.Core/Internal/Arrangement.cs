@@ -111,6 +111,7 @@ internal static class Arrangement
 
     private static void Add(List<(string Id, DiagramPoint Offset)> result, DiagramSnapshot snapshot, DiagramBox box, DiagramPoint offset, SchemaIndex index)
     {
+        offset = StayRules.LimitAxis(index.FindBoxType(box), offset);
         if (StayRules.Frame(snapshot, index, box) is { } frame)
         {
             offset = StayRules.Clamp(frame, box.Bounds, offset);

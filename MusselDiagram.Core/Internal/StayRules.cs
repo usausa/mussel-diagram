@@ -32,7 +32,44 @@ internal static class StayRules
         return new DiagramPoint(Math.Min(Math.Max(offset.X, minX), Math.Max(minX, maxX)), Math.Min(Math.Max(offset.Y, minY), Math.Max(minY, maxY)));
     }
 
+    public static DiagramPoint LimitAxis(DiagramBoxType? type, DiagramPoint offset) =>
+        type?.MoveAxis switch
+        {
+            DiagramMoveAxis.Horizontal => offset with { Y = 0 },
+            DiagramMoveAxis.Vertical => offset with { X = 0 },
+            _ => offset
+        };
+
     public static bool Allows(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> ids, DiagramPoint offset)
+    {
+        foreach (var box in Roots(snapshot, ids))
+        {
+            if ((Frame(snapshot, index, box) is { } frame) && Differs(Clamp(frame, box.Bounds, offset), offset))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool AllowsAxis(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> ids, DiagramPoint offset)
+    {
+        foreach (var box in Roots(snapshot, ids))
+        {
+            if (Differs(LimitAxis(index.FindBoxType(box), offset), offset))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Differs(DiagramPoint limited, DiagramPoint offset) =>
+        (Math.Abs(limited.X - offset.X) > Tolerance) || (Math.Abs(limited.Y - offset.Y) > Tolerance);
+
+    private static IEnumerable<DiagramBox> Roots(DiagramSnapshot snapshot, IEnumerable<string> ids)
     {
         var moving = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids)
@@ -50,19 +87,10 @@ internal static class StayRules
 
         foreach (var id in moving)
         {
-            if ((snapshot.Find(id) is not DiagramBox box) || ((box.ParentId is { } parentId) && moving.Contains(parentId)) ||
-                (Frame(snapshot, index, box) is not { } frame))
+            if ((snapshot.Find(id) is DiagramBox box) && ((box.ParentId is not { } parentId) || !moving.Contains(parentId)))
             {
-                continue;
-            }
-
-            var clamped = Clamp(frame, box.Bounds, offset);
-            if ((Math.Abs(clamped.X - offset.X) > Tolerance) || (Math.Abs(clamped.Y - offset.Y) > Tolerance))
-            {
-                return false;
+                yield return box;
             }
         }
-
-        return true;
     }
 }

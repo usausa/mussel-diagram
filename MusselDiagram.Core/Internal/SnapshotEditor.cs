@@ -1703,7 +1703,7 @@ internal sealed class SnapshotEditor
         list.Reset(order);
     }
 
-    private static List<DiagramGroup> TreeOrder(IReadOnlyList<DiagramGroup> groups)
+    internal static List<DiagramGroup> TreeOrder(IReadOnlyList<DiagramGroup> groups)
     {
         var tree = groups.Where(static x => x.Kind == DiagramGroupKind.Tree).ToList();
         var ids = tree.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);

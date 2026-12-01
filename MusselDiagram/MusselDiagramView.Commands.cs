@@ -55,7 +55,8 @@ public sealed partial class MusselDiagramView
         commands.Changed += (_, _) => selectionBar?.Refresh();
         Register(DiagramCommands.Undo, ["Ctrl+Z"], _ => Editable && Diagram.CanUndo, _ => RestoreAsync(true));
         Register(DiagramCommands.Redo, ["Ctrl+Y", "Ctrl+Shift+Z"], _ => Editable && Diagram.CanRedo, _ => RestoreAsync(false));
-        Register(DiagramCommands.Delete, ["Delete", "Backspace"], c => Editable && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false));
+        Register(DiagramCommands.Delete, ["Delete", "Backspace"], c => Editable && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false, false));
+        Register(DiagramCommands.DeleteAndReconnect, ["Ctrl+Delete"], c => Editable && ConnectEnabled && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false, true));
         Register(DiagramCommands.Cut, ["Ctrl+X"], c => Editable && Clipboard.CanCopy(Snapshot, c.SelectedIds) && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), CutAsync);
         Register(DiagramCommands.Copy, ["Ctrl+C"], c => Clipboard.CanCopy(Snapshot, c.SelectedIds), CopyAsync);
         Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (clipboard is not null), c => PasteAsync(false, c.Argument as DiagramPoint?));
