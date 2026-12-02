@@ -1041,6 +1041,11 @@ internal sealed class SnapshotEditor
 
         ValidateColor(id, look.Stroke);
         ValidateWidth(id, look.StrokeWidth);
+        if ((look.CornerRadius is { } radius) && !LookValues.IsWidth(radius))
+        {
+            throw new DiagramException($"The look of '{id}' has a corner radius that is not a finite number of zero or more.");
+        }
+
         if (((look.Dash is { } dash) && !LookValues.IsKnown(dash, LookValues.DashNames)) ||
             ((look.SourceMarker is { } source) && !LookValues.IsKnown(source, LookValues.MarkerNames)) ||
             ((look.TargetMarker is { } target) && !LookValues.IsKnown(target, LookValues.MarkerNames)) ||

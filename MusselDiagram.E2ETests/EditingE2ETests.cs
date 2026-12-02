@@ -128,6 +128,35 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     }
 
     [Fact]
+    public async Task TheDiagramAndThePaletteSearchShowTheFocusOfTheKeyboard()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var view = opened.View;
+        var search = page.Locator(".mussel-diagram-palette-search");
+
+        await view.ClickAsync(new() { Position = new() { X = 5, Y = 5 } });
+        await Expect(view).ToBeFocusedAsync();
+        await Expect(view).ToHaveCSSAsync("outline-style", "none");
+
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await Expect(view).ToBeFocusedAsync();
+        await Expect(view).ToHaveCSSAsync("outline-style", "solid");
+        await Expect(view).ToHaveCSSAsync("outline-color", "rgb(26, 115, 232)");
+
+        await search.FocusAsync();
+        await Expect(search).ToHaveCSSAsync("border-top-color", "rgb(26, 115, 232)");
+
+        var label = await view.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='四角']").BoundingBoxAsync() ?? throw new InvalidOperationException("The label is not shown.");
+        await page.Mouse.DblClickAsync(label.X + (label.Width / 2), label.Y + (label.Height / 2));
+        await Expect(view.Locator("textarea.mussel-diagram-text-editor")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(view).ToBeFocusedAsync();
+        await Expect(view).ToHaveCSSAsync("outline-style", "solid");
+    }
+
+    [Fact]
     public async Task APlacedNodeThatArrivesLaterLeavesTheFocusWhereItIs()
     {
         opened = await app.OpenAsync(string.Empty, "server");
@@ -271,7 +300,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         opened = await app.OpenAsync(string.Empty, mode);
         var page = opened.Page;
         var selected = opened.View.Locator("g.mussel-diagram-node[data-selected]");
-        var star = page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']");
+        var star = page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").First;
         await DragInAsync(star, 120, 500);
         await Expect(selected).ToHaveCountAsync(1);
         var back = await selected.GetAttributeAsync("data-id");

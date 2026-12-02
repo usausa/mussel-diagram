@@ -12,6 +12,10 @@ public sealed partial class MusselDiagramView
 
     private int pastes;
 
+    private IReadOnlyList<string> recentTypes = [];
+
+    private IReadOnlyList<string>? recentTypesParameter;
+
     [Parameter]
     public bool DropEnabled { get; set; } = true;
 
@@ -23,6 +27,15 @@ public sealed partial class MusselDiagramView
 
     [Parameter]
     public Func<string, string>? SearchNormalizer { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string>? RecentTypes { get; set; }
+
+    [Parameter]
+    public EventCallback<IReadOnlyList<string>> RecentTypesChanged { get; set; }
+
+    [Parameter]
+    public int RecentTypeCount { get; set; } = 5;
 
     [Parameter]
     public EventCallback<DiagramDroppingEventArgs> Dropping { get; set; }
@@ -59,6 +72,10 @@ public sealed partial class MusselDiagramView
 
     [Parameter]
     public EventCallback<DiagramPointerEventArgs> BackgroundDoubleClicked { get; set; }
+
+    internal event EventHandler? RecentUpdated;
+
+    internal IReadOnlyList<string> Recent { get; private set; } = [];
 
     public Task<bool> PlaceAsync(IEnumerable<DiagramElement> elements, DiagramPoint? at = null) =>
         (Clipboard.FromElements(elements, Diagram.Index) is { } content) && Editable ? AddCopyAtAsync(content, at ?? Center) : Task.FromResult(false);
@@ -101,8 +118,42 @@ public sealed partial class MusselDiagramView
                     }
                 }
             },
-            snapshot => Dropped.InvokeAsync(new DiagramDroppedEventArgs(element!.Id, type, bounds, parentId, value, split?.Link.Id, snapshot)),
+            async snapshot =>
+            {
+                await UseTypeAsync(type).ConfigureAwait(true);
+                await Dropped.InvokeAsync(new DiagramDroppedEventArgs(element!.Id, type, bounds, parentId, value, split?.Link.Id, snapshot)).ConfigureAwait(true);
+            },
             element?.Id).ConfigureAwait(true);
+    }
+
+    private void RefreshRecentTypes()
+    {
+        if (!ReferenceEquals(RecentTypes, recentTypesParameter))
+        {
+            recentTypesParameter = RecentTypes;
+            recentTypes = [.. (RecentTypes ?? []).Where(static x => !String.IsNullOrEmpty(x)).Distinct(StringComparer.Ordinal)];
+        }
+
+        var count = RecentTypeCount;
+        var recent = recentTypes.Count <= count ? recentTypes : [.. recentTypes.Take(count)];
+        if (!recent.SequenceEqual(Recent, StringComparer.Ordinal))
+        {
+            Recent = recent;
+            RecentUpdated?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private Task UseTypeAsync(string type)
+    {
+        var count = RecentTypeCount;
+        if ((count <= 0) || ((Recent.Count > 0) && String.Equals(Recent[0], type, StringComparison.Ordinal)))
+        {
+            return Task.CompletedTask;
+        }
+
+        recentTypes = [type, .. recentTypes.Where(x => !String.Equals(x, type, StringComparison.Ordinal)).Take(count - 1)];
+        RefreshRecentTypes();
+        return NotifyAsync(RecentTypesChanged, recentTypes);
     }
 
     internal Task<ScriptCommitResult> CommitTextAsync(string elementId, string slot, string text, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)

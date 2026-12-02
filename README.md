@@ -82,11 +82,13 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 
 | Part | Detail |
 |---|---|
-| Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-diagram-*` for the diagram, and the dark `mussel-dark` |
+| Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-diagram-*` for the diagram, the dark `mussel-dark`, and system colors in high contrast (forced colors) |
 | Types | Rectangles, ellipses, diamonds and paths, icons with forms for dark backgrounds, colors, strokes and dashes, presets, group headers and label slots with formats |
 | Templates | Razor templates for node types that need their own drawing |
-| Grid | Dots or lines behind the diagram |
-| States | Selection, connection candidates, drop targets, errors and warnings, and states and badges of the app as overlays |
+| Grid | Dots or lines behind the diagram, and page frames (`PageSize`) |
+| Background | SVG of the app in diagram coordinates under the elements, such as a floor plan (`Background`) |
+| Detail | Labels, ports and badges hidden below a zoom (`DetailZoom`) |
+| States | Selection, ports shown on hover or while connecting, connection candidates, drop targets, errors and warnings, and states and badges of the app as overlays |
 
 ## ✅ Supported features
 
@@ -94,10 +96,10 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 |---|---|
 | **Model** | Nodes, ports, links, tree groups, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
 | **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
-| **Editing** | Move, resize, connect and reconnect, Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, placing templates, deleting a step and joining its neighbours, group and ungroup, and text editing in place |
-| **Routes** | Orthogonal routes around obstacles, straight and curved lines, and a router that can be replaced |
+| **Editing** | Move, resize, connect and reconnect (also by a tool that draws links from the bodies of elements), Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, placing templates, deleting a step and joining its neighbours, group and ungroup, and text editing in place |
+| **Routes** | Orthogonal routes around obstacles, straight and curved lines, rounded corners, and a router that can be replaced |
 | **Layout** | Layered, tree, force and stack layouts in one undo step, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
-| **Palette** | Categories, search, dragging from the palette and from lists of the app, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown |
+| **Palette** | Categories, type descriptions, recently used types, search, dragging from the palette and from lists of the app, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown, and the comparison of two versions of a set |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection |
 | **Export** | SVG, PNG and JPEG, with images and fonts embedded |
 | **Touch** | Pan, pinch zoom, long press and dragging from the palette |
@@ -113,7 +115,7 @@ The icons are not included. Download them and place them in the Example:
 2. Extract the SVG files into `AwsIcons/` at the root of the repository. Git ignores the folder.
 3. Build and run the Example. The build copies the service, resource and group icons to the output folder, and the AWS page reads each icon when it is shown.
 
-A zip can also be chosen with the file button on the page.  
+A zip can also be chosen with the file button on the page. When it replaces the icons, the page tells how many icons were added and removed, and how many elements use the removed ones.  
 Copy `Example.Client/Models/AwsDiagrams.cs` to use the same group looks, arrows, numbered callouts and rules in an application.  
 
 ## 📖 API

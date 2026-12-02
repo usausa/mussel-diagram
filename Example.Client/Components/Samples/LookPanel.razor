@@ -44,6 +44,13 @@
                 <MudSelectItem Value="@item">@text</MudSelectItem>
             }
         </MudSelect>
+        <MudSelect T="string" Label="角丸" Value="@WidthOf(link.Look?.CornerRadius)" ValueChanged="@(v => ChangeLinks(x => x with { CornerRadius = ReadWidth(v) }))" data-field="link-corner-radius">
+            <MudSelectItem Value="@Keep">型のまま</MudSelectItem>
+            @foreach (var (value, text) in Radii)
+            {
+                <MudSelectItem Value="@value">@text</MudSelectItem>
+            }
+        </MudSelect>
     }
     @if (Boxes is [var box, ..])
     {

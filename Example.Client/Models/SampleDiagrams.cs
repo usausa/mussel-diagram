@@ -97,7 +97,8 @@ public static class SampleDiagrams
             new DiagramLinkType { Name = "two-way", DisplayName = "両矢印", SourceMarker = DiagramMarker.Arrow },
             new DiagramLinkType { Name = "dashed", DisplayName = "点線", Look = new DiagramLook { Dash = DiagramDash.Dashed } },
             new DiagramLinkType { Name = "straight", DisplayName = "直線", Form = DiagramLineForm.Straight },
-            new DiagramLinkType { Name = "curve", DisplayName = "曲線", Form = DiagramLineForm.Curved }
+            new DiagramLinkType { Name = "curve", DisplayName = "曲線", Form = DiagramLineForm.Curved },
+            new DiagramLinkType { Name = "rounded", DisplayName = "角丸", CornerRadius = 8 }
         ],
         DefaultLinkType = "arrow",
         IconSets =

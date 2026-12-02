@@ -1,5 +1,6 @@
 namespace MusselDiagram.E2ETests;
 
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using static Microsoft.Playwright.Assertions;
@@ -32,6 +33,8 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var names = await picker.Locator(".mussel-diagram-picker-item").EvaluateAllAsync<string[]>("items => items.map((x) => x.getAttribute('data-type'))");
         Assert.Equal(["rectangle", "ellipse", "diamond", "hexagon", "card", "star", "triangle", "pin", "frame", "group", "dashed"], names);
         await Expect(picker.Locator(".mussel-diagram-picker-item[data-type='diamond'] polygon.mussel-diagram-picker-shape")).ToHaveCountAsync(1);
+        await Expect(picker.Locator(".mussel-diagram-picker-item[data-type='diamond']")).ToHaveAttributeAsync("title", "ひし形");
+        await Expect(picker.Locator(".mussel-diagram-picker-description")).ToBeHiddenAsync();
 
         await opened.Page.Mouse.ClickAsync(4, 4);
         await Expect(picker).ToHaveCountAsync(0);
@@ -59,6 +62,130 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ThePickerShowsTheDescriptionOfTheChosenType(string mode)
+    {
+        opened = await app.OpenAsync("flow", mode);
+        var picker = opened.View.Locator(".mussel-diagram-picker");
+        var items = picker.Locator(".mussel-diagram-picker-item");
+        var description = picker.Locator(".mussel-diagram-picker-description");
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var lane = await opened.View.Locator("g.mussel-diagram-group[data-id='accounting'] > .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The lane is not shown.");
+        await opened.Page.Mouse.MoveAsync(lane.X + (lane.Width / 2), lane.Y + (lane.Height / 4));
+        await opened.View.FocusAsync();
+
+        await opened.Page.Keyboard.PressAsync("Control+Enter");
+
+        await Expect(picker).ToBeVisibleAsync();
+        await Expect(items.Nth(1)).ToBeVisibleAsync();
+        var first = await DescriptionOfAsync(items.Nth(0));
+        await Expect(description).ToHaveTextAsync(first);
+        await opened.Page.Keyboard.PressAsync("ArrowDown");
+        var second = await DescriptionOfAsync(items.Nth(1));
+        Assert.NotEqual(first, second);
+        await Expect(description).ToHaveTextAsync(second);
+        await picker.Locator("input").FillAsync("zzz");
+        await Expect(picker.Locator(".mussel-diagram-picker-empty")).ToBeVisibleAsync();
+        await Expect(description).ToBeHiddenAsync();
+
+        static async Task<string> DescriptionOfAsync(ILocator item)
+        {
+            var title = await item.GetAttributeAsync("title").ConfigureAwait(true) ?? string.Empty;
+            var parts = title.Split('\n', 2);
+            Assert.Equal(await item.TextContentAsync().ConfigureAwait(true), parts[0]);
+            return parts[1];
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ATypePlacedFromThePaletteLeadsThePalette(string mode)
+    {
+        opened = await app.OpenAsync("flow", mode);
+        var page = opened.Page;
+        var palette = page.Locator(".mussel-diagram-palette");
+        var nodes = opened.View.Locator("g.mussel-diagram-node");
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var count = await nodes.CountAsync();
+        await Expect(palette.Locator(".mussel-diagram-palette-header").First).ToHaveTextAsync("イベント");
+        var lane = await opened.View.Locator("g.mussel-diagram-group[data-id='accounting'] > .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The lane is not shown.");
+        var from = await palette.Locator(".mussel-diagram-palette-item[data-mussel-type='exclusive']").BoundingBoxAsync() ?? throw new InvalidOperationException("The gateway is not in the palette.");
+
+        await page.Mouse.MoveAsync(from.X + (from.Width / 2), from.Y + (from.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(lane.X + (lane.Width / 2), lane.Y + (lane.Height / 4), new() { Steps = 12 });
+        await page.Mouse.UpAsync();
+
+        await Expect(nodes).ToHaveCountAsync(count + 1);
+        await Expect(palette.Locator(".mussel-diagram-palette-header").First).ToHaveTextAsync("最近使ったもの");
+        await Expect(palette.Locator(".mussel-diagram-palette-item").First).ToHaveAttributeAsync("data-mussel-type", "exclusive");
+        await Expect(palette.Locator(".mussel-diagram-palette-item[data-mussel-type='exclusive']")).ToHaveCountAsync(2);
+    }
+
+    [Fact]
+    public async Task ATypePlacedFromThePickerLeadsThePickerWhileTheSearchIsEmpty()
+    {
+        opened = await OpenWithTheControllerAsync("flow");
+        var page = opened.Page;
+        var picker = opened.View.Locator(".mussel-diagram-picker");
+        var search = picker.Locator(".mussel-diagram-picker-search");
+        var items = picker.Locator(".mussel-diagram-picker-item");
+        var after = picker.Locator(".mussel-diagram-picker-after-recent");
+        var nodes = opened.View.Locator("g.mussel-diagram-node");
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var count = await nodes.CountAsync();
+        var lane = await opened.View.Locator("g.mussel-diagram-group[data-id='accounting'] > .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The lane is not shown.");
+        await page.Mouse.MoveAsync(lane.X + (lane.Width / 2), lane.Y + (lane.Height / 4));
+        await opened.View.FocusAsync();
+        await page.Keyboard.PressAsync("Control+Enter");
+        await Expect(items.First).ToHaveAttributeAsync("data-type", "end");
+        await Expect(after).ToHaveCountAsync(0);
+
+        await search.FillAsync("排他");
+        await search.PressAsync("Enter");
+        await Expect(nodes).ToHaveCountAsync(count + 1);
+        await Expect(page.Locator(".mussel-diagram-palette-item").First).ToHaveAttributeAsync("data-mussel-type", "exclusive");
+        await opened.View.FocusAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await page.WaitForFunctionAsync("() => [...window.diagramController.commandMap.values()].some((c) => (c.name === 'QuickAdd') && c.enabled)");
+        await page.Keyboard.PressAsync("Control+Enter");
+
+        await Expect(items.First).ToHaveAttributeAsync("data-type", "exclusive");
+        await Expect(after).ToHaveAttributeAsync("data-type", "end");
+        await Expect(after).ToHaveCSSAsync("border-top-width", "1px");
+        await search.FillAsync("分岐");
+        await Expect(items).ToHaveCountAsync(2);
+        await Expect(after).ToHaveCountAsync(0);
+        await search.FillAsync(string.Empty);
+        await Expect(after).ToHaveAttributeAsync("data-type", "end");
+        await page.EvaluateAsync(
+            """
+            () => {
+                const c = window.diagramController;
+                const setOptions = c.setOptions;
+                c.setOptions = function (options) {
+                    return setOptions.call(this, { ...options, hostSearch: true });
+                };
+                c.setOptions(c.options);
+                const invoke = c.dotnet.invokeMethodAsync;
+                window.searches = [];
+                c.dotnet.invokeMethodAsync = function (name, ...args) {
+                    if (name === 'SearchTypesAsync') {
+                        window.searches.push(args[0]);
+                    }
+                    return invoke.call(this, name, ...args);
+                };
+            }
+            """);
+        await search.FillAsync("分岐");
+        await Expect(items).ToHaveCountAsync(2);
+        await Expect(after).ToHaveCountAsync(0);
+        await search.FillAsync(string.Empty);
+        await Expect(after).ToHaveAttributeAsync("data-type", "end");
+        Assert.Equal("[\"分岐\",\"\"]", await page.EvaluateAsync<string>("() => JSON.stringify(window.searches)"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task RejectedPortsShowTheReasonWhileAndAfterDragging(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);
@@ -75,6 +202,186 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(opened.View.Locator(".mussel-diagram-reason")).ToBeVisibleAsync();
         await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-not-allowed"));
         await Expect(links).ToHaveCountAsync(7);
+    }
+
+    [Fact]
+    public async Task HiddenHoverPortsAreNotMarkedAsRejected()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const box of Array.isArray(item.boxes) ? item.boxes : []) { if (box.id === 'rect') { box.ports.find((port) => port.id === 'in').hover = true; } } }");
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
+
+        await DragAsync(430, 190, -100, 0, async () =>
+        {
+            await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(1).ConfigureAwait(true);
+            await opened.Page.WaitForTimeoutAsync(300).ConfigureAwait(true);
+            await Expect(opened.View.Locator("circle.mussel-diagram-port[data-not-allowed]")).ToHaveCountAsync(0).ConfigureAwait(true);
+            await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-not-allowed")).ConfigureAwait(true);
+        });
+
+        Assert.Equal(0, await opened.View.Locator(".mussel-diagram-reason").CountAsync());
+    }
+
+    [Fact]
+    public async Task AnItemThatCannotBePlacedFliesBackToItsPaletteItemAndTellsWhy()
+    {
+        opened = await OpenWithFlightsAsync("flow");
+        var page = opened.Page;
+        var ghost = page.Locator(".mussel-diagram-drag-ghost");
+        var reason = opened.View.Locator(".mussel-diagram-reason");
+
+        await DragATaskOutOfTheLanesAsync(async () => await Expect(reason).ToHaveTextAsync("ここには置けません").ConfigureAwait(true));
+
+        await page.WaitForFunctionAsync("() => window.flights.length === 1");
+        var flight = await page.EvaluateAsync<JsonElement>(
+            """
+            () => {
+                const { element, keyframes, options } = window.flights[0];
+                const item = document.querySelector(".mussel-diagram-palette-item[data-mussel-type='user-task']").getBoundingClientRect();
+                const [x, y] = keyframes.at(-1).translate.split(' ').map((value) => parseFloat(value));
+                return {
+                    dx: x - (item.left + (item.width / 2) - parseFloat(element.style.left)),
+                    dy: y - (item.top + (item.height / 2) - parseFloat(element.style.top)),
+                    duration: options.duration,
+                    easing: options.easing,
+                };
+            }
+            """);
+        Assert.InRange(flight.GetProperty("dx").GetDouble(), -0.5, 0.5);
+        Assert.InRange(flight.GetProperty("dy").GetDouble(), -0.5, 0.5);
+        Assert.Equal(200, flight.GetProperty("duration").GetDouble());
+        Assert.Equal("ease-out", flight.GetProperty("easing").GetString());
+        await Expect(ghost).ToBeVisibleAsync();
+        await Expect(reason).ToHaveTextAsync("ここには置けません");
+
+        await page.EvaluateAsync("() => window.flights[0].animation.finish()");
+        await Expect(ghost).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnItemFliesBackWithoutAReasonWhenTheDragIsCancelledOrEndsOutsideTheView(bool cancelled)
+    {
+        opened = await OpenWithFlightsAsync("flow");
+        var page = opened.Page;
+        var ghost = page.Locator(".mussel-diagram-drag-ghost");
+        var reason = opened.View.Locator(".mussel-diagram-reason");
+        var item = await page.Locator(".mussel-diagram-palette-item[data-mussel-type='user-task']").BoundingBoxAsync() ?? throw new InvalidOperationException("The task is not in the palette.");
+
+        await DragATaskOutOfTheLanesAsync(async () =>
+        {
+            await Expect(reason).ToHaveTextAsync("ここには置けません").ConfigureAwait(true);
+            if (cancelled)
+            {
+                await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
+            }
+            else
+            {
+                await page.Mouse.MoveAsync(item.X + (item.Width / 2), item.Y + (item.Height / 2), new() { Steps = 12 }).ConfigureAwait(true);
+            }
+        });
+
+        await page.WaitForFunctionAsync("() => window.flights.length === 1");
+        Assert.Equal(0, await reason.CountAsync());
+        await Expect(ghost).ToBeVisibleAsync();
+        await page.EvaluateAsync("() => window.flights[0].animation.cancel()");
+        await Expect(ghost).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnItemDoesNotFlyWithReducedMotionOrWithoutItsPaletteItem(bool reduced)
+    {
+        opened = await OpenWithFlightsAsync("flow");
+        var page = opened.Page;
+        if (reduced)
+        {
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        }
+
+        await DragATaskOutOfTheLanesAsync(reduced ? null : async () => await page.EvaluateAsync("() => { document.querySelector(\".mussel-diagram-palette-item[data-mussel-type='user-task']\").style.display = 'none'; }").ConfigureAwait(true));
+
+        await Expect(page.Locator(".mussel-diagram-drag-ghost")).ToHaveCountAsync(0);
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.flights.length"));
+    }
+
+    [Fact]
+    public async Task TheConnectToolStartsAtTheNearestPortThatCanStart()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const box of Array.isArray(item.boxes) ? item.boxes : []) { if (box.id === 'rect') { box.ports.find((port) => port.id === 'in').direction = 'both'; } } }");
+        var page = opened.Page;
+        var preview = opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link");
+        await page.Locator("[data-tool='connect']").ClickAsync();
+        await Expect(page.Locator("[data-tool='connect']")).ToHaveAttributeAsync("aria-pressed", "true");
+
+        await DragAsync(345, 190, 0, 200, async () =>
+        {
+            await Expect(preview).ToHaveAttributeAsync("d", new Regex("^M330,190")).ConfigureAwait(true);
+            await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
+        });
+        await DragAsync(415, 190, 0, 200, async () =>
+        {
+            await Expect(preview).ToHaveAttributeAsync("d", new Regex("^M430,190")).ConfigureAwait(true);
+            await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
+        });
+    }
+
+    [Theory]
+    [InlineData("box.connectable = false;")]
+    [InlineData("box.ports.find((port) => port.id === 'out').max = 0;")]
+    public async Task TheConnectToolLeavesAnElementThatCannotConnectAlone(string change)
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync($"(item) => {{ for (const box of Array.isArray(item.boxes) ? item.boxes : []) {{ if (box.id === 'rect') {{ {change} }} }} }}");
+        var page = opened.Page;
+        var rect = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
+        await page.Locator("[data-tool='connect']").ClickAsync();
+        await Expect(page.Locator("[data-tool='connect']")).ToHaveAttributeAsync("aria-pressed", "true");
+
+        await DragAsync(360, 190, 0, 200, async () => await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0).ConfigureAwait(true));
+        await page.WaitForTimeoutAsync(500);
+
+        await Expect(rect).ToHaveAttributeAsync("transform", "translate(330,160)");
+        await Expect(rect).Not.ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
+        await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ChangedPanBoundsMoveTheViewAtOnce()
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty);
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var before = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await opened.Page.EvaluateAsync("() => window.diagramController.setOptions({ ...window.diagramController.options, panBounds: { x: 2000, y: 2000, width: 3000, height: 3000 } })");
+
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", before);
+        Assert.True(await opened.Page.EvaluateAsync<bool>("() => { const view = window.diagramController.view; return (-view.x / view.zoom >= 2000) && (-view.y / view.zoom >= 2000); }"));
+    }
+
+    [Fact]
+    public async Task AChangedDetailZoomTakesEffectAtOnce()
+    {
+        opened = await OpenWithTheControllerAsync("large");
+        var stage = opened.View.Locator(".mussel-diagram-stage");
+        await Expect(stage).ToHaveClassAsync(new Regex("mussel-diagram-low-detail"));
+
+        await opened.Page.EvaluateAsync("() => window.diagramController.setOptions({ ...window.diagramController.options, detailZoom: 0 })");
+
+        await Expect(stage).Not.ToHaveClassAsync(new Regex("mussel-diagram-low-detail"));
+    }
+
+    [Fact]
+    public async Task ThePreviewLineIsRoundedLikeItsTypeWhileConnectingAndPlacing()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const type of Array.isArray(item.linkTypes) ? item.linkTypes : []) { type.radius = 8; } }");
+        var preview = opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link");
+
+        await DragAsync(430, 190, -130, 330, async () => await Expect(preview).ToHaveAttributeAsync("d", new Regex("Q")).ConfigureAwait(true));
+
+        await Expect(opened.View.Locator(".mussel-diagram-picker")).ToBeVisibleAsync();
+        await Expect(preview).ToHaveAttributeAsync("d", new Regex("Q"));
     }
 
     [Theory]
@@ -1829,6 +2136,24 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
             """,
             path);
 
+    private Task<SamplePage> OpenWithFlightsAsync(string path) =>
+        OpenWithInitScriptAsync(
+            """
+            (() => {
+                const animate = Element.prototype.animate;
+                window.flights = [];
+                Element.prototype.animate = function (keyframes, options) {
+                    const animation = animate.call(this, keyframes, options);
+                    if (this.classList.contains('mussel-diagram-drag-ghost')) {
+                        animation.pause();
+                        window.flights.push({ element: this, keyframes, options, animation });
+                    }
+                    return animation;
+                };
+            })();
+            """,
+            path);
+
     private async Task<SamplePage> OpenWithInitScriptAsync(string script, string path = "")
     {
         var page = await app.OpenBlankAsync().ConfigureAwait(true);
@@ -1836,6 +2161,23 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Page.GotoAsync($"{app.BaseAddress}render-mode/server?redirect={Uri.EscapeDataString($"/{path}")}").ConfigureAwait(true);
         await page.WaitForDiagramAsync().ConfigureAwait(true);
         return page;
+    }
+
+    private async Task DragATaskOutOfTheLanesAsync(Func<Task>? beforeRelease)
+    {
+        var page = opened!.Page;
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)").ConfigureAwait(true);
+        var from = await page.Locator(".mussel-diagram-palette-item[data-mussel-type='user-task']").BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The task is not in the palette.");
+        var view = await opened.View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
+        await page.Mouse.MoveAsync(from.X + (from.Width / 2), from.Y + (from.Height / 2)).ConfigureAwait(true);
+        await page.Mouse.DownAsync().ConfigureAwait(true);
+        await page.Mouse.MoveAsync(view.X + view.Width - 40, view.Y + 60, new() { Steps = 12 }).ConfigureAwait(true);
+        if (beforeRelease is not null)
+        {
+            await beforeRelease().ConfigureAwait(true);
+        }
+
+        await page.Mouse.UpAsync().ConfigureAwait(true);
     }
 
     private async Task DragAsync(float x, float y, float dx, float dy, Func<Task>? beforeRelease)

@@ -78,6 +78,8 @@ internal static class ScriptTables
         _ => "orthogonal"
     };
 
+    private static double? RadiusOrNull(double radius) => radius > 0 ? radius : null;
+
     private static bool EndsWithAdded<T>(DiagramChangedEventArgs change, ImmutableArray<T> boxes)
         where T : DiagramBox
     {
@@ -171,6 +173,7 @@ internal static class ScriptTables
             TargetPort = link.Target.PortId,
             Stub = type?.StubLength ?? LinkRouting.DefaultStubLength,
             Form = FormName(LinkRouting.FormOf(type, link.Look)),
+            Radius = RadiusOrNull(LinkRouting.RadiusOf(type, link.Look)),
             SourceCut = sourceCut,
             TargetCut = targetCut,
             Selectable = (permissions & DiagramPermissions.Select) != 0,
@@ -189,6 +192,7 @@ internal static class ScriptTables
         {
             Name = type.Name,
             Label = type.DisplayName ?? type.Name,
+            Description = String.IsNullOrWhiteSpace(type.Description) ? null : type.Description,
             Category = type.Category,
             CategoryLabel = TypeSearch.CategoryLabel(type, context.Index),
             Search = type.SearchWords.IsEmpty ? null : [.. type.SearchWords],
@@ -249,6 +253,7 @@ internal static class ScriptTables
         {
             Name = type.Name,
             Form = FormName(type.Form),
+            Radius = RadiusOrNull(LinkRouting.RadiusOf(type, null)),
             Stub = type.StubLength,
             SourceCut = sourceCut,
             TargetCut = targetCut,
@@ -296,7 +301,8 @@ internal static class ScriptTables
             Rejects = definition.Rejects is { } rejects ? [.. rejects] : null,
             LinkType = definition.LinkType,
             Label = definition.Label,
-            Hidden = definition.Visibility == DiagramPortVisibility.WhileConnecting
+            Hidden = definition.Visibility == DiagramPortVisibility.WhileConnecting,
+            Hover = definition.Visibility == DiagramPortVisibility.Hover
         };
     }
 

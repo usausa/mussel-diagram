@@ -14,7 +14,7 @@ const mismatches = [];
 for (const item of data.routes) {
     const { link } = item;
     const points = routeLink(link, table.boxes.get(link.source), table.boxes.get(link.target), link.grid);
-    const actual = toPath(points, link.form, link.sourceCut, link.targetCut);
+    const actual = toPath(points, link.form, link.sourceCut, link.targetCut, link.radius);
     if (actual !== item.expected) {
         mismatches.push({ kind: 'route', item, actual });
     }

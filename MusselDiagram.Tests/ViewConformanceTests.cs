@@ -2,6 +2,8 @@ namespace MusselDiagram;
 
 using System.Text.Json;
 
+using MusselDiagram.Internal;
+
 public sealed class ViewConformanceTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()
@@ -101,6 +103,47 @@ public sealed class ViewConformanceTests : BunitContext
         Assert.Equal("out", output.GetAttribute("data-direction"));
         Assert.False(output.HasAttribute("data-kind"));
         Assert.Contains("mussel-diagram-fill-hit", cut.Find("g[data-id='vpc']").ClassName, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PortsCarryWhenTheyAreShown()
+    {
+        var schema = new DiagramSchema
+        {
+            NodeTypes =
+            [
+                new DiagramNodeType
+                {
+                    Name = "event",
+                    Ports =
+                    [
+                        new DiagramPortDefinition { Id = "always", Side = DiagramSide.Top },
+                        new DiagramPortDefinition { Id = "connecting", Side = DiagramSide.Right, Visibility = DiagramPortVisibility.WhileConnecting },
+                        new DiagramPortDefinition { Id = "hover", Side = DiagramSide.Bottom, Visibility = DiagramPortVisibility.Hover }
+                    ]
+                }
+            ]
+        };
+        var diagram = new Diagram(schema);
+        diagram.Add(new DiagramNode { Id = "e", Type = "event", Bounds = new DiagramRect(0, 0, 40, 40) });
+
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Index));
+        var ports = table.GetProperty("boxes")[0].GetProperty("ports").EnumerateArray().ToDictionary(static x => x.GetProperty("id").GetString()!);
+        (bool Hidden, bool Hover) Marks(string id)
+        {
+            var port = cut.Find($"g[data-id='e'] circle[data-port='{id}']");
+            return (port.HasAttribute("data-hidden"), port.HasAttribute("data-hover"));
+        }
+
+        (bool Hidden, bool Hover) Script(string id) => (ports[id].GetProperty("hidden").GetBoolean(), ports[id].GetProperty("hover").GetBoolean());
+
+        Assert.Equal((false, false), Marks("always"));
+        Assert.Equal((true, false), Marks("connecting"));
+        Assert.Equal((false, true), Marks("hover"));
+        Assert.Equal((false, false), Script("always"));
+        Assert.Equal((true, false), Script("connecting"));
+        Assert.Equal((false, true), Script("hover"));
     }
 
     [Fact]
@@ -321,10 +364,47 @@ public sealed class ViewConformanceTests : BunitContext
     {
         Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
         Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.Tool, DiagramTool.Pan));
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.Tool, DiagramTool.Connect));
+
+        var tools = module.Invocations["attach"].Select(static x => ((JsonElement)x.Arguments[2]!).GetProperty("tool").GetString()).ToList();
+        Assert.Equal(["select", "pan", "connect"], tools);
+    }
+
+    [Fact]
+    public void ThePanBoundsGoToTheScript()
+    {
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.PanBounds, new DiagramRect(-10, 20, 300, 200)));
+
+        var defaults = (JsonElement)module.Invocations["attach"][0].Arguments[2]!;
+        var bounds = ((JsonElement)module.Invocations["attach"][1].Arguments[2]!).GetProperty("panBounds");
+        Assert.False(defaults.TryGetProperty("panBounds", out _));
+        Assert.Equal((-10d, 20d, 300d, 200d), (bounds.GetProperty("x").GetDouble(), bounds.GetProperty("y").GetDouble(), bounds.GetProperty("width").GetDouble(), bounds.GetProperty("height").GetDouble()));
+    }
+
+    [Theory]
+    [InlineData(0d, 0d, 0d, 200d)]
+    [InlineData(0d, 0d, 300d, 0d)]
+    [InlineData(Double.NaN, 0d, 300d, 200d)]
+    [InlineData(0d, Double.NaN, 300d, 200d)]
+    [InlineData(0d, 0d, Double.PositiveInfinity, 200d)]
+    [InlineData(0d, 0d, 300d, Double.PositiveInfinity)]
+    public void PanBoundsWithoutAFiniteAreaDoNotGoToTheScript(double x, double y, double width, double height)
+    {
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.PanBounds, new DiagramRect(x, y, width, height)));
+
+        Assert.False(((JsonElement)module.Invocations["attach"][0].Arguments[2]!).TryGetProperty("panBounds", out _));
+    }
+
+    [Fact]
+    public void TheDetailZoomGoesToTheScript()
+    {
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.DetailZoom, 0.5));
 
         var defaults = (JsonElement)module.Invocations["attach"][0].Arguments[2]!;
         var options = (JsonElement)module.Invocations["attach"][1].Arguments[2]!;
-        Assert.Equal(("select", "pan"), (defaults.GetProperty("tool").GetString(), options.GetProperty("tool").GetString()));
+        Assert.Equal((0d, 0.5), (defaults.GetProperty("detailZoom").GetDouble(), options.GetProperty("detailZoom").GetDouble()));
     }
 
     [Fact]

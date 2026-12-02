@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
-    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, placeBeside,
+    wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, limitView, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
+    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox,
@@ -152,6 +152,26 @@ test('links are routed the same way as in C#', () => {
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 300, 0)), 'orthogonal', 10, 10), 'M110,25L290,25');
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 403, 100), 10)), 'M100,25L250,25L250,125L403,125');
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 403, 100))), 'M100,25L251.5,25L251.5,125L403,125');
+});
+
+test('pan bounds keep the visible area inside them and center bounds that are smaller', () => {
+    const bounds = { x: 100, y: 50, width: 1000, height: 500 };
+    const inside = { zoom: 1, x: -300, y: -150 };
+    assert.deepEqual(limitView({ zoom: 1, x: 0, y: -100 }, 400, 300, bounds), { zoom: 1, x: -100, y: -100 });
+    assert.deepEqual(limitView({ zoom: 1, x: -900, y: -400 }, 400, 300, bounds), { zoom: 1, x: -700, y: -250 });
+    assert.deepEqual(limitView({ zoom: 0.25, x: 10, y: 10 }, 400, 300, bounds), { zoom: 0.25, x: 50, y: 75 });
+    assert.equal(limitView(inside, 400, 300, bounds), inside);
+    assert.equal(limitView(inside, 400, 300, null), inside);
+});
+
+test('a corner radius rounds each bend with a curve no longer than half of either side', () => {
+    const points = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 160, y: 50 }];
+    assert.equal(toPath(points, 'orthogonal', 0, 0, 10), 'M0,0L90,0Q100,0 100,10L100,40Q100,50 110,50L160,50');
+    assert.equal(toPath(points, 'orthogonal', 0, 0, 1000), 'M0,0L75,0Q100,0 100,25L100,25Q100,50 125,50L160,50');
+    assert.equal(toPath(points, 'orthogonal', 0, 20, 1000), 'M0,0L75,0Q100,0 100,25L100,30Q100,50 120,50L140,50');
+    assert.equal(toPath(points, 'orthogonal'), 'M0,0L100,0L100,50L160,50');
+    assert.equal(toPath(points, 'orthogonal', 0, 0, Number.NaN), 'M0,0L100,0L100,50L160,50');
+    assert.equal(toPath(points, 'curved', 0, 0, 10), 'M0,0C100,0 100,50 160,50');
 });
 
 test('a curve reaches out at most the range of boxes from its ends', () => {
@@ -378,13 +398,22 @@ test('nesting follows the allowed parents and children', () => {
     assert.equal(canNest(schema, 'web', null), true);
 });
 
-test('the type list is searched by words and ranked by the label', () => {
-    const types = [{ name: 'a', label: 'Web server' }, { name: 'b', label: 'Server', search: ['ec2'] }, { name: 'c', label: 'Database', category: 'storage', categoryLabel: 'Storage' }];
+test('the type list is searched by words, not by the description, and ranked by the label', () => {
+    const types = [{ name: 'a', label: 'Web server', description: 'Serves pages' }, { name: 'b', label: 'Server', search: ['ec2'] }, { name: 'c', label: 'Database', category: 'storage', categoryLabel: 'Storage' }];
     assert.deepEqual(searchTypes(types, 'server').map((t) => t.name), ['b', 'a']);
     assert.deepEqual(searchTypes(types, 'server\u0085').map((t) => t.name), ['b', 'a']);
     assert.deepEqual(searchTypes(types, 'ec2').map((t) => t.name), ['b']);
     assert.deepEqual(searchTypes(types, 'stor data').map((t) => t.name), ['c']);
+    assert.deepEqual(searchTypes(types, 'pages').map((t) => t.name), []);
     assert.equal(searchTypes(types, ' ').length, 3);
+});
+
+test('the recent types come first in the order of use and the others keep their order', () => {
+    const items = ['a', 'b', 'c', 'd'].map((name) => ({ type: { name } }));
+    const ordered = recentFirst(items, ['c', 'missing', 'a', 'c']);
+    assert.deepEqual(ordered.shown.map((x) => x.type.name), ['c', 'a', 'b', 'd']);
+    assert.equal(ordered.recent, 2);
+    assert.deepEqual(recentFirst(items, []), { shown: items, recent: 0 });
 });
 
 test('the type list is searched in capitals one letter at a time and split at the spaces of .NET', () => {

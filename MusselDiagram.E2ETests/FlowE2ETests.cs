@@ -39,6 +39,47 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheEventPortsShowWhileHoveredSelectedOrLookedForAsATarget(string mode)
+    {
+        await OpenAsync(mode);
+        var page = opened!.Page;
+        var view = opened.View;
+        var start = view.Locator("g.mussel-diagram-node[data-id='occur'] > circle.mussel-diagram-port[data-port='out']");
+        var end = view.Locator("g.mussel-diagram-node[data-id='paid'] > circle.mussel-diagram-port[data-port='in']");
+        var box = await view.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var (awayX, awayY) = (box.X + box.Width - 40, box.Y + 60);
+        await Expect(start).ToBeHiddenAsync();
+        await Expect(end).ToBeHiddenAsync();
+
+        var (x, y) = await CenterAsync("g.mussel-diagram-node[data-id='occur'] > .mussel-diagram-shape");
+        await page.Mouse.MoveAsync(x, y);
+        await Expect(start).ToBeVisibleAsync();
+        await Expect(end).ToBeHiddenAsync();
+        await page.Mouse.MoveAsync(awayX, awayY);
+        await Expect(start).ToBeHiddenAsync();
+
+        await page.Mouse.ClickAsync(x, y);
+        await page.Mouse.MoveAsync(awayX, awayY);
+        await Expect(start).ToBeVisibleAsync();
+        await ClickBackgroundAsync();
+        await Expect(start).ToBeHiddenAsync();
+
+        await page.Locator("[data-tool='connect']").ClickAsync();
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='budget'] > .mussel-diagram-shape")).ToHaveCSSAsync("cursor", "crosshair");
+        var (budgetX, budgetY) = await CenterAsync("g.mussel-diagram-node[data-id='budget'] > .mussel-diagram-shape");
+        await page.Mouse.MoveAsync(budgetX, budgetY);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(budgetX - 100, budgetY, new() { Steps = 6 });
+        await Expect(end).ToHaveAttributeAsync("data-revealed", string.Empty);
+        await Expect(end).ToBeVisibleAsync();
+        await Expect(start).ToBeHiddenAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await Expect(end).ToBeHiddenAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task LanesAreStackedAgainAfterAResizeAndAReorder(string mode)
     {
         await OpenAsync(mode);

@@ -3,6 +3,8 @@ namespace Example.Client.Components.Pages;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 
+using MudBlazor;
+
 public sealed partial class AwsPage
 {
     private const long MaxPackageSize = 256L * 1024 * 1024;
@@ -19,7 +21,11 @@ public sealed partial class AwsPage
 
     private double zoom = 1;
 
+    private DiagramIconSet? icons;
+
     private string? message;
+
+    private Severity severity = Severity.Warning;
 
     [Inject]
     private IAwsIconPackage Package { get; set; } = default!;
@@ -36,7 +42,8 @@ public sealed partial class AwsPage
             var paths = await Package.ListAsync(CancellationToken.None);
             if (paths.Count > 0)
             {
-                Apply(DiagramIconImport.FromFiles(paths, Package.ReadAsync, AwsDiagrams.Prefix, AwsDiagrams.Map));
+                Apply(DiagramIconImport.FromFiles(paths, Package.ReadAsync, AwsDiagrams.Prefix, AwsDiagrams.Map), 0);
+                StateHasChanged();
             }
         }
     }
@@ -49,6 +56,7 @@ public sealed partial class AwsPage
         }
 
         message = null;
+        severity = Severity.Warning;
         if (e.File.Size > MaxPackageSize)
         {
             message = String.Create(CultureInfo.InvariantCulture, $"{MaxPackageSize / (1024 * 1024)} MB を超える zip は読み込めません。");
@@ -72,11 +80,7 @@ public sealed partial class AwsPage
                 return;
             }
 
-            Apply(result.IconSet);
-            if (!result.Issues.IsEmpty)
-            {
-                message = String.Create(CultureInfo.InvariantCulture, $"アイコンの取り込みで {result.Issues.Length} 件の問題がありました。");
-            }
+            Apply(result.IconSet, result.Issues.Length);
         }
         catch (DiagramException)
         {
@@ -84,7 +88,44 @@ public sealed partial class AwsPage
         }
     }
 
-    private void Apply(DiagramIconSet icons) => diagram.Schema = AwsDiagrams.CreateSchema(icons);
+    private void Apply(DiagramIconSet next, int issues)
+    {
+        var previous = icons;
+        icons = next;
+        diagram.Schema = AwsDiagrams.CreateSchema(next);
+        var notes = new List<string>();
+        var warning = issues > 0;
+        if (previous is null)
+        {
+            var missing = AwsDiagrams.CountMissing(diagram.Snapshot, next);
+            if (missing > 0)
+            {
+                notes.Add(String.Create(CultureInfo.InvariantCulture, $"パッケージにないアイコンを使う要素が {missing} 個あります。"));
+                warning = true;
+            }
+        }
+        else
+        {
+            var changes = DiagramIconImport.Compare(previous, next);
+            notes.Add(changes.Added.IsEmpty && changes.Removed.IsEmpty
+                ? "アイコンの増減はありません。"
+                : String.Create(CultureInfo.InvariantCulture, $"アイコンが {changes.Added.Length} 個足され、{changes.Removed.Length} 個消えました。"));
+            if (!changes.Removed.IsEmpty)
+            {
+                var affected = AwsDiagrams.CountUsing(diagram.Snapshot, changes.Removed);
+                notes.Add(affected > 0 ? String.Create(CultureInfo.InvariantCulture, $"消えたアイコンを使う要素が {affected} 個あります。") : "消えたアイコンを使う要素はありません。");
+                warning |= affected > 0;
+            }
+        }
+
+        if (issues > 0)
+        {
+            notes.Add(String.Create(CultureInfo.InvariantCulture, $"アイコンの取り込みで {issues} 件の問題がありました。"));
+        }
+
+        message = notes.Count > 0 ? String.Concat(notes) : null;
+        severity = warning ? Severity.Warning : Severity.Info;
+    }
 
     private void Renumber() => AwsDiagrams.Renumber(diagram);
 

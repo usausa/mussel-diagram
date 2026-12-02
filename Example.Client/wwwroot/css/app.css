@@ -24,7 +24,7 @@ body {
 .layout-bar {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     padding: 8px 16px;
     background-color: #1a73e8;
     color: #ffffff;
@@ -46,14 +46,25 @@ body {
     gap: 4px;
 }
 
+.page-switch {
+    min-width: 0;
+    margin: -2px;
+    padding: 2px;
+    overflow-x: auto;
+    scrollbar-color: rgba(255, 255, 255, 0.6) transparent;
+    scrollbar-width: thin;
+}
+
 .mode-switch .mode,
 .page-switch .page {
-    padding: 4px 10px;
+    flex: none;
+    padding: 4px 8px;
     border: 1px solid rgba(255, 255, 255, 0.6);
     border-radius: 4px;
     color: #ffffff;
     font-size: 12px;
     text-decoration: none;
+    white-space: nowrap;
 }
 
 .mode-switch .mode.active,
@@ -508,6 +519,13 @@ body {
 
 .lineage-item:hover {
     background: rgba(127, 127, 127, 0.12);
+}
+
+.monitor-floor {
+    fill: none;
+    stroke: var(--example-node-stroke);
+    stroke-opacity: 0.35;
+    stroke-width: 8;
 }
 
 .example-monitor .mussel-diagram-state-warning > .mussel-diagram-shape {

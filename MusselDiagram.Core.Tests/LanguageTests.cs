@@ -57,6 +57,8 @@ public sealed class LanguageTests
 
         Assert.Equal("Rechercher", InCulture(culture, () => options.SearchPlaceholder));
         Assert.Equal("No matches", InCulture(culture, () => options.NoMatches));
+        Assert.Equal("Recently used", InCulture(culture, () => options.RecentTypes));
+        Assert.Equal("最近使ったもの", InCulture(Japanese, () => options.RecentTypes));
         Assert.Equal("The overlay group has no members.", InCulture(culture, () => options.Issue(DiagramIssueKind.NoMembers, [])));
     }
 

@@ -12,11 +12,11 @@
             <Virtualize Items="rows" ItemSize="RowHeight" Context="row">
                 @if (row.Type is null)
                 {
-                    <button type="button" class="mussel-diagram-palette-header" aria-expanded="@(row.Open ? "true" : "false")" @onclick="() => Toggle(row.Category!)">@row.Label</button>
+                    <button type="button" class="mussel-diagram-palette-header" aria-expanded="@(row.Open ? "true" : "false")" @onclick="() => Toggle(row.Category)">@row.Label</button>
                 }
                 else
                 {
-                    <div class="mussel-diagram-palette-item" role="option" title="@row.Label" data-mussel-type="@row.Type.Name" data-disabled="@(Disabled ? string.Empty : null)">
+                    <div class="mussel-diagram-palette-item" role="option" title="@TitleOf(row)" data-mussel-type="@row.Type.Name" data-disabled="@(Disabled ? string.Empty : null)">
                         <svg class="mussel-diagram-palette-icon" viewBox="0 0 24 24" aria-hidden="true">
                             @if (row.Icon is not null)
                             {

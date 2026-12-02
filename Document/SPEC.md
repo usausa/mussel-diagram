@@ -90,7 +90,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - Positions and sizes are in world coordinates (CSS pixels at 100% zoom, y pointing down). Children are not relative to their parent. There is no origin, and boxes lie inside ±1e12 (Snapshots and changes)
 - The position is the top left corner. There is no rotation or flipping
 - Nodes and groups draw the icon of their type, or the `Icon` of the element when it has one (the ID of an imported icon, or an image URL). Importing is in Palette and AWS architecture diagrams
-- Nodes and groups can each have a `Look` (`DiagramBoxLook`) with a fill, a stroke color, a stroke width, a dash and a text color, and links a `Look` (`DiagramLinkLook`) with a color, a width, a dash, source and target markers and a line form. Items left null use the values of the type
+- Nodes and groups can each have a `Look` (`DiagramBoxLook`) with a fill, a stroke color, a stroke width, a dash and a text color, and links a `Look` (`DiagramLinkLook`) with a color, a width, a dash, source and target markers, a line form and a corner radius. Items left null use the values of the type
 - Nodes, groups and links also have a lock (`Locked`) and element permissions (`Permissions`) (Types and rules)
 
 ### Labels
@@ -226,7 +226,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Item | Content | Types |
 |---|---|---|
 | Name | What the `Type` of an element refers to. Unique in the schema | All |
-| Display name, category, search words | The palette list and search | All |
+| Display name, description, category, search words | The palette list and search. The description shows in the tooltips of palette items and in the type picker | All |
 | Palette | Whether the palette shows it (yes by default), and a function that makes the label and data of a placed element (Palette) | Nodes, groups |
 | Look | Shape, icon, default and minimum size, format, preset (Rendering). Templates are registered on the view | Nodes, groups, links |
 | Label slots | Labels in Model | Nodes, groups, links |
@@ -238,7 +238,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Permissions | Select, move, resize, delete, connect, edit text, and for nodes and groups the axis a move goes along (`MoveAxis`, Selection and moving) | Nodes, groups, links |
 | Tooltip | A function that returns text from the data (Selection and moving) | Nodes, groups, links |
 | Groups only | Kind (tree or overlay), sizing (manual or to the contents), padding, header form (AWS architecture diagrams), allowed child or member types | Groups |
-| Links only | Line form, stub length, end markers, a replacement router (Link routes), and whether self, duplicate, cross-parent and cyclic links are allowed (Connection rules) | Links |
+| Links only | Line form, corner radius, stub length, end markers, a replacement router (Link routes), and whether self, duplicate, cross-parent and cyclic links are allowed (Connection rules) | Links |
 
 - The `Kind` of a group must equal the kind of its type. Otherwise writing throws
 - A schema can have a default link type (Ports below) and a default group type (grouping in Commands and keys)
@@ -264,7 +264,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Peer types | The types the element at the other end may have (`Accepts`) and may not have (`Rejects`) |
 | Link type | The type of the links drawn from this port |
 | Label | The name shown on hover |
-| Visibility | Always, or only while a connection is dragged (Connecting) |
+| Visibility | Always, only while a connection is dragged (Connecting), or on hover (below) |
 
 - A type without ports makes the whole element one connection point, in both directions and without a kind. A type with ports declares whether the whole element connects too
 - A type that derives its ports from the data (an output per branch) registers a function that returns the ports from the data. The diagram computes them per snapshot
@@ -376,9 +376,12 @@ From back to front:
 - `WheelMode` makes the plain wheel zoom instead. A wheel the view does not use goes to the page and the browser: with `PanEnabled` false the page scrolls, and with `ZoomEnabled` false Ctrl+wheel zooms the browser
 - The zoom goes from `MinZoom` (default 0.05, greater than 0) to `MaxZoom` (default 8). Command zoom moves in steps that pass 100% and sit on a 5% grid. Wheel and pinch use a 1% grid. A zoom below 5%, which a smaller `MinZoom` allows, is not rounded to a grid. The view starts at 100% brought inside the limits. When the limits change, a zoom outside them comes inside around the center of the view
 - While zooming with the wheel or a pinch, the drawn diagram is scaled as it is, and it is drawn again at the new zoom when the zoom stops
+- Below `DetailZoom` (default 0, never), the view sets `mussel-diagram-low-detail` on `.mussel-diagram-stage` and hides the labels of nodes, groups and links, ports and badges. Shapes, lines, end markers, icons and templates stay, and the CSS of the app can use the same class. Exports draw everything
 - The API of the view reads the zoom and the center (`Zoom`, `Center`) and sets them (`SetViewportAsync`), fits the whole diagram or the selected elements, and centers an element. When panning and zooming stop, `ViewportChanged` reports it
 - The position and zoom of the view are not in the diagram. To keep them, the app saves the values of `ViewportChanged`
-- The view has no edges. Page frames and limits on the visible area are planned for the next version
+- The view has no edges. With `PageSize`, dashed page frames are drawn under the elements: pages laid out from the origin (0, 0) that cover the nodes and groups, at least the first page. They are only a display: exports, fitting and snapping ignore them, and they grow when a change is committed, not while dragging
+- `Background` draws SVG of the app, such as a floor plan or a map, in diagram coordinates above the grid and under the page frames and groups. The pointer does not hit it (a press there acts on the background), fitting ignores it, and exports include it
+- With `PanBounds`, the visible area stays inside the rectangle: panning, wheel and pinch zoom, fitting, centering and `SetViewportAsync` are moved back to it, also while a wheel or pinch zoom goes on, and `ViewportChanged` reports the moved values. Along an axis where the rectangle is smaller than the view, it is centered. The zoom limits stay `MinZoom` and `MaxZoom`
 
 ### Grid
 
@@ -439,7 +442,8 @@ C# and JS compute the port positions with the same formula from the type and the
 | Offset | Pixels outwards from the side |
 
 - When an element is resized, its ports follow by ratio
-- CSS can draw each kind of port differently. Ports shown only on hover are planned for the next version
+- CSS can draw each kind of port differently
+- A port shown on hover (`Hover`) is shown while the pointer is over its element (only on devices that hover), while its element is selected, and while a connection is dragged and it can be the end. On touch it is shown only while selected
 
 ### Styles and themes
 
@@ -448,6 +452,7 @@ C# and JS compute the port positions with the same formula from the type and the
 - The SVG elements of an element have a class for its kind (`mussel-diagram-node` and so on) and an attribute with its type name, so CSS of the app can style each type
 - CSS draws each state: selected, hover, not allowed, connection candidate, drop target, awaiting commit, error, warning
 - Colors are `--mussel-diagram-…` CSS variables, which default to the shared `--mussel-…` variables. Dark mode is `.mussel-dark` on a container, or on the view or the palette itself. All of these variables are declared in `:where`, so an app overrides them from any selector and in any file order
+- With forced colors, these variables and the colors of elements are replaced with system colors, declared `!important` in `:where` (Accessibility). To change them there, an app uses `!important` inside `@media (forced-colors: active)`
 - The selection frame, the handles, the guides, the preview lines and the marks of connection candidates keep the same size and width on screen at any zoom
 
 ### Updating
@@ -464,6 +469,7 @@ C# and JS compute the port positions with the same formula from the type and the
 | Panning (while Space is held, middle button) | `grab`, and `grabbing` while moving |
 | The background with `BackgroundDragMode` `Pan` | `grab`, and `grabbing` while moving |
 | Everywhere with `Tool` `Pan` | `grab`, and `grabbing` while moving |
+| An element that can connect with `Tool` `Connect` | `crosshair` |
 | A movable element | `move` |
 | Dragging with Ctrl (Cmd on Mac) to duplicate | `copy` |
 | An input or a `mussel-diagram-nodrag` element in a template | Its own cursor, not `move` |
@@ -488,6 +494,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - Box selection, a left drag on the background, selects the elements entirely inside the rectangle. A link that is not drawn (outside the drawn area) is selected when the boxes at both its ends are inside. With Shift, it adds to the current selection. Selecting the elements that only touch the rectangle is added later, when needed
 - `BackgroundDragMode` decides what a left drag on the background does with a mouse or a pen: `BoxSelect` (the default), `Pan` or `None`. A click on the background clears the selection in every mode. Touch keeps its gestures (a one-finger drag pans, and a drag after a long press selects)
 - With `Tool` `Pan` (the default is `Select`), a left drag with a mouse or a pen and a one-finger drag pan from anywhere, nodes, links and ports included, and `BackgroundDragMode` is not used. Clicks, double-clicks and long presses neither change the selection or the text nor open the type picker, but the click events are still raised. The selection stays without handles, and the keys and dropping from the palette work as usual
+- With `Tool` `Connect`, a drag on a node or a group draws a link from it instead of moving it. A type that connects as a whole starts from the whole element, and a type with ports only from the nearest port that can start a link (not `In`, and below its `MaxLinks`). On an element that cannot start a link, the drag does nothing. The background, clicks, double-clicks, links and their labels work as with `Select`. The tool stays until the app changes `Tool`
 - A click on the background, Esc outside an operation, and passing another diagram to the view clear the selection. Elements that no longer exist leave the selection
 - Selected nodes and groups show a frame, selected links a highlight and a handle at each end (reconnecting is in Connecting), and resizable elements show resize handles. All of them keep the same width and size on screen
 - Commands and commits that JS sends to C# carry the selection of that moment, unless it is the selection JS sent last; then C# uses the selection it received last. Even when the selection known to C# is behind, they act on the selection the user saw. When a call that carries the selection fails or gets no answer, the next one carries the whole selection again
@@ -583,7 +590,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 ### Turning behaviour off and adding it
 
 - Each built-in operation can be turned off with its `…Enabled`: pan, zoom, selection, box selection, move, resize, connect, drop, text editing, tooltip. `ReadOnly` turns off all editing operations (Components and packages)
-- The app adds its own behaviour through the click and double-click events and through commands. Tools other than `Select` and `Pan` of `Tool`, such as drawing links, are planned for the next version
+- The app adds its own behaviour through the click and double-click events and through commands
 
 ## 🧲 Snapping and guides
 
@@ -626,7 +633,7 @@ Creating links and reconnecting their ends. The connection rules in Types and ru
 
 - Dragging an out or both port draws a link from it. A click on it is in Palette (adding a connected element). Links are not drawn from in ports (planned for the next version)
 - For a type that connects as a whole, resting the pointer on the element for 140 ms (on touch, selecting only that element) shows "connect arrows" above, below, left and right of it. Dragging an arrow draws a link from the whole element. A click on an arrow is in Palette (adding a connected element)
-- Ports are always shown. A type can declare ports that show only while a connection is dragged
+- Ports are always shown. A type can declare ports that show only while a connection is dragged, or on hover (Rendering)
 - The type of the new link is in Types and rules: the declaration of the port, then the `LinkType` of the view, then the default of the schema, then the first link type
 
 ### Targets
@@ -644,7 +651,7 @@ While dragging, the target is searched in this order. Targets the rules reject a
 ### While drawing
 
 - A preview line runs from the start to the current target (or the pointer), with the look of the new link type. Its route is the simple route used while dragging (Link routes)
-- The elements and ports that can be targets are highlighted. Ports shown only while connecting appear on the elements that can be targets
+- The elements and ports that can be targets are highlighted. Ports shown only while connecting or on hover appear on the elements that can be targets, and never show the "not allowed" look
 - A target under the pointer that cannot be connected shows the "not allowed" look and the reason (the texts are in Languages)
 - Auto-scrolling at the edges and Esc work as for moving (Selection and moving)
 
@@ -691,7 +698,8 @@ The link type declares the form, and the `Look` of a link can change it for that
 
 - The direction of an end is outwards from the side of its port, or, for a whole element, outwards from the side facing the other end
 - An end attached to a whole element leaves from the middle of the side facing the other end. Ends that slide along the outline are planned for the next version
-- Editing waypoints, rounded corners and jumps over crossing lines are planned for the next version
+- A corner radius (`CornerRadius`, 0 by default) rounds the bends of a polyline with quadratic Bézier curves. The rounding shrinks to half of the shorter segment beside the bend. It does not apply to curves. The `Look` of a link can change it for that link. Labels and badges are placed along the polyline before rounding
+- Editing waypoints and jumps over crossing lines are planned for the next version
 
 ### Orthogonal routes
 
@@ -778,16 +786,19 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - The items come from the schema of the diagram of the view passed as a parameter (`View`), and are built again when the schema changes
 - There is one item per type, for node and tree group types. Which types appear is in Palette filtering (Types and rules). Link types are chosen with the `LinkType` of the view, and shared item types never appear
 - An item shows the icon of the type (otherwise a small version of its shape, with the proportions of the default size of the type in an 18 × 12 box, at least 2 px thick) and the display name. A display name that does not fit is shortened, with the full text in `title`
+- When the type has a description (`Description`, plain text), `title` has it on the line after the display name. An empty description, or one of only spaces, counts as none
 - Items are grouped under category headers, and a click on a header opens or closes it. The order, the display names and whether a category starts closed are in the category list of the schema. Categories not in the list come after it, and types without a category come first, without a header. Within a category, the order is the order in the schema
 - `Categories` limits the categories shown (for tabs per category in the app, for example)
 - The items of closed categories, and items outside the visible part, are not drawn. Item icons reference the same `<symbol>` as the view, and an icon is placed in the view when its item is drawn
 - CSS changes the look. Colors use the same CSS variables as the view (Rendering)
 - Items are disabled when the view is `ReadOnly` or `DropEnabled` is false
-- Item descriptions, large previews, recently used types, and items the user adds are planned for the next version
+- The types placed recently show newest first under the header "Recently used" (the texts are in Languages), before the categories and after the types without a category. They also stay in their own categories. They do not show while searching, in a palette without categories, or when the palette does not show the type (with `Categories`, only the types of those categories show). The header opens and closes as the others do, and starts open
+- The view keeps the recently used types. A type counts when the user adds an element of it from the palette, a drag source or the type picker. Pasting, duplicating, `PlaceAsync`, writes of the app, undo and redo, and rejected or canceled drops do not count. `RecentTypeCount` (default 5, 0 turns it off) is how many are kept. `RecentTypes` and `RecentTypesChanged` bind the type names (`@bind-RecentTypes`), so that the app can keep them, in local storage for example
+- Large previews and items the user adds are planned for the next version
 
 ### Search
 
-- Typing in the search box above the list filters by display name, search words, category display name and type name
+- Typing in the search box above the list filters by display name, search words, category display name and type name. The description is not searched
 - Matching is partial and case-insensitive. With words separated by spaces, only the items that contain all of them appear
 - While searching, only the categories with matches show, open. Within a category, exact matches of the display name come first, then prefix matches, then the rest, each in the order of the schema. Without matches, a message says so (the texts are in Languages)
 - The app can pass a function that normalizes text before comparing (full-width and half-width, hiragana and katakana and so on)
@@ -801,14 +812,15 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 | Outside the view | The icon of the item follows the pointer |
 | Over the view | A semi-transparent preview of the element (the shape and icon of the type) is drawn at its real size for the zoom. The center of the preview follows the pointer, with snapping and guides (Snapping and guides). For a type drawn by a template, the preview is a frame of the default size with the icon. A type that can be on a frame snaps onto a frame as when moving (Selection and moving) |
 | Target highlight | The group that will be the parent, and a link to splice into, show the drop target look. Where the element cannot be placed, the "not allowed" look and the reason show |
-| Release | Where the element can be placed, it is added. Outside the view, over the palette, and where it cannot be placed, nothing happens |
+| Release | Where the element can be placed, it is added. Outside the view, over the palette, and where it cannot be placed, nothing is added, and the icon moves back to the center of the item in 200 ms. Where it cannot be placed, the reason shows at the release (Commit and validation) |
 
 - The new element is placed at the position of the preview, with the default size of the type. Its label and data are the defaults of the type. When the type registers a function, the function makes them from the diagram and the value of an external drag source (External drag sources), for example a numbered name
 - The view gets the focus at the release, and the new element is selected when it arrives, unless the user or the app selected before then
 - Adding is one change, which includes splicing into a link. `Dropping` and `Dropped` report the type, the position, the parent, the value and the link spliced into, before and after. Before, `Cancel` stops it and a reason can be returned (Commit and validation)
 - A placed group does not take the elements under it as children
-- Auto-scrolling at the edges, Esc and a second finger work as for moving (Selection and moving). Auto-scrolling starts once the pointer has been inside the view away from its edges
-- Placing by click, placing repeatedly, an animation back after a rejected drop, and dropping files, images and text from the OS are planned for the next version
+- Auto-scrolling at the edges, Esc and a second finger work as for moving (Selection and moving), and after Esc and a second finger the icon moves back as well. Auto-scrolling starts once the pointer has been inside the view away from its edges
+- With reduced motion (Accessibility), when the item is no longer shown, when the diagram is replaced and when the view goes away, the icon goes away at once without moving back
+- Placing by click, placing repeatedly, and dropping files, images and text from the OS are planned for the next version
 
 ### Parent and where an element can be placed
 
@@ -846,7 +858,8 @@ A small list that opens over the view to find and choose a type. It has a search
 | The command "Quick add" | Types shown in the palette | The pointer position as the center (the center of the visible area when the pointer is outside the view) |
 
 - Every list shows only the types that can be placed at that position (Palette filtering in Types and rules). Without such types, it does not open
-- The order is the order of the palette, and typing filters as in the palette
+- The order is the order of the palette, and typing filters as in the palette. While the search is empty, the recently used types (List and categories) come first, newest first, with a line below them
+- Below the list, the description of the chosen type shows, up to 3 lines. Without a description, nothing shows there. Items have the same `title` as in the palette
 - ↑ and ↓ choose, and Enter or a click places. An Enter pressed while the search with `SearchNormalizer` waits for C# places the first type of its answer. Without an answer within 60 seconds, the search stops waiting and drops that Enter (another Enter chooses from the list as it is), and an answer that arrives later does nothing. Esc or a click outside closes the list and creates nothing. During IME composition, Enter and Esc belong to the composition
 - While the list is open, a preview frame with the size of the chosen type is drawn at the position. When it was opened from a link, an arrow or a port, a preview line from the connection point is drawn too. The list opens where it fits in the view
 - The placed element is snapped to the grid, passes the checks of Parent and where an element can be placed, and is selected as a dropped one (Placing). When the list was opened from a link, an arrow or a port, the element is connected at its first declared connection point that can connect, and adding and connecting are one change (`Connecting`, `Connected`). When it was opened by the command, `Dropping` and `Dropped` report it
@@ -876,7 +889,8 @@ A small list that opens over the view to find and choose a type. It has a search
 - Imported SVG is sanitized (Saving and export). The IDs inside an icon get a prefix per icon
 - When the app passes a base type (shape, default size, label slots, ports, rules), a type is made for each chosen icon. The type name is `prefix:ID` of the icon by default, and the display name, the category and the search words come from the icon. The app adds the types to the schema and replaces it
 - An icon is placed in the document once, the first time something shows it (Rendering). The view, the palette and the type picker reference the same one
-- How to read the official AWS package and make its IDs is in AWS architecture diagrams. Replacing a set with a newer version of it is planned for the next version
+- Two versions of a set can be compared (`Compare`): the core gives the references (`prefix:ID`) added and removed, each once and in ordinal order. Only the prefixes and the IDs are compared, not the content, so sets taken as a list are not read. An icon whose name changed is both removed and added. Replacing the types and the `Icon` of elements with a map of the app is planned for the next version
+- How to read the official AWS package and make its IDs is in AWS architecture diagrams
 
 ## 🚦 Commit and validation
 
@@ -1305,6 +1319,7 @@ A group type declares the form of its header.
 - The app reads the Icon package, which the user downloaded from the official page, with the icon import (Palette). The Example has a function that makes the ID, the name and the category from the relative path of a file
 - The user extracts the SVG files of the package into `AwsIcons/` at the root of the repository, which Git ignores. The build of the Example copies the files it reads (the table below) to `AwsIcons/` in the output folder
 - The AWS page lists the copied files when it opens, and reads each icon the first time it is shown. Interactive Server reads the files, and WebAssembly gets the list and then each file over HTTP. A zip chosen with the file button is read in full at once, and for a zip it cannot read or one over 256 MB, the panel shows why. A zip without usable icons leaves the types as they are and shows why, and the panel shows how many problems the import had
+- When the page reads icons for the first time, the panel shows how many elements use icons the package lacks, if any. When a zip replaces the icons, it shows how many icons were added and removed and, when some were removed, how many elements use them. These are a notice, or a warning when elements use missing or removed icons or the import had problems
 - The ID is the file name without the release date and the size, with the prefix `aws`. It stays the same when a new release (three a year) replaces the package
 
 | File | ID | Size read |
@@ -1315,7 +1330,7 @@ A group type declares the form of its header.
 
 - The category comes from the name of the category folder of services and resources (not from the folders of the light and dark forms)
 - Only SVG is read, and category icons are not read. Icons for dark backgrounds (`_Dark`, and the files in `Res_48_Dark`) are read as the form for dark backgrounds of the icon with the same ID (Palette)
-- The types of icons removed in a release become unregistered types (Types and rules). Reporting removed or renamed icons is planned for the next version
+- The types of icons removed in a release become unregistered types (Types and rules). A renamed icon is counted as removed and added
 
 ### Types in the Example
 
@@ -1346,12 +1361,15 @@ The code of the core, the components and JS knows no language. Texts are in lang
 | Rejection reasons | Connection rules (Types and rules), where an element can be placed (Palette), commits (Commit and validation), images too large to export (Saving and export) |
 | Issues | The whole-diagram check (Commit and validation), what loading fixed and what sanitizing removed (Saving and export) |
 | Commands | The display names of the built-in commands (Commands and keys) |
-| Palette and type picker | The placeholder of the search box, the text when nothing matches |
+| Palette and type picker | The placeholder of the search box, the text when nothing matches, the header of the recently used types |
 
 ## ♿ Accessibility
 
 The first version has no screen reader support and no keyboard movement between elements.
 
 - In the first version: the command keys (Commands and keys), the type picker to search and place by keys (Palette), the tooltips of elements, ports and badges (`<title>`), and labels as SVG text
-- Planned: moving between and selecting elements with keys, ARIA and screen readers, a visible focus, high contrast and reduced motion
+- A visible focus: when the view gets the focus from the keyboard, a 2 px ring in the selection color (`--mussel-diagram-selection-color`) is drawn inside its edge. Pressing the view does not show it. When the view takes the focus back (closing the text editor or the type picker, placing from the palette and so on), the ring is shown after a key and not after a press. The search boxes of the palette and the type picker show their border in the selection color while they have the focus
+- High contrast: with forced colors (`forced-colors: active`), the view and the palette use system colors: Canvas for the background and fills, CanvasText for strokes, text, link ends and badges, GrayText for the grid, and Highlight for the selection, handles, connection candidates, guides and drop targets. The colors of types, elements and render overrides are replaced too, and fills and strokes that are `none` or `transparent` stay undrawn (unless a render override gives a color). Icons and the inside of templates keep their colors. Instead of colors, errors have a solid stroke of width 3, warnings a dashed stroke of width 3, and places that are not allowed a dashed stroke. The chosen item of the type picker and the hovered item of the palette are drawn in Highlight with HighlightText. Exports use the colors on screen
+- Reduced motion: the view has no animations. Panning, zooming, fitting and centering move at once, and the icon of an item that was not placed goes away without moving back (Palette). Auto-panning at the edges while dragging stays, as part of the drag
+- Planned: moving between and selecting elements with keys, ARIA and screen readers
 - Later, when needed: moving, connecting and creating elements with keys, and other keyboard and reading features

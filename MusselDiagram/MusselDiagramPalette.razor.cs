@@ -29,6 +29,8 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
 
     private string query = string.Empty;
 
+    private bool recentClosed;
+
     private bool disposed;
 
     [Parameter]
@@ -148,12 +150,14 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         if (followed is not null)
         {
             followed.DiagramReplaced -= OnDiagramReplaced;
+            followed.RecentUpdated -= OnChanged;
         }
 
         followed = view;
         if (view is not null)
         {
             view.DiagramReplaced += OnDiagramReplaced;
+            view.RecentUpdated += OnChanged;
         }
     }
 
@@ -183,9 +187,13 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         Build();
     }
 
-    private void Toggle(string category)
+    private void Toggle(string? category)
     {
-        if (!toggled.Remove(category))
+        if (category is null)
+        {
+            recentClosed = !recentClosed;
+        }
+        else if (!toggled.Remove(category))
         {
             toggled.Add(category);
         }
@@ -208,7 +216,21 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
             result.Add(Item(type));
         }
 
-        foreach (var category in TypeSearch.OrderCategories(shown, index))
+        var categories = TypeSearch.OrderCategories(shown, index);
+        if (!searching && (categories.Count > 0))
+        {
+            var recent = View.Recent.Select(name => types.Find(x => String.Equals(x.Name, name, StringComparison.Ordinal))).OfType<DiagramBoxType>().ToList();
+            if (recent.Count > 0)
+            {
+                result.Add(new PaletteRow(null, null, View.Options.RecentTypes, null, !recentClosed, DiagramShape.Rectangle, null, null, default));
+                if (!recentClosed)
+                {
+                    result.AddRange(recent.Select(Item));
+                }
+            }
+        }
+
+        foreach (var category in categories)
         {
             var definition = index.Schema.Categories.FirstOrDefault(x => String.Equals(x.Name, category, StringComparison.Ordinal));
             var open = searching || ((definition?.Collapsed ?? false) == toggled.Contains(category));
@@ -228,6 +250,9 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
             return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.ShapeStyle(look), Svg.PreviewBox(type.Size));
         }
     }
+
+    private static string TitleOf(PaletteRow row) =>
+        String.IsNullOrWhiteSpace(row.Type?.Description) ? row.Label : $"{row.Label}\n{row.Type.Description}";
 
     private static string Number(double value) => Svg.Number(value);
 

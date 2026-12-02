@@ -135,6 +135,28 @@ public sealed class GeometryTests
         Assert.Null(diagram.GetLinkGeometry("a"));
     }
 
+    [Fact]
+    public void ACornerRadiusRoundsTheBendsAndTheLookOfTheLinkComesFirst()
+    {
+        var diagram = new Diagram(Schema with
+        {
+            LinkTypes = [.. Schema.LinkTypes, new DiagramLinkType { Name = "round", CornerRadius = 10 }, new DiagramLinkType { Name = "broken", CornerRadius = Double.PositiveInfinity }]
+        });
+        diagram.Add(Node("a", 0, 0, type: "service"));
+        diagram.Add(Node("b", 300, 100, type: "service"));
+        diagram.Add(Node("c", 300, 400, type: "service"));
+
+        diagram.Connect(Link("ab", "a", "b", "out", "in", "round"));
+        diagram.Connect(Link("ac", "a", "c", "out", "top", "broken"));
+
+        Assert.Equal("M100,25L190,25Q200,25 200,35L200,115Q200,125 210,125L290,125", diagram.GetLinkGeometry("ab")!.Path);
+        Assert.Equal("M100,25L290,25L290,380L325,380L325,390", diagram.GetLinkGeometry("ac")!.Path);
+        diagram.Replace((DiagramLink)diagram.Find("ab")! with { Look = new DiagramLinkLook { CornerRadius = 80 } });
+        Assert.Equal("M100,25L150,25Q200,25 200,75L200,80Q200,125 245,125L290,125", diagram.GetLinkGeometry("ab")!.Path);
+        diagram.Replace((DiagramLink)diagram.Find("ab")! with { Look = new DiagramLinkLook { CornerRadius = 0 } });
+        Assert.Equal("M100,25L200,25L200,125L290,125", diagram.GetLinkGeometry("ab")!.Path);
+    }
+
     private static void LookUpPorts(SchemaIndex index, DiagramBox[] boxes)
     {
         for (var i = 0; i < 1000; i++)

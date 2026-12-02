@@ -70,6 +70,8 @@ public sealed partial class ViewToolbar
 
     private Task PanAsync() => ToolChanged.InvokeAsync(DiagramTool.Pan);
 
+    private Task ConnectAsync() => ToolChanged.InvokeAsync(DiagramTool.Connect);
+
     private Task ToggleSnapAsync() => SnapToElementsChanged.InvokeAsync(!SnapToElements);
 
     private async Task SelectAsync(DiagramBackgroundDragMode mode)

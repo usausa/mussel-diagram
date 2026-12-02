@@ -57,10 +57,11 @@ public sealed class ParityTests
         Categories = [new DiagramCategory { Name = "compute", DisplayName = "Compute" }, new DiagramCategory { Name = "network", DisplayName = "Network" }],
         LinkTypes =
         [
-            new DiagramLinkType { Name = "ortho" },
+            new DiagramLinkType { Name = "ortho", CornerRadius = 7.5 },
             new DiagramLinkType { Name = "line", Form = DiagramLineForm.Straight, TargetMarker = DiagramMarker.None },
-            new DiagramLinkType { Name = "curve", Form = DiagramLineForm.Curved, SourceMarker = DiagramMarker.Circle, StubLength = 30 },
-            new DiagramLinkType { Name = "flow", AllowCycles = false, AllowCrossParent = false, AllowSelf = true, AllowDuplicate = true }
+            new DiagramLinkType { Name = "curve", Form = DiagramLineForm.Curved, SourceMarker = DiagramMarker.Circle, StubLength = 30, CornerRadius = 6 },
+            new DiagramLinkType { Name = "flow", AllowCycles = false, AllowCrossParent = false, AllowSelf = true, AllowDuplicate = true },
+            new DiagramLinkType { Name = "wide", SourceMarker = DiagramMarker.Arrow, CornerRadius = 1000 }
         ],
         DefaultLinkType = "ortho"
     };
@@ -211,12 +212,13 @@ public sealed class ParityTests
                 ["target"] = target.ElementId,
                 ["targetPort"] = target.PortId,
                 ["form"] = ScriptTables.FormName(type.Form),
+                ["radius"] = LinkRouting.RadiusOf(type, null),
                 ["stub"] = type.StubLength,
                 ["sourceCut"] = sourceCut,
                 ["targetCut"] = targetCut,
                 ["grid"] = grid
             },
-            ["expected"] = LinkRouting.ToPath(route, type.Form, sourceCut, targetCut),
+            ["expected"] = LinkRouting.ToPath(route, type.Form, sourceCut, targetCut, LinkRouting.RadiusOf(type, null)),
             ["labels"] = labels
         };
     }

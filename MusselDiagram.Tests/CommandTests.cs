@@ -3,6 +3,8 @@ namespace MusselDiagram;
 using System.Collections.Immutable;
 using System.Text.Json;
 
+using MusselDiagram.Internal;
+
 public sealed class CommandTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()
@@ -584,6 +586,111 @@ public sealed class CommandTests : BunitContext
         Assert.True(item.HasAttribute("data-disabled"));
     }
 
+    [Fact]
+    public void DescriptionsGoToTheTitleAndTheScriptButNotToTheSearch()
+    {
+        var diagram = new Diagram(new DiagramSchema
+        {
+            NodeTypes =
+            [
+                new DiagramNodeType { Name = "server", DisplayName = "Server", Description = "Runs the app" },
+                new DiagramNodeType { Name = "blank", Description = " " },
+                new DiagramNodeType { Name = "plain" }
+            ]
+        });
+        var view = Render<MusselDiagramView>(parameters => parameters.Add(p => p.Diagram, diagram));
+        var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
+        var schema = ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(diagram.Index, "descriptions", true), MusselDiagramOptions.Default));
+        var types = schema.GetProperty("types").EnumerateArray().ToDictionary(static x => x.GetProperty("name").GetString()!);
+
+        Assert.Equal(["Server\nRuns the app", "blank", "plain"], palette.FindAll(".mussel-diagram-palette-item").Select(static x => x.GetAttribute("title")));
+        Assert.Equal("Runs the app", types["server"].GetProperty("description").GetString());
+        Assert.False(types["blank"].TryGetProperty("description", out _));
+        Assert.False(types["plain"].TryGetProperty("description", out _));
+
+        palette.Find("input").Input("app");
+        Assert.Empty(palette.FindAll(".mussel-diagram-palette-item"));
+    }
+
+    [Fact]
+    public async Task RecentTypesLeadTheCategoriesAndHideWhileSearching()
+    {
+        var view = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
+
+        await view.InvokeAsync(() => view.Instance.CommitDropAsync("database", new DiagramRect(180, 0, 100, 50), null, null, null, view.Instance.ScriptVersion, 0));
+        await view.InvokeAsync(() => view.Instance.CommitPlaceAsync("server", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("a"), "arrow", 0));
+
+        Assert.Equal(["Note", "Recently used", "Server", "Database", "Network", "VPC", "Data", "compute", "Server"], PaletteRows(palette));
+        Assert.Equal("true", palette.Find(".mussel-diagram-palette-header").GetAttribute("aria-expanded"));
+
+        await palette.Find(".mussel-diagram-palette-header").ClickAsync(new());
+        Assert.Equal(["Note", "Recently used", "Network", "VPC", "Data", "compute", "Server"], PaletteRows(palette));
+        Assert.Equal("false", palette.Find(".mussel-diagram-palette-header").GetAttribute("aria-expanded"));
+
+        await palette.Find("input").InputAsync(new() { Value = "rds" });
+        Assert.Equal(["Data", "Database"], PaletteRows(palette));
+    }
+
+    [Fact]
+    public async Task RecentTypesAreBoundCountedAndSentToTheScript()
+    {
+        var controller = JSInterop.SetupModule(MusselDiagramView.ModulePath).SetupModule("attach", static _ => true);
+        var changes = new List<IReadOnlyList<string>>();
+        var view = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, CreateDiagram())
+            .Add(static p => p.RecentTypes, ["vpc", string.Empty, "vpc", "missing", "server", "note"])
+            .Add(static p => p.RecentTypeCount, 3)
+            .Add(static p => p.Dropping, static e => e.Cancel = e.Type == "note")
+            .Add(p => p.RecentTypesChanged, changes.Add));
+        var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
+
+        Assert.Equal(["Note", "Recently used", "VPC", "Server", "Network"], PaletteRows(palette).Take(5));
+
+        view.Render(static parameters => parameters.Add(static p => p.RecentTypeCount, 3));
+        var rejected = await view.InvokeAsync(() => view.Instance.CommitDropAsync("note", new DiagramRect(180, 300, 100, 50), null, null, null, view.Instance.ScriptVersion, 0));
+        var placed = await view.InvokeAsync(() => view.Instance.CommitPlaceAsync("database", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("a"), "arrow", rejected.Rejections));
+        var repeated = await view.InvokeAsync(() => view.Instance.CommitDropAsync("database", new DiagramRect(600, 200, 100, 50), null, null, null, view.Instance.ScriptVersion, placed.Rejections));
+
+        Assert.False(rejected.Accepted);
+        Assert.Equal(["database", "vpc", "missing"], Assert.Single(changes));
+        Assert.Equal(["Note", "Recently used", "Database", "VPC", "Network"], PaletteRows(palette).Take(5));
+
+        await view.InvokeAsync(() => view.Instance.CommitDropAsync("vpc", new DiagramRect(900, 600, 200, 150), null, null, null, view.Instance.ScriptVersion, repeated.Rejections));
+
+        Assert.Collection(changes, static x => Assert.Equal(["database", "vpc", "missing"], x), static x => Assert.Equal(["vpc", "database", "missing"], x));
+        Assert.Equal(["Note", "Recently used", "VPC", "Database", "Network"], PaletteRows(palette).Take(5));
+        await view.WaitForAssertionAsync(() => Assert.Equal(["[\"vpc\",\"missing\",\"server\"]", "[\"database\",\"vpc\",\"missing\"]", "[\"vpc\",\"database\",\"missing\"]"], controller.Invocations["setRecentTypes"].Select(static x => ((JsonElement)x.Arguments[0]!).GetRawText())));
+
+        view.Render(static parameters => parameters.Add(static p => p.RecentTypeCount, 0));
+        await view.InvokeAsync(() => view.Instance.CommitDropAsync("server", new DiagramRect(600, 400, 100, 50), null, null, null, view.Instance.ScriptVersion, repeated.Rejections));
+
+        Assert.Equal(2, changes.Count);
+        Assert.DoesNotContain("Recently used", PaletteRows(palette));
+        await view.WaitForAssertionAsync(() => Assert.Equal("[]", ((JsonElement)controller.Invocations["setRecentTypes"][^1].Arguments[0]!).GetRawText()));
+
+        view.Render(static parameters => parameters.Add(static p => p.RecentTypeCount, 3));
+
+        Assert.Equal(["Note", "Recently used", "VPC", "Database", "Network"], PaletteRows(palette).Take(5));
+    }
+
+    [Fact]
+    public async Task RecentTypesFollowTheCategoryFilterAndSkipPalettesWithoutCategories()
+    {
+        var view = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        var tab = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance).Add(static p => p.Categories, ["data", "network"]));
+        var plainView = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, new Diagram(new DiagramSchema { NodeTypes = [new DiagramNodeType { Name = "plain" }] })));
+        var plain = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, plainView.Instance));
+
+        await view.InvokeAsync(() => view.Instance.CommitDropAsync("database", new DiagramRect(180, 0, 100, 50), null, null, null, view.Instance.ScriptVersion, 0));
+        await view.InvokeAsync(() => view.Instance.CommitDropAsync("server", new DiagramRect(600, 0, 100, 50), null, null, null, view.Instance.ScriptVersion, 0));
+        await plainView.InvokeAsync(() => plainView.Instance.CommitDropAsync("plain", new DiagramRect(0, 0, 80, 40), null, null, null, plainView.Instance.ScriptVersion, 0));
+
+        Assert.Equal(["Recently used", "Database", "Network", "VPC", "Data"], PaletteRows(tab));
+        Assert.Equal(["plain"], plainView.Instance.Recent);
+        Assert.Equal(["plain"], PaletteRows(plain));
+    }
+
     private static readonly DiagramSchema StepSchema = new()
     {
         NodeTypes =
@@ -602,6 +709,9 @@ public sealed class CommandTests : BunitContext
         LinkTypes = [new DiagramLinkType { Name = "arrow" }, new DiagramLinkType { Name = "loose", AllowDuplicate = true }],
         DefaultLinkType = "arrow"
     };
+
+    private static List<string> PaletteRows(IRenderedComponent<MusselDiagramPalette> palette) =>
+        [.. palette.FindAll(".mussel-diagram-palette-item, .mussel-diagram-palette-header").Select(static x => x.TextContent.Trim())];
 
     private static DiagramLink Step(string id, string source, string target) =>
         new() { Id = id, Type = "arrow", Source = new DiagramLinkEnd(source, "out"), Target = new DiagramLinkEnd(target, "in") };

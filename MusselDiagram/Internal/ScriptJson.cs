@@ -9,6 +9,10 @@ internal sealed record ScriptOptions
 
     public required double MaxZoom { get; init; }
 
+    public required double DetailZoom { get; init; }
+
+    public ScriptBounds? PanBounds { get; init; }
+
     public required string WheelMode { get; init; }
 
     public required string BackgroundDrag { get; init; }
@@ -116,6 +120,8 @@ internal sealed record ScriptPort
     public string? Label { get; init; }
 
     public bool Hidden { get; init; }
+
+    public bool Hover { get; init; }
 }
 
 internal sealed record ScriptBox
@@ -209,6 +215,8 @@ internal sealed record ScriptLink
 
     public required string Form { get; init; }
 
+    public double? Radius { get; init; }
+
     public required double SourceCut { get; init; }
 
     public required double TargetCut { get; init; }
@@ -227,6 +235,8 @@ internal sealed record ScriptType
     public required string Name { get; init; }
 
     public required string Label { get; init; }
+
+    public string? Description { get; init; }
 
     public string? Category { get; init; }
 
@@ -294,6 +304,8 @@ internal sealed record ScriptLinkType
     public required string Name { get; init; }
 
     public required string Form { get; init; }
+
+    public double? Radius { get; init; }
 
     public required double Stub { get; init; }
 

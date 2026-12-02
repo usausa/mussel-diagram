@@ -12,6 +12,8 @@ public sealed partial class MusselDiagramView
 
     private string? sentPalette;
 
+    private IReadOnlyList<string> sentRecentTypes = [];
+
     private DiagramCommandRegistry? commands;
 
     public DiagramCommandRegistry Commands => commands ??= CreateCommands();
@@ -171,6 +173,16 @@ public sealed partial class MusselDiagramView
             {
                 sentPalette = palette;
                 await current.InvokeVoidAsync("setPaletteTypes", palette is null ? null : JsonElement.Parse(palette)).ConfigureAwait(true);
+                if (IsDisposed)
+                {
+                    return;
+                }
+            }
+
+            if (!ReferenceEquals(Recent, sentRecentTypes))
+            {
+                sentRecentTypes = Recent;
+                await current.InvokeVoidAsync("setRecentTypes", ScriptJson.ToElement(sentRecentTypes)).ConfigureAwait(true);
             }
         }
         catch (JSDisconnectedException)

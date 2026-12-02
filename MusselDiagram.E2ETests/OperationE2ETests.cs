@@ -48,7 +48,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         await Expect(node).ToHaveAttributeAsync("transform", "translate(286,186)");
 
-        await opened.Page.GetByRole(AriaRole.Link, new() { Name = "大きな図" }).ClickAsync();
+        await opened.Page.GetByRole(AriaRole.Link, new() { Name = "大規模" }).ClickAsync();
         await Expect(opened.Page).ToHaveURLAsync(new Regex("/large$"));
         await Expect(opened.Page.Locator("[data-action='snap-to-elements']")).ToHaveCountAsync(0);
     }

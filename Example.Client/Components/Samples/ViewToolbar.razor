@@ -15,6 +15,7 @@
     <div class="view-toolbar-group">
         <MudIconButton Icon="@Icons.Material.Filled.NearMe" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.BoxSelect))" aria-label="範囲選択" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.BoxSelect))" title="範囲選択" data-tool="box-select" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.BoxSelect))" />
         <MudIconButton Icon="@Icons.Material.Filled.PanTool" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Pan)" aria-label="手のひら" aria-pressed="@PressedOf(Tool == DiagramTool.Pan)" title="手のひら" data-tool="pan" OnClick="PanAsync" />
+        <MudIconButton Icon="@Icons.Material.Filled.Timeline" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Connect)" aria-label="線を引く" aria-pressed="@PressedOf(Tool == DiagramTool.Connect)" title="線を引く" data-tool="connect" OnClick="ConnectAsync" />
         <MudIconButton Icon="@Icons.Material.Filled.DoNotTouch" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.None))" aria-label="何もしない" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.None))" title="何もしない" data-tool="none" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.None))" />
     </div>
     @if (SnapToElementsChanged.HasDelegate)

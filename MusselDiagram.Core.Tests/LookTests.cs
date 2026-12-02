@@ -19,7 +19,7 @@ public sealed class LookTests
         diagram.Add(Node("b", 300, 0));
         diagram.Connect(Link("ab", "a", "b") with
         {
-            Look = new DiagramLinkLook { Stroke = "#e53935", StrokeWidth = 3, Dash = DiagramDash.Dotted, SourceMarker = DiagramMarker.Diamond, TargetMarker = DiagramMarker.None, Form = DiagramLineForm.Curved }
+            Look = new DiagramLinkLook { Stroke = "#e53935", StrokeWidth = 3, Dash = DiagramDash.Dotted, SourceMarker = DiagramMarker.Diamond, TargetMarker = DiagramMarker.None, Form = DiagramLineForm.Curved, CornerRadius = 8 }
         });
         var json = diagram.ToJson();
 
@@ -38,6 +38,7 @@ public sealed class LookTests
         Assert.Equal("diamond", link.GetProperty("sourceMarker").GetString());
         Assert.Equal("none", link.GetProperty("targetMarker").GetString());
         Assert.Equal("curved", link.GetProperty("form").GetString());
+        Assert.Equal(8, link.GetProperty("cornerRadius").GetDouble());
 
         var loaded = new Diagram(LookSchema);
         Assert.Empty(loaded.LoadJson(json));
@@ -172,6 +173,8 @@ public sealed class LookTests
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { StrokeWidth = Double.PositiveInfinity } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { TargetMarker = (DiagramMarker)9 } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { Form = (DiagramLineForm)9 } }));
+        Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { CornerRadius = -1 } }));
+        Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { CornerRadius = Double.NaN } }));
     }
 
     [Fact]
@@ -186,7 +189,7 @@ public sealed class LookTests
                 { "id": "b", "type": "server", "x": 300, "y": 0, "width": 100, "height": 50, "look": { "fill": "url(#x)" } }
               ],
               "links": [
-                { "id": "ab", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "look": { "targetMarker": "arrowhead", "form": "curved" } }
+                { "id": "ab", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "look": { "targetMarker": "arrowhead", "form": "curved", "cornerRadius": -3 } }
               ]
             }
             """;

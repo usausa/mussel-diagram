@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using System.Text;
+
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.JSInterop;
@@ -72,6 +74,18 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     [Parameter]
     public double MaxZoom { get; set; } = 8;
+
+    [Parameter]
+    public double DetailZoom { get; set; }
+
+    [Parameter]
+    public DiagramSize? PageSize { get; set; }
+
+    [Parameter]
+    public DiagramRect? PanBounds { get; set; }
+
+    [Parameter]
+    public RenderFragment? Background { get; set; }
 
     [Parameter]
     public EventCallback<DiagramViewport> ViewportChanged { get; set; }
@@ -175,6 +189,48 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         }
     };
 
+    private string? PagePath()
+    {
+        if ((PageSize is not { } page) || !IsLength(page.Width) || !IsLength(page.Height))
+        {
+            return null;
+        }
+
+        var (left, top, right, bottom) = (0d, 0d, 1d, 1d);
+        void Cover(DiagramRect bounds)
+        {
+            left = Math.Min(left, Math.Floor(bounds.X / page.Width));
+            top = Math.Min(top, Math.Floor(bounds.Y / page.Height));
+            right = Math.Max(right, Math.Ceiling(bounds.Right / page.Width));
+            bottom = Math.Max(bottom, Math.Ceiling(bounds.Bottom / page.Height));
+        }
+
+        foreach (var group in Snapshot.Groups)
+        {
+            Cover(group.Bounds);
+        }
+
+        foreach (var node in Snapshot.Nodes)
+        {
+            Cover(node.Bounds);
+        }
+
+        var builder = new StringBuilder();
+        for (var column = left; column <= right; column++)
+        {
+            builder.Append('M').Append(Svg.Number(column * page.Width)).Append(',').Append(Svg.Number(top * page.Height)).Append('V').Append(Svg.Number(bottom * page.Height));
+        }
+
+        for (var row = top; row <= bottom; row++)
+        {
+            builder.Append('M').Append(Svg.Number(left * page.Width)).Append(',').Append(Svg.Number(row * page.Height)).Append('H').Append(Svg.Number(right * page.Width));
+        }
+
+        return builder.ToString();
+
+        static bool IsLength(double value) => Double.IsFinite(value) && (value > 0);
+    }
+
     public ValueTask SetViewportAsync(double zoom, DiagramPoint center) =>
         RunViewAsync("setView", zoom, center.X, center.Y);
 
@@ -248,6 +304,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         Subscribe(Diagram);
         RefreshContext();
         RefreshOverlays();
+        RefreshRecentTypes();
         WantIcons(null);
         if (replaced)
         {
@@ -592,10 +649,17 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         schemaChanged = true;
     }
 
+    private static ScriptBounds? BoundsOf(DiagramRect? rect) =>
+        (rect is { } bounds) && Double.IsFinite(bounds.X) && Double.IsFinite(bounds.Y) && Double.IsFinite(bounds.Width) && Double.IsFinite(bounds.Height) && (bounds.Width > 0) && (bounds.Height > 0)
+            ? new ScriptBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height)
+            : null;
+
     private ScriptOptions CreateOptions() => new()
     {
         MinZoom = MinZoom,
         MaxZoom = MaxZoom,
+        DetailZoom = DetailZoom,
+        PanBounds = BoundsOf(PanBounds),
         WheelMode = WheelMode == DiagramWheelMode.Zoom ? "zoom" : "pan",
         BackgroundDrag = BackgroundDragMode switch
         {
@@ -603,7 +667,12 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             DiagramBackgroundDragMode.None => "none",
             _ => "boxSelect"
         },
-        Tool = Tool == DiagramTool.Pan ? "pan" : "select",
+        Tool = Tool switch
+        {
+            DiagramTool.Pan => "pan",
+            DiagramTool.Connect => "connect",
+            _ => "select"
+        },
         PanEnabled = PanEnabled,
         ZoomEnabled = ZoomEnabled,
         SelectionEnabled = SelectionEnabled,

@@ -289,7 +289,11 @@ public sealed partial class MusselDiagramView
                     Diagram.Connect(NewLink(linkId, from, target, linkType));
                 }
             },
-            snapshot => Connected.InvokeAsync(new DiagramConnectedEventArgs(linkId, from, target, linkType, element, snapshot)),
+            async snapshot =>
+            {
+                await UseTypeAsync(type).ConfigureAwait(true);
+                await Connected.InvokeAsync(new DiagramConnectedEventArgs(linkId, from, target, linkType, element, snapshot)).ConfigureAwait(true);
+            },
             element?.Id).ConfigureAwait(true);
     }
 

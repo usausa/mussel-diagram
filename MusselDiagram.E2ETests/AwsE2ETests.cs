@@ -76,8 +76,46 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
 
         await input.SetInputFilesAsync(new FilePayload { Name = "Icon-package.zip", MimeType = "application/zip", Buffer = CreateZip([.. PackageFiles(), ("Icon-package_07312026/Architecture-Service-Icons_07312026/Arch_Compute/64/Arch_Amazon-Broken_64.svg", "<svg")]) });
 
-        await Expect(page.GetByText("アイコンの取り込みで 1 件の問題がありました。")).ToBeVisibleAsync();
+        await Expect(Message(page)).ToHaveTextAsync("アイコンの増減はありません。アイコンの取り込みで 1 件の問題がありました。");
+        await Expect(Alert(page)).ToHaveClassAsync(new Regex("mud-alert-text-warning"));
         await Expect(web.Locator("use.mussel-diagram-icon")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ReplacingThePackageTellsWhatWasAddedAndRemovedAndWhatUsesTheRemovedIcons(string mode)
+    {
+        opened = await app.OpenAsync("aws", mode);
+        var page = opened.Page;
+        var input = page.Locator("[data-action='import']");
+        var database = opened.View.Locator("g.mussel-diagram-node[data-id='db-a']");
+        await input.SetInputFilesAsync(new FilePayload { Name = "Icon-package.zip", MimeType = "application/zip", Buffer = CreatePackage() });
+        await Expect(database.Locator("use.mussel-diagram-icon")).ToHaveCountAsync(1);
+        await Expect(Alert(page)).ToHaveCountAsync(0);
+
+        await input.SetInputFilesAsync(new FilePayload { Name = "newer.zip", MimeType = "application/zip", Buffer = CreateZip([.. PackageFiles().Where(static x => !x.Path.Contains("Amazon-RDS", StringComparison.Ordinal)), Icon("Icon-package_07312026/Architecture-Service-Icons_07312026/Arch_Databases/64/Arch_Amazon-DynamoDB_64.svg", 80, "#C925D1")]) });
+
+        await Expect(Message(page)).ToHaveTextAsync("アイコンが 1 個足され、1 個消えました。消えたアイコンを使う要素が 2 個あります。");
+        await Expect(Alert(page)).ToHaveClassAsync(new Regex("mud-alert-text-warning"));
+        await Expect(database).ToHaveClassAsync(new Regex("mussel-diagram-unregistered"));
+
+        var older = CreateZip(PackageFiles().Where(static x => !x.Path.Contains("Amazon-S3", StringComparison.Ordinal)));
+        await input.SetInputFilesAsync(new FilePayload { Name = "older.zip", MimeType = "application/zip", Buffer = older });
+
+        await Expect(Message(page)).ToHaveTextAsync("アイコンが 1 個足され、2 個消えました。消えたアイコンを使う要素はありません。");
+        await Expect(Alert(page)).ToHaveClassAsync(new Regex("mud-alert-text-info"));
+        await Expect(database).Not.ToHaveClassAsync(new Regex("mussel-diagram-unregistered"));
+
+        await page.Locator(".diagram-sidebar .mud-alert-close button").ClickAsync();
+        await input.SetInputFilesAsync(new FilePayload { Name = "older.zip", MimeType = "application/zip", Buffer = older });
+
+        await Expect(Message(page)).ToHaveTextAsync("アイコンの増減はありません。");
+        await Expect(Alert(page)).ToHaveClassAsync(new Regex("mud-alert-text-info"));
+
+        await input.SetInputFilesAsync(new FilePayload { Name = "broken.zip", MimeType = "application/zip", Buffer = "not a zip"u8.ToArray() });
+
+        await Expect(Message(page)).ToHaveTextAsync("zip ファイルとして読めませんでした。");
+        await Expect(Alert(page)).ToHaveClassAsync(new Regex("mud-alert-text-warning"));
     }
 
     [Theory]
@@ -141,6 +179,34 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
             await Expect(opened.View.Locator("g.mussel-diagram-group[data-id='vpc'] use.mussel-diagram-icon")).ToHaveCountAsync(1);
             var id = (await web.Locator("use.mussel-diagram-icon").GetAttributeAsync("href"))![1..];
             await Expect(opened.View.Locator($".mussel-diagram-canvas > defs > symbol[id='{id}'] rect[fill='#ED7100']")).ToHaveCountAsync(1);
+            await Expect(Alert(opened.Page)).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            app.RemoveAwsIcons();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ElementsUsingIconsThatThePackageInTheIconFolderLacksAreCounted(string mode)
+    {
+        app.ProvideAwsIcons(PackageFiles().Where(static x => !x.Path.Contains("Elastic-Load-Balancing", StringComparison.Ordinal)));
+        try
+        {
+            opened = await app.OpenAsync("aws", mode);
+            var page = opened.Page;
+            var balancer = opened.View.Locator("g.mussel-diagram-node[data-id='alb']");
+
+            await Expect(Message(page)).ToHaveTextAsync("パッケージにないアイコンを使う要素が 1 個あります。");
+            await Expect(Alert(page)).ToHaveClassAsync(new Regex("mud-alert-text-warning"));
+            await Expect(balancer).ToHaveClassAsync(new Regex("mussel-diagram-unregistered"));
+
+            await page.Locator("[data-action='import']").SetInputFilesAsync(new FilePayload { Name = "Icon-package.zip", MimeType = "application/zip", Buffer = CreatePackage() });
+
+            await Expect(Message(page)).ToHaveTextAsync("アイコンが 1 個足され、0 個消えました。");
+            await Expect(Alert(page)).ToHaveClassAsync(new Regex("mud-alert-text-info"));
+            await Expect(balancer).Not.ToHaveClassAsync(new Regex("mussel-diagram-unregistered"));
         }
         finally
         {
@@ -400,6 +466,10 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
     }
 
     private static ILocator Symbols(ILocator view) => view.Locator(".mussel-diagram-canvas > defs > symbol");
+
+    private static ILocator Alert(IPage page) => page.Locator(".diagram-sidebar .mud-alert");
+
+    private static ILocator Message(IPage page) => page.Locator(".diagram-sidebar .mud-alert-message");
 
     private static byte[] CreatePackage() => CreateZip(PackageFiles());
 

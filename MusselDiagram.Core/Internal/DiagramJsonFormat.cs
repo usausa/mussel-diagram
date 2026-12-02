@@ -181,7 +181,8 @@ internal static class DiagramJsonFormat
                 Dash = LookValues.NameOf(look.Dash, LookValues.DashNames),
                 SourceMarker = LookValues.NameOf(look.SourceMarker, LookValues.MarkerNames),
                 TargetMarker = LookValues.NameOf(look.TargetMarker, LookValues.MarkerNames),
-                Form = LookValues.NameOf(look.Form, LookValues.FormNames)
+                Form = LookValues.NameOf(look.Form, LookValues.FormNames),
+                CornerRadius = look.CornerRadius
             };
 
     private static Dictionary<string, string?>? WriteTexts(ImmutableDictionary<string, string> texts) =>
@@ -495,7 +496,8 @@ internal static class DiagramJsonFormat
                 Dash = ReadName(json.Dash, LookValues.DashNames, ref invalid),
                 SourceMarker = ReadName(json.SourceMarker, LookValues.MarkerNames, ref invalid),
                 TargetMarker = ReadName(json.TargetMarker, LookValues.MarkerNames, ref invalid),
-                Form = ReadName(json.Form, LookValues.FormNames, ref invalid)
+                Form = ReadName(json.Form, LookValues.FormNames, ref invalid),
+                CornerRadius = ReadWidth(json.CornerRadius, ref invalid)
             };
             if (invalid)
             {

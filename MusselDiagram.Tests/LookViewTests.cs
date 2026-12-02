@@ -17,7 +17,11 @@ public sealed class LookViewTests : BunitContext
                 Slots = [new DiagramLabelSlot { Name = "name", Format = new DiagramTextFormat { Color = "#333333" } }]
             }
         ],
-        LinkTypes = [new DiagramLinkType { Name = "flow", SourceMarker = DiagramMarker.Circle, Look = new DiagramLook { Stroke = "#57606a", Dash = DiagramDash.Dashed } }]
+        LinkTypes =
+        [
+            new DiagramLinkType { Name = "flow", SourceMarker = DiagramMarker.Circle, Look = new DiagramLook { Stroke = "#57606a", Dash = DiagramDash.Dashed } },
+            new DiagramLinkType { Name = "round", CornerRadius = 6 }
+        ]
     };
 
     private readonly BunitJSModuleInterop module;
@@ -91,6 +95,28 @@ public sealed class LookViewTests : BunitContext
         Assert.Equal(("straight", 0d), (links["ab"].GetProperty("form").GetString(), links["ab"].GetProperty("targetCut").GetDouble()));
         Assert.Equal("orthogonal", links["ba"].GetProperty("form").GetString());
         Assert.True(links["ba"].GetProperty("targetCut").GetDouble() > 0);
+    }
+
+    [Fact]
+    public void ACornerRadiusRoundsBothPathsOfALinkAndReachesTheScript()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(new DiagramNode { Id = "a", Type = "service", Bounds = new DiagramRect(0, 0, 80, 40) });
+        diagram.Add(new DiagramNode { Id = "b", Type = "service", Bounds = new DiagramRect(300, 200, 80, 40) });
+        diagram.Connect(new DiagramLink { Id = "ab", Type = "round", Source = new DiagramLinkEnd("a"), Target = new DiagramLinkEnd("b") });
+        diagram.Connect(new DiagramLink { Id = "ba", Type = "round", Source = new DiagramLinkEnd("b"), Target = new DiagramLinkEnd("a"), Look = new DiagramLinkLook { CornerRadius = 0 } });
+
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        Assert.Contains("Q", cut.Find("g.mussel-diagram-link[data-id='ab'] > path.mussel-diagram-link-line").GetAttribute("d"), StringComparison.Ordinal);
+        Assert.Contains("Q", cut.Find("g.mussel-diagram-link[data-id='ab'] > path.mussel-diagram-link-hit").GetAttribute("d"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Q", cut.Find("g.mussel-diagram-link[data-id='ba'] > path.mussel-diagram-link-line").GetAttribute("d"), StringComparison.Ordinal);
+        var links = ((JsonElement)module.Invocations["attach"][0].Arguments[3]!).GetProperty("links").EnumerateArray().ToDictionary(static x => x.GetProperty("id").GetString()!);
+        var types = ((JsonElement)module.Invocations["attach"][0].Arguments[4]!).GetProperty("linkTypes").EnumerateArray().ToDictionary(static x => x.GetProperty("name").GetString()!);
+        Assert.Equal(6, links["ab"].GetProperty("radius").GetDouble());
+        Assert.False(links["ba"].TryGetProperty("radius", out _));
+        Assert.Equal(6, types["round"].GetProperty("radius").GetDouble());
+        Assert.False(types["flow"].TryGetProperty("radius", out _));
     }
 
     private static IElement Marker(IRenderedComponent<MusselDiagramView> cut, string? reference)

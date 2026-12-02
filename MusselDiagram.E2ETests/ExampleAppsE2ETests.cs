@@ -1,6 +1,7 @@
 namespace MusselDiagram.E2ETests;
 
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using static Microsoft.Playwright.Assertions;
@@ -403,6 +404,135 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         Assert.Equal(error, await ColorInStateAsync(".monitor-item[data-device='server-a']", "down", "::before", "background-color"));
         Assert.Equal(warning, await ColorInStateAsync(".monitor-detail[data-device='server-a'] .monitor-state", "warning", null, "color"));
         Assert.Equal(error, await ColorInStateAsync(".monitor-detail[data-device='server-a'] .monitor-state", "down", null, "color"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheConnectToolDrawsLinksFromTheBodiesOfElements(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var view = opened.View;
+        var tool = page.Locator("[data-tool='connect']");
+        var rect = view.Locator("g.mussel-diagram-node[data-id='rect']");
+        var ellipse = view.Locator("g.mussel-diagram-node[data-id='ellipse']");
+        var links = view.Locator("g.mussel-diagram-link");
+        var fromOut = view.Locator("g.mussel-diagram-link > path.mussel-diagram-link-line[d^='M430,190']");
+        await Expect(links).ToHaveCountAsync(7);
+        var outs = await fromOut.CountAsync();
+
+        await tool.ClickAsync();
+        await Expect(tool).ToHaveAttributeAsync("aria-pressed", "true");
+        await Expect(rect.Locator(".mussel-diagram-shape")).ToHaveCSSAsync("cursor", "crosshair");
+        var start = await rect.Locator(".mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The rectangle is not shown.");
+        var (hexagonX, hexagonY) = await CenterAsync("g.mussel-diagram-node[data-id='hexagon'] > .mussel-diagram-shape");
+        await DragBetweenAsync(start.X + (start.Width / 5), start.Y + (start.Height / 2), hexagonX, hexagonY);
+
+        await Expect(links).ToHaveCountAsync(8);
+        await Expect(fromOut).ToHaveCountAsync(outs + 1);
+        await Expect(rect).ToHaveAttributeAsync("transform", "translate(330,160)");
+
+        var (ellipseX, ellipseY) = await CenterAsync("g.mussel-diagram-node[data-id='ellipse'] > .mussel-diagram-shape");
+        var (diamondX, diamondY) = await CenterAsync("g.mussel-diagram-node[data-id='diamond'] > .mussel-diagram-shape");
+        await DragBetweenAsync(ellipseX, ellipseY, diamondX, diamondY);
+
+        await Expect(links).ToHaveCountAsync(9);
+        await Expect(ellipse).ToHaveAttributeAsync("transform", "translate(40,600)");
+
+        var card = await view.Locator("g.mussel-diagram-node[data-id='card'] > .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The card is not shown.");
+        await DragBetweenAsync(card.X - 20, card.Y - 20, card.X + card.Width + 20, card.Y + card.Height + 20);
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='card']")).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        await page.Mouse.ClickAsync(hexagonX, hexagonY);
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='hexagon']")).ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(links).ToHaveCountAsync(9);
+    }
+
+    [Fact]
+    public async Task TheMonitorDrawsItsFloorUnderTheDevicesAndExportsIt()
+    {
+        opened = await app.OpenAsync("monitor", "server");
+        var floor = opened.View.Locator("g.mussel-diagram-background path");
+
+        await Expect(floor).ToHaveAttributeAsync("d", "M490,0V140M490,190V330");
+        await Expect(floor).ToHaveCSSAsync("pointer-events", "none");
+        Assert.Contains("M490,0V140M490,190V330", Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheMonitorKeepsTheViewInsideItsBounds()
+    {
+        opened = await app.OpenAsync("monitor", "server");
+        const string wheel =
+            """
+            (view, { x, y, ctrl, times }) => {
+                const rect = view.getBoundingClientRect();
+                for (let i = 0; i < times; i++) {
+                    view.dispatchEvent(new WheelEvent('wheel', { deltaX: x, deltaY: y, ctrlKey: ctrl, clientX: rect.left + 40, clientY: rect.top + 40, bubbles: true, cancelable: true }));
+                }
+                const shapes = view.querySelectorAll('svg.mussel-diagram-canvas :is(g.mussel-diagram-groups, g.mussel-diagram-nodes) > g > .mussel-diagram-shape');
+                let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+                for (const shape of shapes) {
+                    const box = shape.getBoundingClientRect();
+                    left = Math.min(left, box.left);
+                    top = Math.min(top, box.top);
+                    right = Math.max(right, box.right);
+                    bottom = Math.max(bottom, box.bottom);
+                }
+                return {
+                    transform: view.querySelector('svg.mussel-diagram-canvas > g.mussel-diagram-viewport').getAttribute('transform'),
+                    gesture: view.querySelector('.mussel-diagram-stage').style.transform !== '',
+                    dx: ((left + right) / 2) - (rect.left + (rect.width / 2)),
+                    dy: ((top + bottom) / 2) - (rect.top + (rect.height / 2)),
+                };
+            }
+            """;
+
+        await opened.View.EvaluateAsync(wheel, new { x = 0, y = -400, ctrl = true, times = 4 });
+        var start = await opened.View.EvaluateAsync<JsonElement>(wheel, new { x = 0, y = 0, ctrl = false, times = 0 });
+        var far = await opened.View.EvaluateAsync<JsonElement>(wheel, new { x = 3000, y = 3000, ctrl = false, times = 10 });
+        var farther = await opened.View.EvaluateAsync<JsonElement>(wheel, new { x = 3000, y = 3000, ctrl = false, times = 5 });
+        var away = await opened.View.EvaluateAsync<JsonElement>(wheel, new { x = 0, y = 400, ctrl = true, times = 20 });
+
+        Assert.NotEqual(start.GetProperty("transform").GetString(), far.GetProperty("transform").GetString());
+        Assert.Equal(far.GetProperty("transform").GetString(), farther.GetProperty("transform").GetString());
+        Assert.True(away.GetProperty("gesture").GetBoolean());
+        Assert.InRange(away.GetProperty("dx").GetDouble(), -1.5, 1.5);
+        Assert.InRange(away.GetProperty("dy").GetDouble(), -1.5, 1.5);
+    }
+
+    [Fact]
+    public async Task TheFlowShowsItsPagesButExportsWithoutThem()
+    {
+        opened = await app.OpenAsync("flow", "server");
+        var pages = opened.View.Locator("g.mussel-diagram-pages > path");
+        await Expect(pages).ToHaveCountAsync(1);
+        await Expect(pages).ToHaveCSSAsync("stroke-dasharray", "6px, 4px");
+        await Expect(pages).ToHaveCSSAsync("pointer-events", "none");
+        var path = await pages.GetAttributeAsync("d") ?? string.Empty;
+
+        Assert.Contains("1123", path, StringComparison.Ordinal);
+        Assert.DoesNotContain(path, Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheLargeDiagramDropsTheDetailsWhenZoomedOutButExportsThem()
+    {
+        opened = await app.OpenAsync("large", "server");
+        var stage = opened.View.Locator(".mussel-diagram-stage");
+        var label = opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label").First;
+        await Expect(stage).ToHaveClassAsync(new Regex("mussel-diagram-low-detail"));
+        await Expect(label).ToBeHiddenAsync();
+        await Expect(opened.View.Locator("g.mussel-diagram-node > .mussel-diagram-shape").First).ToBeVisibleAsync();
+        var text = await label.TextContentAsync() ?? string.Empty;
+
+        Assert.NotEmpty(text);
+        Assert.Contains(text, Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg")), StringComparison.Ordinal);
+
+        await opened.View.FocusAsync();
+        await opened.Page.Keyboard.PressAsync("Control+0");
+        await Expect(stage).Not.ToHaveClassAsync(new Regex("mussel-diagram-low-detail"));
+        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label").First).ToBeVisibleAsync();
     }
 
     [Theory]
@@ -947,12 +1077,25 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(line).ToHaveAttributeAsync("marker-end", $"url(#{await diamond.GetAttributeAsync("id")})");
         await ChooseAsync("link-source-marker", "円");
         await Expect(line).ToHaveAttributeAsync("marker-start", new Regex("^url\\(#"));
+        await ChooseAsync("link-corner-radius", "8");
+        await Expect(line).ToHaveAttributeAsync("d", new Regex("Q"));
         await ChooseAsync("link-form", "曲線");
         await Expect(line).ToHaveAttributeAsync("d", new Regex("C"));
 
         await ClickBackgroundAsync();
         await opened.Page.Keyboard.PressAsync("Control+Z");
         await Expect(line).Not.ToHaveAttributeAsync("d", new Regex("C"));
+        await Expect(line).ToHaveAttributeAsync("d", new Regex("Q"));
+
+        var rounded = await line.GetAttributeAsync("d") ?? string.Empty;
+        var (x, y) = await CenterAsync("g.mussel-diagram-node[data-id='diamond'] > .mussel-diagram-shape");
+        await opened.Page.Mouse.MoveAsync(x, y);
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(x + 30, y + 20, new() { Steps = 4 });
+        await Expect(line).Not.ToHaveAttributeAsync("d", rounded);
+        await Expect(line).ToHaveAttributeAsync("d", new Regex("Q"));
+        await Expect(link.Locator("path.mussel-diagram-link-hit")).ToHaveAttributeAsync("d", new Regex("Q"));
+        await opened.Page.Mouse.UpAsync();
     }
 
     [Fact]
@@ -1147,6 +1290,15 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await opened!.Page.Keyboard.DownAsync("Shift").ConfigureAwait(true);
         await opened.Page.Mouse.ClickAsync(x, y).ConfigureAwait(true);
         await opened.Page.Keyboard.UpAsync("Shift").ConfigureAwait(true);
+    }
+
+    private async Task DragBetweenAsync(float fromX, float fromY, float toX, float toY)
+    {
+        var page = opened!.Page;
+        await page.Mouse.MoveAsync(fromX, fromY).ConfigureAwait(true);
+        await page.Mouse.DownAsync().ConfigureAwait(true);
+        await page.Mouse.MoveAsync(toX, toY, new() { Steps = 10 }).ConfigureAwait(true);
+        await page.Mouse.UpAsync().ConfigureAwait(true);
     }
 
     private async Task<byte[]> DownloadAsync(string format, string name)

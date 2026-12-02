@@ -237,6 +237,16 @@ public static class AwsDiagrams
         }
     }
 
+    public static int CountMissing(DiagramSnapshot snapshot, DiagramIconSet icons)
+    {
+        var prefix = $"{icons.Prefix}:";
+        var known = icons.Icons.Select(x => prefix + x.Id).ToHashSet(StringComparer.Ordinal);
+        return snapshot.Nodes.Count(x => x.Type.StartsWith(prefix, StringComparison.Ordinal) && !known.Contains(x.Type));
+    }
+
+    public static int CountUsing(DiagramSnapshot snapshot, ImmutableArray<string> references) =>
+        snapshot.Nodes.Count(x => references.Contains(x.Type, StringComparer.Ordinal));
+
     private static DiagramIconInfo? MapStem(string[] segments, string stem)
     {
         if (stem.StartsWith("Arch_", StringComparison.Ordinal) && stem.EndsWith("_64", StringComparison.Ordinal))

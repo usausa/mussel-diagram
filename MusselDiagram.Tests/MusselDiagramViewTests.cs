@@ -879,6 +879,42 @@ public sealed class MusselDiagramViewTests : BunitContext
     }
 
     [Fact]
+    public void TheBackgroundIsDrawnAboveTheGridAndUnderThePagesAndGroups()
+    {
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        Assert.Empty(cut.FindAll("g.mussel-diagram-background"));
+
+        cut.Render(static parameters => parameters.Add(static p => p.PageSize, new DiagramSize(100, 50)).Add(static p => p.Background, "<rect class=\"probe-floor\" width=\"10\" height=\"10\"></rect>"));
+
+        Assert.Single(cut.FindAll("g.mussel-diagram-grid + g.mussel-diagram-background > rect.probe-floor"));
+        Assert.Single(cut.FindAll("g.mussel-diagram-background + g.mussel-diagram-pages + g.mussel-diagram-groups"));
+    }
+
+    [Fact]
+    public async Task PagesStartAtTheOriginAndCoverTheBoxes()
+    {
+        var diagram = new Diagram(Schema);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        Assert.Empty(cut.FindAll("g.mussel-diagram-pages"));
+
+        cut.Render(static parameters => parameters.Add(static p => p.PageSize, new DiagramSize(100, 50)));
+        Assert.Equal("M0,0V50M100,0V50M0,0H100M0,50H100", cut.Find("g.mussel-diagram-grid + g.mussel-diagram-pages > path").GetAttribute("d"));
+
+        await cut.InvokeAsync(() =>
+        {
+            diagram.Add(new DiagramNode { Id = "a", Type = "service", Bounds = new DiagramRect(-30, 10, 80, 40) });
+            diagram.Add(new DiagramNode { Id = "b", Type = "service", Bounds = new DiagramRect(200, 80, 50, 40) });
+        });
+        Assert.Equal("M-100,0V150M0,0V150M100,0V150M200,0V150M300,0V150M-100,0H300M-100,50H300M-100,100H300M-100,150H300", cut.Find("g.mussel-diagram-pages > path").GetAttribute("d"));
+
+        await cut.InvokeAsync(() => diagram.Add(new DiagramGroup { Id = "g", Type = "vpc", Bounds = new DiagramRect(-150, -60, 100, 30) }));
+        Assert.Equal("M-200,-100V150M-100,-100V150M0,-100V150M100,-100V150M200,-100V150M300,-100V150M-200,-100H300M-200,-50H300M-200,0H300M-200,50H300M-200,100H300M-200,150H300", cut.Find("g.mussel-diagram-pages > path").GetAttribute("d"));
+
+        cut.Render(static parameters => parameters.Add(static p => p.PageSize, new DiagramSize(0, 50)));
+        Assert.Empty(cut.FindAll("g.mussel-diagram-pages"));
+    }
+
+    [Fact]
     public async Task AnExceptionInTheViewportHandlerReachesTheRenderer()
     {
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.ViewportChanged, static _ => throw new InvalidOperationException("app")));

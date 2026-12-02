@@ -4,7 +4,11 @@ using Microsoft.AspNetCore.Components;
 
 public sealed partial class MonitorPage : IDisposable
 {
+    private const double BoundsMargin = 80;
+
     private readonly Diagram diagram = MonitorDiagrams.Create();
+
+    private readonly DiagramRect panBounds;
 
     private readonly CancellationTokenSource stop = new();
 
@@ -27,6 +31,10 @@ public sealed partial class MonitorPage : IDisposable
     public MonitorPage()
     {
         simulation = new MonitorSimulation(diagram);
+        var boxes = diagram.Snapshot.Groups.Cast<DiagramBox>().Concat(diagram.Snapshot.Nodes).Select(static x => x.Bounds).ToList();
+        var left = boxes.Min(static x => x.X) - BoundsMargin;
+        var top = boxes.Min(static x => x.Y) - BoundsMargin;
+        panBounds = new DiagramRect(left, top, boxes.Max(static x => x.Right) + BoundsMargin - left, boxes.Max(static x => x.Bottom) + BoundsMargin - top);
     }
 
     [CascadingParameter]

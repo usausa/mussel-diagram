@@ -16,7 +16,8 @@ public enum DiagramBackgroundDragMode
 public enum DiagramTool
 {
     Select,
-    Pan
+    Pan,
+    Connect
 }
 
 public enum DiagramCommitMode

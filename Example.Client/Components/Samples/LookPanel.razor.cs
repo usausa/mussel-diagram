@@ -28,6 +28,13 @@ public sealed partial class LookPanel : IDisposable
 
     private static readonly string[] Widths = ["1", "1.5", "2", "3", "4"];
 
+    private static readonly (string Value, string Text)[] Radii =
+    [
+        ("0", "なし"),
+        ("8", "8"),
+        ("16", "16")
+    ];
+
     private static readonly (DiagramDash Value, string Text)[] Dashes =
     [
         (DiagramDash.Solid, "実線"),

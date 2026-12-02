@@ -114,6 +114,12 @@ internal static class LinkRouting
 
     public static DiagramLineForm FormOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.Form ?? linkType?.Form ?? DiagramLineForm.Orthogonal;
 
+    public static double RadiusOf(DiagramLinkType? linkType, DiagramLinkLook? look)
+    {
+        var radius = look?.CornerRadius ?? linkType?.CornerRadius ?? 0;
+        return LookValues.IsWidth(radius) ? radius : 0;
+    }
+
     public static DiagramMarker SourceMarkerOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.SourceMarker ?? linkType?.SourceMarker ?? DiagramMarker.None;
 
     public static DiagramMarker TargetMarkerOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.TargetMarker ?? linkType?.TargetMarker ?? DiagramMarker.Arrow;
@@ -214,7 +220,7 @@ internal static class LinkRouting
         return Simplify(points);
     }
 
-    public static string ToPath(ImmutableArray<DiagramPoint> points, DiagramLineForm form, double sourceCut, double targetCut)
+    public static string ToPath(ImmutableArray<DiagramPoint> points, DiagramLineForm form, double sourceCut, double targetCut, double radius)
     {
         if (points.Length < 2)
         {
@@ -237,7 +243,21 @@ internal static class LinkRouting
 
         for (var i = 1; i < points.Length - 1; i++)
         {
-            Append(builder, 'L', points[i]);
+            var corner = points[i];
+            var previous = i == 1 ? first : points[i - 1];
+            var next = i == points.Length - 2 ? last : points[i + 1];
+            var bend = radius > 0 ? Math.Min(radius, Math.Min(Distance(previous, corner), Distance(corner, next)) / 2) : 0;
+            if (bend > 0)
+            {
+                Append(builder, 'L', Cut(corner, previous, bend));
+                Append(builder, 'Q', corner);
+                builder.Append(' ');
+                Append(builder, null, Cut(corner, next, bend));
+            }
+            else
+            {
+                Append(builder, 'L', corner);
+            }
         }
 
         Append(builder, 'L', last);
@@ -305,6 +325,13 @@ internal static class LinkRouting
 
         var ratio = Math.Min(length, distance) / distance;
         return new DiagramPoint(end.X + (dx * ratio), end.Y + (dy * ratio));
+    }
+
+    private static double Distance(DiagramPoint from, DiagramPoint to)
+    {
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        return Math.Sqrt((dx * dx) + (dy * dy));
     }
 
     private static void Append(StringBuilder builder, char? command, DiagramPoint point)

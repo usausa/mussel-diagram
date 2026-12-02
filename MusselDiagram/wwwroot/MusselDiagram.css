@@ -17,6 +17,7 @@
     --mussel-diagram-not-allowed-color: var(--mussel-critical, #cf222e);
     --mussel-diagram-grid-color: var(--mussel-grid-line, #d0d7de);
     --mussel-diagram-grid-major-color: #afb8c1;
+    --mussel-diagram-page-color: #8c959f;
     --mussel-diagram-pending-opacity: 0.6;
     --mussel-diagram-error-color: var(--mussel-critical, #cf222e);
     --mussel-diagram-warning-color: #bf8700;
@@ -54,6 +55,7 @@
     --mussel-diagram-candidate-color: #6ea8fe;
     --mussel-diagram-drop-target-color: #56d364;
     --mussel-diagram-grid-major-color: #4d4b45;
+    --mussel-diagram-page-color: #6e6c66;
     --mussel-diagram-warning-color: #d29922;
     --mussel-diagram-badge-default: #8b949e;
     --mussel-diagram-badge-info: #4493f8;
@@ -72,6 +74,11 @@
     touch-action: none;
     user-select: none;
     outline: none;
+}
+
+.mussel-diagram:focus-visible {
+    outline: 2px solid var(--mussel-diagram-selection-color);
+    outline-offset: -2px;
 }
 
 .mussel-diagram:not([data-attached]) > * {
@@ -171,6 +178,21 @@
 
 .mussel-diagram-port[data-hidden][data-revealed] {
     display: inline;
+}
+
+.mussel-diagram-port[data-hover] {
+    display: none;
+}
+
+[data-selected] > .mussel-diagram-port[data-hover],
+.mussel-diagram-port[data-hover][data-revealed] {
+    display: inline;
+}
+
+@media (hover: hover) {
+    :hover > .mussel-diagram-port[data-hover] {
+        display: inline;
+    }
 }
 
 .mussel-diagram-port[data-candidate] {
@@ -285,6 +307,14 @@
 }
 
 :where(.mussel-diagram-no-move .mussel-diagram-node, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-icon, .mussel-diagram-no-move .mussel-diagram-link-label) {
+    cursor: default;
+}
+
+:where(.mussel-diagram-connect-tool .mussel-diagram-node, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-icon) {
+    cursor: crosshair;
+}
+
+:where(.mussel-diagram-connect-tool .mussel-diagram-unconnectable, .mussel-diagram-connect-tool .mussel-diagram-group.mussel-diagram-unconnectable > *) {
     cursor: default;
 }
 
@@ -475,6 +505,23 @@
     shape-rendering: crispEdges;
 }
 
+.mussel-diagram-background {
+    pointer-events: none;
+}
+
+.mussel-diagram-pages > path {
+    fill: none;
+    stroke: var(--mussel-diagram-page-color);
+    stroke-width: 1;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
+.mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges) {
+    display: none;
+}
+
 .mussel-diagram-picker {
     position: absolute;
     z-index: 2;
@@ -498,6 +545,10 @@
     outline: none;
 }
 
+.mussel-diagram-picker-search:focus-visible {
+    border-color: var(--mussel-diagram-selection-color);
+}
+
 .mussel-diagram-picker-list {
     overflow-y: auto;
 }
@@ -514,6 +565,10 @@
     background-color: rgba(26, 115, 232, 0.14);
 }
 
+.mussel-diagram-picker-after-recent {
+    border-top: 1px solid var(--mussel-tooltip-border, #d0d7de);
+}
+
 .mussel-diagram-picker-icon {
     flex: none;
     width: 20px;
@@ -528,6 +583,23 @@
 .mussel-diagram-picker-empty {
     padding: 6px 8px;
     color: var(--mussel-muted-text, #6e7781);
+}
+
+.mussel-diagram-picker-description {
+    display: -webkit-box;
+    flex: none;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    padding: 6px 8px;
+    border-top: 1px solid var(--mussel-tooltip-border, #d0d7de);
+    color: var(--mussel-muted-text, #6e7781);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.mussel-diagram-picker-description:empty {
+    display: none;
 }
 
 .mussel-diagram-selection {
@@ -638,6 +710,7 @@
     --mussel-diagram-palette-hover: rgba(26, 115, 232, 0.1);
     --mussel-diagram-palette-shape-fill: #ffffff;
     --mussel-diagram-palette-shape-stroke: #57606a;
+    --mussel-diagram-selection-color: #1a73e8;
 }
 
 .mussel-diagram-palette {
@@ -657,6 +730,7 @@
     --mussel-diagram-palette-hover: rgba(110, 168, 254, 0.16);
     --mussel-diagram-palette-shape-fill: #1f1f1d;
     --mussel-diagram-palette-shape-stroke: #a8a69f;
+    --mussel-diagram-selection-color: #6ea8fe;
     color-scheme: dark;
 }
 
@@ -668,6 +742,10 @@
     color: inherit;
     font: inherit;
     outline: none;
+}
+
+.mussel-diagram-palette-search:focus-visible {
+    border-color: var(--mussel-diagram-selection-color);
 }
 
 .mussel-diagram-palette-list {
@@ -754,4 +832,97 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+}
+
+@media (forced-colors: active) {
+    :where(.mussel-diagram) {
+        --mussel-diagram-background: Canvas !important;
+        --mussel-diagram-text-color: CanvasText !important;
+        --mussel-diagram-node-fill: Canvas !important;
+        --mussel-diagram-node-stroke: CanvasText !important;
+        --mussel-diagram-group-fill: none !important;
+        --mussel-diagram-group-stroke: CanvasText !important;
+        --mussel-diagram-link-color: CanvasText !important;
+        --mussel-diagram-link-label-background: Canvas !important;
+        --mussel-diagram-port-fill: Canvas !important;
+        --mussel-diagram-port-stroke: CanvasText !important;
+        --mussel-diagram-selection-color: Highlight !important;
+        --mussel-diagram-handle-fill: Canvas !important;
+        --mussel-diagram-guide-color: Highlight !important;
+        --mussel-diagram-candidate-color: Highlight !important;
+        --mussel-diagram-drop-target-color: Highlight !important;
+        --mussel-diagram-not-allowed-color: CanvasText !important;
+        --mussel-diagram-grid-color: GrayText !important;
+        --mussel-diagram-grid-major-color: GrayText !important;
+        --mussel-diagram-page-color: GrayText !important;
+        --mussel-diagram-error-color: CanvasText !important;
+        --mussel-diagram-warning-color: CanvasText !important;
+        --mussel-diagram-badge-default: CanvasText !important;
+        --mussel-diagram-badge-info: CanvasText !important;
+        --mussel-diagram-badge-success: CanvasText !important;
+        --mussel-diagram-badge-warning: CanvasText !important;
+        --mussel-diagram-badge-error: CanvasText !important;
+        --mussel-diagram-badge-text: Canvas !important;
+    }
+
+    :where(.mussel-diagram-palette) {
+        --mussel-diagram-palette-background: Canvas !important;
+        --mussel-diagram-palette-hover: Highlight !important;
+        --mussel-diagram-palette-shape-fill: Canvas !important;
+        --mussel-diagram-palette-shape-stroke: CanvasText !important;
+        --mussel-diagram-selection-color: Highlight !important;
+    }
+
+    :where(.mussel-diagram-node, .mussel-diagram-group, .mussel-diagram-link) {
+        --mussel-diagram-text-color: CanvasText !important;
+    }
+
+    :where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape) {
+        --mussel-diagram-override-fill: initial !important;
+        --mussel-diagram-override-stroke: initial !important;
+        --mussel-diagram-shape-fill: initial !important;
+        --mussel-diagram-shape-stroke: initial !important;
+        --mussel-diagram-link-stroke: initial !important;
+        --mussel-diagram-marker-color: initial !important;
+    }
+
+    :where(.mussel-diagram-label) {
+        fill: CanvasText !important;
+    }
+
+    @container (style(--mussel-diagram-shape-fill: none) or style(--mussel-diagram-shape-fill: transparent)) and (not style(--mussel-diagram-override-fill)) {
+        .mussel-diagram-shape {
+            fill: none;
+        }
+    }
+
+    @container (style(--mussel-diagram-shape-stroke: none) or style(--mussel-diagram-shape-stroke: transparent)) and (not style(--mussel-diagram-override-stroke)) {
+        :not(.mussel-diagram-error, .mussel-diagram-warning, .mussel-diagram-unregistered, [data-candidate], [data-drop-target], [data-not-allowed]) > .mussel-diagram-shape {
+            stroke: none;
+        }
+    }
+
+    .mussel-diagram-error > .mussel-diagram-shape,
+    .mussel-diagram-error > .mussel-diagram-link-line {
+        stroke-width: var(--mussel-diagram-override-stroke-width, 3);
+        stroke-dasharray: var(--mussel-diagram-override-dash, none);
+    }
+
+    .mussel-diagram-warning > .mussel-diagram-shape,
+    .mussel-diagram-warning > .mussel-diagram-link-line {
+        stroke-width: var(--mussel-diagram-override-stroke-width, 3);
+        stroke-dasharray: var(--mussel-diagram-override-dash, 6 4);
+    }
+
+    [data-not-allowed] > .mussel-diagram-shape {
+        stroke-dasharray: 4 3;
+    }
+
+    .mussel-diagram-picker-item[aria-selected="true"],
+    .mussel-diagram-palette-item[data-armed],
+    .mussel-diagram-palette-item:hover {
+        forced-color-adjust: none;
+        background-color: Highlight;
+        color: HighlightText;
+    }
 }

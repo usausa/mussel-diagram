@@ -90,7 +90,8 @@ public sealed record DiagramTexts
             ["PreviousIssue"] = "Previous issue"
         },
         SearchPlaceholder = "Search",
-        NoMatches = "No matches"
+        NoMatches = "No matches",
+        RecentTypes = "Recently used"
     };
 
     public IReadOnlyDictionary<DiagramReasonKind, string> Reasons { get; init; } = ImmutableDictionary<DiagramReasonKind, string>.Empty;
@@ -102,4 +103,6 @@ public sealed record DiagramTexts
     public string? SearchPlaceholder { get; init; }
 
     public string? NoMatches { get; init; }
+
+    public string? RecentTypes { get; init; }
 }

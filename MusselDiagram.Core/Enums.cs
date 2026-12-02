@@ -165,7 +165,8 @@ public enum DiagramGroupSizing
 public enum DiagramPortVisibility
 {
     Always,
-    WhileConnecting
+    WhileConnecting,
+    Hover
 }
 
 public enum DiagramHistoryMode

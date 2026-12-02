@@ -194,11 +194,15 @@ internal sealed class DiagramBoxView : ComponentBase
             {
                 builder.AddAttribute(88, "data-hidden", string.Empty);
             }
+            else if (port.Definition.Visibility == DiagramPortVisibility.Hover)
+            {
+                builder.AddAttribute(89, "data-hover", string.Empty);
+            }
 
             if (Context.Tooltips && !String.IsNullOrEmpty(port.Definition.Label))
             {
-                builder.OpenElement(89, "title");
-                builder.AddContent(90, port.Definition.Label);
+                builder.OpenElement(90, "title");
+                builder.AddContent(91, port.Definition.Label);
                 builder.CloseElement();
             }
 

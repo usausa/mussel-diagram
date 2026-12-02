@@ -52,20 +52,20 @@ public static class FlowDiagrams
     {
         NodeTypes =
         [
-            EventNode(StartType, "開始", "var(--example-green-fill)", "var(--example-green-stroke)", 1.5) with
+            EventNode(StartType, "開始", "フローの始まり。図に 1 つだけ置ける", "var(--example-green-fill)", "var(--example-green-stroke)", 1.5) with
             {
                 MaxCount = 1,
-                Ports = [new DiagramPortDefinition { Id = "out", Direction = DiagramPortDirection.Out, Side = DiagramSide.Bottom }]
+                Ports = [new DiagramPortDefinition { Id = "out", Direction = DiagramPortDirection.Out, Side = DiagramSide.Bottom, Visibility = DiagramPortVisibility.Hover }]
             },
-            EventNode(EndType, "終了", "var(--example-node-fill)", "var(--example-critical)", 3) with
+            EventNode(EndType, "終了", "フローの終わり。図に 1 つは要る", "var(--example-node-fill)", "var(--example-critical)", 3) with
             {
                 Required = true,
-                Ports = [new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, Side = DiagramSide.Top }]
+                Ports = [new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, Side = DiagramSide.Top, Visibility = DiagramPortVisibility.Hover }]
             },
-            TaskNode(UserTaskType, "人の作業", "var(--example-blue-fill)", "var(--example-blue-stroke)"),
-            TaskNode(ServiceTaskType, "システムの処理", "var(--example-teal-fill)", "var(--example-teal-stroke)"),
-            GatewayNode(ExclusiveType, "排他の分岐", "×"),
-            GatewayNode(ParallelType, "並列の分岐", "+")
+            TaskNode(UserTaskType, "人の作業", "担当者が手で行う作業", "var(--example-blue-fill)", "var(--example-blue-stroke)"),
+            TaskNode(ServiceTaskType, "システムの処理", "システムが自動で行う処理", "var(--example-teal-fill)", "var(--example-teal-stroke)"),
+            GatewayNode(ExclusiveType, "排他の分岐", "条件に合う出口の 1 つだけへ進む", "×"),
+            GatewayNode(ParallelType, "並列の分岐", "すべての出口へ同時に進み、合流では全部を待つ", "+")
         ],
         GroupTypes =
         [
@@ -73,6 +73,7 @@ public static class FlowDiagrams
             {
                 Name = PoolType,
                 DisplayName = "プール",
+                Description = "業務の全体。担当者ごとのレーンを並べる",
                 Category = "pool",
                 Sizing = DiagramGroupSizing.Content,
                 Padding = new DiagramThickness(0, 40, 0, 0),
@@ -91,6 +92,7 @@ public static class FlowDiagrams
             {
                 Name = LaneType,
                 DisplayName = "レーン",
+                Description = "プールの中の担当者や部署",
                 Category = "pool",
                 Size = new DiagramSize(LaneWidth, 480),
                 Padding = LanePadding,
@@ -108,6 +110,7 @@ public static class FlowDiagrams
             {
                 Name = ExternalType,
                 DisplayName = "相手のプール",
+                Description = "取引先など別の組織。メッセージの流れでつなぐ",
                 Category = "pool",
                 Size = new DiagramSize(160, 140),
                 Look = GroupLook,
@@ -251,11 +254,12 @@ public static class FlowDiagrams
         return null;
     }
 
-    private static DiagramNodeType EventNode(string name, string displayName, string fill, string stroke, double strokeWidth) =>
+    private static DiagramNodeType EventNode(string name, string displayName, string description, string fill, string stroke, double strokeWidth) =>
         new()
         {
             Name = name,
             DisplayName = displayName,
+            Description = description,
             Category = "event",
             Size = new DiagramSize(36, 36),
             Look = new DiagramLook { Shape = DiagramShape.Ellipse, Fill = fill, Stroke = stroke, StrokeWidth = strokeWidth },
@@ -266,11 +270,12 @@ public static class FlowDiagrams
             CreateContent = _ => new DiagramContent { Label = displayName }
         };
 
-    private static DiagramNodeType TaskNode(string name, string displayName, string fill, string stroke) =>
+    private static DiagramNodeType TaskNode(string name, string displayName, string description, string fill, string stroke) =>
         new()
         {
             Name = name,
             DisplayName = displayName,
+            Description = description,
             Category = "task",
             Size = new DiagramSize(120, 60),
             Look = new DiagramLook { Shape = DiagramShape.Path, Path = TaskPath, Fill = fill, Stroke = stroke },
@@ -281,11 +286,12 @@ public static class FlowDiagrams
             CreateContent = static _ => new DiagramContent { Label = "新しい作業" }
         };
 
-    private static DiagramNodeType GatewayNode(string name, string displayName, string mark) =>
+    private static DiagramNodeType GatewayNode(string name, string displayName, string description, string mark) =>
         new()
         {
             Name = name,
             DisplayName = displayName,
+            Description = description,
             Category = "gateway",
             Size = new DiagramSize(50, 50),
             Look = new DiagramLook { Shape = DiagramShape.Diamond, Fill = "var(--example-orange-fill)", Stroke = "var(--example-orange-stroke)" },

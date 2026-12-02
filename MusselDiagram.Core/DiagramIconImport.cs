@@ -14,6 +14,8 @@ public sealed record DiagramIconInfo(string Id, string? Name = null, string? Cat
 
 public sealed record DiagramIconImportResult(DiagramIconSet IconSet, ImmutableArray<DiagramIssue> Issues);
 
+public sealed record DiagramIconChanges(ImmutableArray<string> Added, ImmutableArray<string> Removed);
+
 public static class DiagramIconImport
 {
     public static DiagramIconImportResult FromIconify(Stream stream)
@@ -307,6 +309,16 @@ public static class DiagramIconImport
 
     public static ImmutableArray<DiagramGroupType> CreateGroupTypes(DiagramIconSet set, DiagramGroupType baseType, Func<DiagramIcon, bool>? filter = null) =>
         [.. set.Icons.Where(x => filter?.Invoke(x) ?? true).Select(icon => (DiagramGroupType)TypeFor(baseType, set.Prefix, icon))];
+
+    public static DiagramIconChanges Compare(DiagramIconSet previous, DiagramIconSet current)
+    {
+        var before = References(previous);
+        var after = References(current);
+        return new DiagramIconChanges([.. after.Where(x => !before.Contains(x)).Order(StringComparer.Ordinal)], [.. before.Where(x => !after.Contains(x)).Order(StringComparer.Ordinal)]);
+    }
+
+    private static HashSet<string> References(DiagramIconSet set) =>
+        set.Icons.Select(x => $"{set.Prefix}:{x.Id}").ToHashSet(StringComparer.Ordinal);
 
     private static DiagramBoxType TypeFor(DiagramBoxType baseType, string prefix, DiagramIcon icon) =>
         baseType with

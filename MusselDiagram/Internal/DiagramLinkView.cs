@@ -35,6 +35,7 @@ internal sealed class DiagramLinkView : ComponentBase
         var link = Link;
         var type = Context.Index.FindLinkType(link.Type);
         var form = LinkRouting.FormOf(type, link.Look);
+        var radius = LinkRouting.RadiusOf(type, link.Look);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type, link.Look);
 
         builder.OpenElement(0, "g");
@@ -62,12 +63,12 @@ internal sealed class DiagramLinkView : ComponentBase
 
         builder.OpenElement(10, "path");
         builder.AddAttribute(11, "class", "mussel-diagram-link-hit");
-        builder.AddAttribute(12, "d", LinkRouting.ToPath(link.Route, form, 0, 0));
+        builder.AddAttribute(12, "d", LinkRouting.ToPath(link.Route, form, 0, 0, radius));
         builder.CloseElement();
 
         builder.OpenElement(20, "path");
         builder.AddAttribute(21, "class", "mussel-diagram-link-line");
-        builder.AddAttribute(22, "d", LinkRouting.ToPath(link.Route, form, sourceCut, targetCut));
+        builder.AddAttribute(22, "d", LinkRouting.ToPath(link.Route, form, sourceCut, targetCut, radius));
         var (start, end) = Context.ResolveMarkers(link);
         if (start is not null)
         {

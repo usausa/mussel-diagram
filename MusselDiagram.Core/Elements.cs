@@ -101,6 +101,8 @@ public sealed record DiagramLinkLook
     public DiagramMarker? TargetMarker { get; init; }
 
     public DiagramLineForm? Form { get; init; }
+
+    public double? CornerRadius { get; init; }
 }
 
 public sealed record DiagramSharedItem : DiagramElement

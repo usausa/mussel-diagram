@@ -17,8 +17,12 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `LinkType` | `string?` | `null` | The type of links drawn from ports that declare none; `null` uses `DefaultLinkType` of the schema, then the first link type |
 | `WheelMode` | `DiagramWheelMode` | `Pan` | What the plain wheel does: `Pan` or `Zoom` |
 | `BackgroundDragMode` | `DiagramBackgroundDragMode` | `BoxSelect` | What a left drag on the background does with a mouse or a pen: `BoxSelect`, `Pan` or `None`. Touch keeps its gestures |
-| `Tool` | `DiagramTool` | `Select` | `Pan` pans with a left drag or a one-finger drag from anywhere, and clicks neither select nor edit. `BackgroundDragMode` is then not used |
+| `Tool` | `DiagramTool` | `Select` | `Pan` pans with a left drag or a one-finger drag from anywhere, and clicks neither select nor edit. `BackgroundDragMode` is then not used. `Connect` draws links by dragging from the body of an element |
 | `MinZoom`, `MaxZoom` | `double` | `0.05`, `8` | Zoom limits; `MinZoom` is greater than 0 |
+| `DetailZoom` | `double` | `0` | Below this zoom, labels, ports and badges are hidden (`mussel-diagram-low-detail`) |
+| `PageSize` | `DiagramSize?` | `null` | Page frames from the origin that cover the nodes and groups. Exports, fitting and snapping ignore them |
+| `PanBounds` | `DiagramRect?` | `null` | The visible area stays inside this rectangle, which is centered when it is smaller than the view. Without a finite area, nothing is limited |
+| `Background` | `RenderFragment?` | `null` | SVG of the app in diagram coordinates, above the grid and under the page frames and groups. The pointer does not hit it, fitting ignores it, and exports include it |
 | `GridVisible` | `bool` | `false` | Shows the grid |
 | `GridStyle` | `DiagramGridStyle` | `Dots` | `Dots` or `Lines` |
 | `GridMajorInterval` | `int` | `4` | Every how many grid lines (and dots in both directions) a major line is drawn. `0` draws none |
@@ -30,6 +34,8 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `LivePreviewLimit` | `int` | `32` | Above this number of moving elements, only the frame of their bounds moves while dragging |
 | `QuickAddSpacing` | `double` | `80` | Distance of an element added from a connect arrow or a port |
 | `SearchNormalizer` | `Func<string, string>?` | `null` | Normalizes text before the palette and the type picker compare it |
+| `RecentTypes` | `IReadOnlyList<string>?` | `null` | The names of the recently used types, newest first; `@bind-RecentTypes` keeps them in the app |
+| `RecentTypeCount` | `int` | `5` | How many recently used types the palette and the type picker show; `0` turns them off |
 | `Issues` | `IReadOnlyList<DiagramIssue>?` | `null` | Issues to show on the elements |
 | `Overlays` | `IReadOnlyDictionary<string, DiagramOverlay>?` | `null` | State overlays by element ID |
 | `BadgeKinds` | `IReadOnlyList<DiagramBadgeKind>?` | `null` | Badge kinds of the overlays |
@@ -40,6 +46,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | Name | Arguments | Description |
 |---|---|---|
 | `SelectionChanged` | `IReadOnlyList<string>` | The selected element IDs |
+| `RecentTypesChanged` | `IReadOnlyList<string>` | The names of the recently used types, after the user placed a type that changes them |
 | `ViewportChanged` | `DiagramViewport` | `Zoom`, `Center` and `VisibleBounds`, when panning and zooming stop |
 | `ElementClicked`, `ElementDoubleClicked` | `DiagramElementPointerEventArgs` | `ElementId`, `Position`, `ShiftKey`, `CtrlKey`, `AltKey`, `MetaKey` |
 | `BackgroundClicked`, `BackgroundDoubleClicked` | `DiagramPointerEventArgs` | `Position` and the modifier keys |
@@ -164,7 +171,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. Throws `DiagramException` when the text is not a diagram, or its version is missing, less than 1 or newer |
 | `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved`; routes the router gives later do not set it while nothing else changed |
 | `GetPorts(id)` | The ports of an element (`DiagramPort`) with their positions |
-| `GetLinkGeometry(id)` | `DiagramLinkGeometry`: `Points`, `SourcePoint`, `TargetPoint`, `SourceAngle` and `TargetAngle` (the direction each end marker points, in degrees: 0 right, 90 down), and `Path` (shortened at ends with markers) |
+| `GetLinkGeometry(id)` | `DiagramLinkGeometry`: `Points`, `SourcePoint`, `TargetPoint`, `SourceAngle` and `TargetAngle` (the direction each end marker points, in degrees: 0 right, 90 down), and `Path` (shortened at ends with markers, and rounded at bends by the corner radius) |
 
 Every writing method takes an optional `DiagramWriteOptions`: `Tag` (any object, given back in `Changed`) and `History` (`DiagramHistoryMode`: `Record`, `Skip` or `Merge`). `BeginUpdate` takes it too, and the outermost scope decides.  
 A write that breaks the structure (duplicate IDs, missing ends, parents or members, a member listed twice, a cycle of parents, a group whose kind differs from its type or changes, an overlay group without members, data that is not the registered data type or `JsonElement`, boxes outside ±1e12, sizes that are not positive) throws `DiagramException` and leaves the snapshot as it was.  
@@ -212,7 +219,7 @@ All elements are records, and an ID is created when none is given.
 | `DiagramGroup` | A `DiagramBox` with `Kind` (`DiagramGroupKind`: `Tree` or `Overlay`) and `MemberIds`. Overlay groups have no `Bounds` or `ParentId` of their own; their `Bounds` is computed |
 | `DiagramLink` | A `DiagramElement` with `Source`, `Target` (`DiagramLinkEnd` with `ElementId` and `PortId`), `Route` (`DiagramPoint` list), `RouteState` (`DiagramRouteState`: `Provisional`, `Routed` or `Failed`), `RouteError`, `Label`, `Texts`, `LabelPositions` (`DiagramLinkLabelPosition` by slot name: `Along`, a ratio of the length at `Middle` and the distance from the end at `Source` and `Target`, and `Offset`), `Look` (`DiagramLinkLook`), `Locked`, `Permissions` |
 | `DiagramBoxLook` | `Fill`, `Stroke`, `StrokeWidth`, `Dash`, `TextColor`. `null` uses the look of the type |
-| `DiagramLinkLook` | `Stroke`, `StrokeWidth`, `Dash`, `SourceMarker`, `TargetMarker` (`DiagramMarker`), `Form` (`DiagramLineForm`). `null` uses the link type |
+| `DiagramLinkLook` | `Stroke`, `StrokeWidth`, `Dash`, `SourceMarker`, `TargetMarker` (`DiagramMarker`), `Form` (`DiagramLineForm`), `CornerRadius`. `null` uses the link type |
 | `DiagramSharedItem` | A `DiagramElement` with `Label` |
 | `DiagramPort` | Computed: `Id`, `Direction` (`DiagramPortDirection`: `In`, `Out` or `Both`), `Kind`, `Side` (`DiagramSide`), `Position`, `Label`, `Visibility` |
 
@@ -241,11 +248,11 @@ An immutable record.
 
 | Type | Members |
 |---|---|
-| `DiagramType` | The abstract base of the types: `Name`, `DisplayName`, `Category`, `SearchWords`, `DataType` (`JsonTypeInfo?`), `DefaultData`, `GetReferences` (the shared item IDs in the data), `Permissions` (all by default) |
+| `DiagramType` | The abstract base of the types: `Name`, `DisplayName`, `Description` (plain text for the tooltips of palette items and under the type picker), `Category`, `SearchWords`, `DataType` (`JsonTypeInfo?`), `DefaultData`, `GetReferences` (the shared item IDs in the data), `Permissions` (all by default) |
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MoveAxis` (`DiagramMoveAxis`: `Both` (default), `Horizontal` or `Vertical`; a drag, align and distribute move its elements only along that axis, and a commit off the axis is refused with `Permission`), `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
 | `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent) |
 | `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Sizing` (`DiagramGroupSizing`: `Manual` or `Content`), `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `FillHitTest`, `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
-| `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `GetTooltip` |
+| `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `CornerRadius` (0, rounds the bends of polylines), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
 
 `CreateContent` receives `DiagramCreateContext` (`Snapshot`, `Type` and the `Value` of a drag source) and returns `DiagramContent` (`Label`, `Texts` and `Data`). `GetTooltip` receives the element and returns text or `null`.  
@@ -256,7 +263,7 @@ An immutable record.
 | `DiagramLabelSlot` | `Name`, `Placement` (`DiagramLabelPlacement`), `Format`, `Width`, `MaxLines`, `KeepWithNext` (words a line does not break after, such as AWS and Amazon), `Editable`, `DefaultText` |
 | `DiagramLinkLabelSlot` | `Name`, `Placement` (`DiagramLinkLabelPlacement`: `Source`, `Middle` (default) or `Target`), `Distance` (from the end along the route, 12; not used at `Middle`), `Side` (`DiagramLinkLabelSide`: `On` (default) or `Beside`), `Format`, `Width` (none wraps only at line breaks), `MaxLines`, `KeepWithNext`, `Editable` (links are edited in place only when their type declares slots), `DefaultText` |
 | `DiagramTextFormat` | `FontFamily`, `FontSize`, `FontWeight`, `Color`, `Alignment` (`DiagramTextAlignment`: `Start`, `Center` or `End`) |
-| `DiagramPortDefinition` | `Id`, `Direction`, `Kind`, `Side`, `Ratio`, `Row`, `Offset`, `MaxLinks`, `Required`, `Accepts`, `Rejects`, `LinkType`, `Label`, `Visibility` (`DiagramPortVisibility`: `Always` or `WhileConnecting`) |
+| `DiagramPortDefinition` | `Id`, `Direction`, `Kind`, `Side`, `Ratio`, `Row`, `Offset`, `MaxLinks`, `Required`, `Accepts`, `Rejects`, `LinkType`, `Label`, `Visibility` (`DiagramPortVisibility`: `Always`, `WhileConnecting` or `Hover`) |
 | `DiagramGroupHeader` | `Form` (`DiagramHeaderForm`: `TopLeft`, `TopCenter` or `NameOnly`), `IconSize`, `NameLeft`, `NameTop`, `NameAlignment` |
 
 `DiagramLabelPlacement`: inside `TopLeft`, `Top`, `TopRight`, `Left`, `Center`, `Right`, `BottomLeft`, `Bottom`, `BottomRight`; outside `Above`, `Below`, `Before`, `After`; and `Header`. `DiagramSide`: `Top`, `Right`, `Bottom` or `Left`. `Row` places a port on the left or right side by the rows of the type.  
@@ -307,8 +314,10 @@ The built-in layouts compute in slices so the view keeps responding, and snap no
 | `DiagramIconImport.FromZip(stream, prefix, map)`, `FromFolder(path, prefix, map)` | Reads SVG files. `map` makes `DiagramIconInfo` (`Id`, `Name`, `Category`, and `Dark` for the form for dark backgrounds of the icon with the same `Id`) from a relative path, or `null` to skip the file |
 | `DiagramIconImport.FromFiles(paths, read, prefix, map)` | Lists SVG files without reading them and returns a `DiagramIconSet`. `read(path, cancellationToken)` returns the text of a file the first time its icon is shown |
 | `DiagramIconImport.CreateNodeTypes(set, baseType, filter)`, `CreateGroupTypes(set, baseType, filter)` | A type per icon, named `prefix:ID` |
+| `DiagramIconImport.Compare(previous, current)` | Returns a `DiagramIconChanges` with `Added` (the references `prefix:ID` in `current` but not in `previous`) and `Removed` (the other way round), each once and in ordinal order |
 
 `FromIconify`, `FromZip` and `FromFolder` return a `DiagramIconImportResult` with `IconSet` and `Issues` (icons that could not be read, and what sanitizing removed). A stream that is not an Iconify icon set or a zip file throws `DiagramException`. An icon read later is not drawn when it cannot be read, and is not reported.  
+`Compare` looks only at the prefixes and the IDs, so it does not read the icons of a set from `FromFiles`, and an icon whose content changed is in neither list. The references match the names of the types made from the icons and the `Icon` of elements. An icon renamed in a new version is in both lists.  
 
 ## 🔎 Issues and reasons
 
@@ -393,12 +402,15 @@ builder.Services.AddMusselDiagram(options => options.Cultures["ja"] = JapaneseTe
 | `Issues` | A format string for each `DiagramIssueKind`; a string that does not fit its arguments falls back to the English one |
 | `Commands` | The display name of each built-in command, by name |
 | `SearchPlaceholder`, `NoMatches` | The palette and the type picker |
+| `RecentTypes` | The header of the recently used types in the palette |
 
 `JapaneseTexts` is in `MusselDiagram.Languages.Japanese` of `MusselDiagram.Core`. A language of your own is written the same way.  
 
 ## 🎨 Theme
 
 Link `_content/MusselDiagram/MusselDiagram.css` in the page head. Colors come from CSS variables, which an app changes from any selector and in any file order. `mussel-dark` on a container, or on the view or the palette itself, switches to the dark values and to dark scrollbars (`color-scheme: dark`), the same class as the other Mussel libraries. A value an app sets on the element with `mussel-dark`, or on an element inside it, is used in both themes, so include `.mussel-dark` in the selector to change a dark value. A shared color set above that element, such as on `:root`, gives way to the dark values.  
+
+With forced colors (`@media (forced-colors: active)`), the style sheet replaces these colors and the colors of elements with system colors, declared `!important` in `:where`. To change them there, an app uses `!important` in the same media query.  
 
 These are shared with the other Mussel libraries. Their light defaults follow the look of each library, so set them on a container to give several libraries the same colors.  
 
@@ -417,12 +429,13 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `--mussel-diagram-background` | The background of the view |
 | `--mussel-diagram-font` | The font of the view |
 | `--mussel-diagram-grid-color`, `--mussel-diagram-grid-major-color` | The grid, and its major lines |
+| `--mussel-diagram-page-color` | The page frames (`PageSize`) |
 | `--mussel-diagram-node-fill`, `--mussel-diagram-node-stroke`, `--mussel-diagram-text-color` | Shapes and labels without their own colors |
 | `--mussel-diagram-group-fill`, `--mussel-diagram-group-stroke` | Groups without their own colors |
 | `--mussel-diagram-link-color`, `--mussel-diagram-link-width` | Links without their own look |
 | `--mussel-diagram-link-label-background` | Behind link labels on the line (the background of the view when unset) |
 | `--mussel-diagram-port-fill`, `--mussel-diagram-port-stroke` | Ports |
-| `--mussel-diagram-selection-color`, `--mussel-diagram-handle-fill` | The selection frame, highlighted links and handles |
+| `--mussel-diagram-selection-color`, `--mussel-diagram-handle-fill` | The selection frame, highlighted links and handles. The selection color also draws the keyboard focus of the view, and the border of the search boxes of the type picker and the palette while they have the focus; the palette declares it too |
 | `--mussel-diagram-guide-color`, `--mussel-diagram-candidate-color`, `--mussel-diagram-drop-target-color`, `--mussel-diagram-not-allowed-color` | Guides, connection candidates, drop targets and places where an element cannot go |
 | `--mussel-diagram-pending-opacity` | Elements awaiting a commit |
 | `--mussel-diagram-error-color`, `--mussel-diagram-warning-color` | Elements with issues |
@@ -450,6 +463,7 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `mussel-diagram-cursor` | An element that covers the view and shows the cursor while an operation runs |
 | `mussel-diagram-space`, `mussel-diagram-panning`, `mussel-diagram-dragging`, `mussel-diagram-connecting`, `mussel-diagram-resizing-<n, s, e, w, ne, nw, se or sw>`, `mussel-diagram-selecting`, `mussel-diagram-not-allowed` | States of the root of the view while Space is held, while panning, moving, connecting, resizing and selecting with a box, and where the operation is not allowed; CSS sets the cursor of `mussel-diagram-cursor` under them |
 | `mussel-diagram-dropping` | State of the root of the view while an item is dragged to it from a palette or a drag source |
+| `mussel-diagram-low-detail` | State of `.mussel-diagram-stage` while the zoom is below `DetailZoom` |
 
 ## ⚠️ Limits
 

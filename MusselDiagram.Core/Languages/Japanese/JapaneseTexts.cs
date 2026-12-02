@@ -88,6 +88,7 @@ public static class JapaneseTexts
             ["PreviousIssue"] = "前の問題"
         },
         SearchPlaceholder = "検索",
-        NoMatches = "見つかりません"
+        NoMatches = "見つかりません",
+        RecentTypes = "最近使ったもの"
     };
 }

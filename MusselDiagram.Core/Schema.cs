@@ -38,6 +38,8 @@ public abstract record DiagramType
 
     public string? DisplayName { get; init; }
 
+    public string? Description { get; init; }
+
     public string? Category { get; init; }
 
     public ImmutableArray<string> SearchWords { get; init; } = [];
@@ -165,6 +167,8 @@ public sealed record DiagramLinkType : DiagramType
     public DiagramLook Look { get; init; } = new();
 
     public DiagramLineForm Form { get; init; }
+
+    public double CornerRadius { get; init; }
 
     public double StubLength { get; init; } = 20;
 

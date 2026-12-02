@@ -10,7 +10,7 @@
             <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="前の一致" title="前の一致 (Shift+Enter)" data-action="search-previous" OnClick="@(() => StepAsync(-1))" />
             <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="次の一致" title="次の一致 (Enter)" data-action="search-next" OnClick="@(() => StepAsync(1))" />
         </ViewToolbar>
-        <MusselDiagramView @ref="view" Diagram="diagram" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu">
+        <MusselDiagramView @ref="view" Diagram="diagram" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" DetailZoom="0.5" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu">
             <SelectionButtons />
         </MusselDiagramView>
         <DiagramMenu @ref="menu" View="view" />

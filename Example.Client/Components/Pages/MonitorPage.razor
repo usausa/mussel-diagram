@@ -5,8 +5,16 @@
 <div class="diagram-page diagram-with-palette">
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" ReadOnly="true" />
-        <MusselDiagramView @ref="view" Diagram="diagram" ReadOnly="true" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Overlays="overlays" BadgeKinds="MonitorDiagrams.BadgeKinds" SelectionChanged="OnSelectionChanged" class="example-monitor">
-            <SelectionButtons />
+        <MusselDiagramView @ref="view" Diagram="diagram" ReadOnly="true" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" PanBounds="panBounds" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Overlays="overlays" BadgeKinds="MonitorDiagrams.BadgeKinds" SelectionChanged="OnSelectionChanged" class="example-monitor">
+            <Background>
+                <g class="monitor-floor">
+                    <rect x="0" y="0" width="980" height="330" />
+                    <path d="M490,0V140M490,190V330" />
+                </g>
+            </Background>
+            <ChildContent>
+                <SelectionButtons />
+            </ChildContent>
         </MusselDiagramView>
         <DiagramMenu @ref="menu" View="view" />
     </div>

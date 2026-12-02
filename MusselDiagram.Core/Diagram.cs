@@ -248,7 +248,7 @@ public sealed class Diagram
             TargetPoint = route[^1],
             SourceAngle = LinkRouting.Angle(route[1], route[0]),
             TargetAngle = LinkRouting.Angle(route[^2], route[^1]),
-            Path = LinkRouting.ToPath(route, LinkRouting.FormOf(type, link.Look), sourceCut, targetCut)
+            Path = LinkRouting.ToPath(route, LinkRouting.FormOf(type, link.Look), sourceCut, targetCut, LinkRouting.RadiusOf(type, link.Look))
         };
     }
 

@@ -347,6 +347,67 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(opened.View).ToHaveAttributeAsync("data-version", version);
     }
 
+    [Fact]
+    public async Task ForcedColorsDrawTheDiagramInTheColorsOfTheSystem()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var view = opened.View;
+        var square = view.Locator("g.mussel-diagram-node[data-id='rect']");
+        var pin = view.Locator("g.mussel-diagram-node[data-id='pin']");
+        var pinShape = pin.Locator(":scope > .mussel-diagram-shape");
+        var item = page.Locator(".mussel-diagram-palette-item").First;
+        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active, ColorScheme = ColorScheme.Dark });
+        var system = await page.EvaluateAsync<Dictionary<string, string>>(
+            """
+            () => {
+                const probe = document.createElement('div');
+                document.body.append(probe);
+                const colors = {};
+                for (const name of ['Canvas', 'CanvasText', 'Highlight', 'HighlightText']) {
+                    probe.style.color = name;
+                    colors[name] = getComputedStyle(probe).color;
+                }
+                probe.remove();
+                return colors;
+            }
+            """);
+
+        await Expect(square.Locator(":scope > .mussel-diagram-shape")).ToHaveCSSAsync("fill", system["Canvas"]);
+        await Expect(square.Locator(":scope > .mussel-diagram-shape")).ToHaveCSSAsync("stroke", system["CanvasText"]);
+        await Expect(square.Locator(":scope > text.mussel-diagram-label")).ToHaveCSSAsync("fill", system["CanvasText"]);
+        await Expect(view.Locator("g.mussel-diagram-link[data-id='star1-triangle'] > path.mussel-diagram-link-line")).ToHaveCSSAsync("stroke", system["CanvasText"]);
+        await Expect(pinShape).ToHaveCSSAsync("fill", "none");
+        await Expect(pinShape).ToHaveCSSAsync("stroke", "none");
+
+        await pin.EvaluateAsync("node => node.classList.add('mussel-diagram-error')");
+        await Expect(pinShape).ToHaveCSSAsync("stroke", system["CanvasText"]);
+        await Expect(pinShape).ToHaveCSSAsync("stroke-width", "3px");
+        await Expect(pinShape).ToHaveCSSAsync("stroke-dasharray", "none");
+        await pin.EvaluateAsync("node => node.classList.replace('mussel-diagram-error', 'mussel-diagram-warning')");
+        await Expect(pinShape).ToHaveCSSAsync("stroke-dasharray", "6px, 4px");
+        await pin.EvaluateAsync("node => node.classList.remove('mussel-diagram-warning')");
+
+        await pin.EvaluateAsync("node => { node.style.setProperty('--mussel-diagram-override-fill', 'red'); node.style.setProperty('--mussel-diagram-override-stroke', 'red'); }");
+        await Expect(pinShape).ToHaveCSSAsync("fill", system["Canvas"]);
+        await Expect(pinShape).ToHaveCSSAsync("stroke", system["CanvasText"]);
+        await pin.EvaluateAsync("node => { node.style.removeProperty('--mussel-diagram-override-fill'); node.style.removeProperty('--mussel-diagram-override-stroke'); node.style.setProperty('--mussel-diagram-shape-fill', 'transparent'); node.style.setProperty('--mussel-diagram-shape-stroke', 'transparent'); }");
+        await Expect(pinShape).ToHaveCSSAsync("fill", "none");
+        await Expect(pinShape).ToHaveCSSAsync("stroke", "none");
+
+        await square.Locator(":scope > text.mussel-diagram-label").ClickAsync();
+        await Expect(page.Locator(".mussel-diagram-overlay rect.mussel-diagram-selection")).ToHaveCSSAsync("stroke", system["Highlight"]);
+
+        await view.ClickAsync(new() { Position = new() { X = 5, Y = 5 } });
+        await page.Keyboard.PressAsync("Control+Enter");
+        await Expect(view.Locator(".mussel-diagram-picker-item[aria-selected='true']")).ToHaveCSSAsync("background-color", system["Highlight"]);
+        await Expect(view.Locator(".mussel-diagram-picker-item[aria-selected='true']")).ToHaveCSSAsync("color", system["HighlightText"]);
+        await page.Keyboard.PressAsync("Escape");
+
+        await item.HoverAsync();
+        await Expect(item).ToHaveCSSAsync("background-color", system["Highlight"]);
+    }
+
     private static double Scale(string? transform)
     {
         var text = transform!;

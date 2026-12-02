@@ -785,6 +785,39 @@ public sealed class IconImportTests
         Assert.Equal(new DiagramSize(80, 80), type.Size);
     }
 
+    [Fact]
+    public void ComparingSetsGivesTheReferencesAddedAndRemovedOnceInOrdinalOrder()
+    {
+        var previous = new DiagramIconSet { Prefix = "aws", Icons = [Plain("b"), Plain("y"), Plain("a"), Plain("a"), Plain("X"), Plain("c")] };
+        var current = new DiagramIconSet { Prefix = "aws", Icons = [Plain("e"), Plain("c") with { Body = "<circle/>", Width = 48 }, Plain("Z"), Plain("d"), Plain("b"), Plain("Y")] };
+
+        var changes = DiagramIconImport.Compare(previous, current);
+
+        Assert.Equal(["aws:Y", "aws:Z", "aws:d", "aws:e"], changes.Added);
+        Assert.Equal(["aws:X", "aws:a", "aws:y"], changes.Removed);
+    }
+
+    [Fact]
+    public void ComparingSetsWithAnotherPrefixReplacesEveryReference()
+    {
+        var changes = DiagramIconImport.Compare(new DiagramIconSet { Prefix = "old", Icons = [Plain("a")] }, new DiagramIconSet { Prefix = "new", Icons = [Plain("a")] });
+
+        Assert.Equal(["new:a"], changes.Added);
+        Assert.Equal(["old:a"], changes.Removed);
+    }
+
+    [Fact]
+    public void ListedSetsAreComparedWithoutReading()
+    {
+        var previous = DiagramIconImport.FromFiles(["a.svg", "b.svg"], static (path, _) => throw new InvalidOperationException(path), "pack");
+        var current = DiagramIconImport.FromFiles(["b.svg", "c.svg"], static (path, _) => throw new InvalidOperationException(path), "pack");
+
+        var changes = DiagramIconImport.Compare(previous, current);
+
+        Assert.Equal(["pack:c"], changes.Added);
+        Assert.Equal(["pack:a"], changes.Removed);
+    }
+
     private const string Square = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\"><rect width=\"64\" height=\"64\"/></svg>";
 
     private const string Gradient = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><linearGradient id=\"g\"/><rect fill=\"url(#g)\"/></svg>";
@@ -823,6 +856,8 @@ public sealed class IconImportTests
             File.SetUnixFileMode(folder.FullName, locked ? UnixFileMode.None : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
+
+    private static DiagramIcon Plain(string id) => new() { Id = id, Body = "<path/>" };
 
     private static MemoryStream Zip(params (string Path, string Text)[] files)
     {

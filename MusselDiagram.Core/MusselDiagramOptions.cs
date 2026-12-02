@@ -19,6 +19,8 @@ public sealed class MusselDiagramOptions
 
     internal string NoMatches => Find(static x => x.NoMatches) ?? string.Empty;
 
+    internal string RecentTypes => Find(static x => x.RecentTypes) ?? string.Empty;
+
     internal string? Reason(DiagramReasonKind kind) => Find(static x => x.Reasons, kind);
 
     internal string Issue(DiagramIssueKind kind, ImmutableArray<string> arguments) =>

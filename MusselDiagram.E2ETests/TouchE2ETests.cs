@@ -42,6 +42,29 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task HoverPortsShowOnlyWhileTheElementIsSelected(string mode)
+    {
+        await OpenAsync(mode, path: "flow");
+        var view = opened!.View;
+        await Expect(view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var occur = view.Locator("g.mussel-diagram-node[data-id='occur']");
+        var port = occur.Locator("> circle.mussel-diagram-port[data-port='out']");
+        var box = await occur.Locator("> .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The start event is not shown.");
+        var point = (box.X + (box.Width / 2) - origin.X, box.Y + (box.Height / 2) - origin.Y);
+        await Expect(port).ToBeHiddenAsync();
+
+        await TouchAsync("touchStart", point);
+        await TouchAsync("touchEnd");
+        await Expect(occur).ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(port).ToBeVisibleAsync();
+
+        await opened.Page.Keyboard.PressAsync("Escape");
+        await Expect(view.Locator("g.mussel-diagram-node[data-selected]")).ToHaveCountAsync(0);
+        await Expect(port).ToBeHiddenAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task LongPressesToggleAndThenSelectAnArea(string mode)
     {
         await OpenAsync(mode);
@@ -125,6 +148,36 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", new Regex(@"scale\(1\.[45]\d*\)$"));
         await Expect(star1).ToHaveAttributeAsync("transform", "translate(226,146)");
         await Expect(opened.View.Locator(".mussel-diagram-stage")).ToHaveAttributeAsync("style", string.Empty);
+    }
+
+    [Fact]
+    public async Task APinchKeepsTheMonitorInsideItsBoundsWhileItGoesOn()
+    {
+        await OpenAsync("server", path: "monitor");
+        var box = await opened!.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+
+        await TouchAsync("touchStart", (40, 40), (box.Width - 40, box.Height - 40));
+        await MoveAsync([(40, 40), (box.Width - 40, box.Height - 40)], [(60, 60), (100, 100)]);
+        var offset = await opened.View.EvaluateAsync<JsonElement>(
+            """
+            (view) => {
+                const rect = view.getBoundingClientRect();
+                let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+                for (const shape of view.querySelectorAll('svg.mussel-diagram-canvas :is(g.mussel-diagram-groups, g.mussel-diagram-nodes) > g > .mussel-diagram-shape')) {
+                    const box = shape.getBoundingClientRect();
+                    left = Math.min(left, box.left);
+                    top = Math.min(top, box.top);
+                    right = Math.max(right, box.right);
+                    bottom = Math.max(bottom, box.bottom);
+                }
+                return { gesture: view.querySelector('.mussel-diagram-stage').style.transform !== '', dx: ((left + right) / 2) - (rect.left + (rect.width / 2)), dy: ((top + bottom) / 2) - (rect.top + (rect.height / 2)) };
+            }
+            """);
+        await TouchAsync("touchEnd");
+
+        Assert.True(offset.GetProperty("gesture").GetBoolean());
+        Assert.InRange(offset.GetProperty("dx").GetDouble(), -1.5, 1.5);
+        Assert.InRange(offset.GetProperty("dy").GetDouble(), -1.5, 1.5);
     }
 
     [Theory]
@@ -256,9 +309,9 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='星 1D']")).ToHaveCountAsync(1);
     }
 
-    private async Task OpenAsync(string mode, bool pan = false)
+    private async Task OpenAsync(string mode, bool pan = false, string path = "")
     {
-        opened = await app.OpenAsync(pan ? "?pan=true" : string.Empty, mode, true).ConfigureAwait(true);
+        opened = await app.OpenAsync(pan ? "?pan=true" : path, mode, true).ConfigureAwait(true);
         session = await opened.Page.Context.NewCDPSessionAsync(opened.Page).ConfigureAwait(true);
         var box = await opened.View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
         origin = (box.X, box.Y);
