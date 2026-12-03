@@ -5,7 +5,7 @@ import {
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
-    isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox,
+    isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -229,6 +229,37 @@ test('the table knows descendants, moving sets and links', () => {
     assert.equal(table.version, 4);
     assert.equal(table.linksOf(['a']).size, 0);
     assert.ok(table.boxes.has('c'));
+});
+
+test('the moving set follows tree links forward once each, not through nodes on a frame, and not for copies', () => {
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [
+            { ...box('area', 600, 0), kind: 'group' },
+            box('a', 0, 0),
+            box('b', 200, 0),
+            box('c', 400, 0),
+            box('d', 0, 300),
+            { ...box('in', 640, 40), parent: 'area' },
+            { ...box('gw', 0, 0), parent: 'area', attachment: { side: 'top', ratio: 0.5 } },
+            box('e', 0, 600),
+        ],
+        links: [
+            { id: 'ab', source: 'a', target: 'b', tree: true },
+            { id: 'bc', source: 'b', target: 'c', tree: true },
+            { id: 'ca', source: 'c', target: 'a', tree: true },
+            { id: 'barea', source: 'b', target: 'area', tree: true },
+            { id: 'ad', source: 'a', target: 'd' },
+            { id: 'egw', source: 'e', target: 'gw', tree: true },
+            { id: 'gwd', source: 'gw', target: 'd', tree: true },
+        ],
+    });
+    assert.deepEqual([...table.movingSet(['a'])].sort(), ['a', 'area', 'b', 'c', 'gw', 'in']);
+    assert.deepEqual([...table.movingSet(['c'])].sort(), ['a', 'area', 'b', 'c', 'gw', 'in']);
+    assert.deepEqual([...table.movingSet(['d'])], ['d']);
+    assert.deepEqual([...table.movingSet(['e'])], ['e']);
+    assert.deepEqual([...table.movingSet(['gw'])], ['gw']);
+    assert.deepEqual([...table.movingSet(['a'], false)], ['a']);
 });
 
 test('deep trees are walked once per call', { timeout: 10000 }, () => {
@@ -820,6 +851,27 @@ test('a rectangle is clipped to the view and is null outside it', () => {
     assert.deepEqual(clipRect({ left: -20, top: 100, right: 50, bottom: 700 }, size), { left: 0, top: 100, right: 50, bottom: 600 });
     assert.equal(clipRect({ left: 810, top: 100, right: 900, bottom: 200 }, size), null);
     assert.equal(clipRect({ left: 100, top: -90, right: 200, bottom: -10 }, size), null);
+});
+
+test('the export area adds the margin on every side and never a negative one', () => {
+    const box = { x: 10, y: -20, width: 300, height: 200 };
+    assert.deepEqual(exportArea(box, 10), { x: 0, y: -30, width: 320, height: 220 });
+    assert.deepEqual(exportArea(box, 0), box);
+    assert.deepEqual(exportArea(box, -5), box);
+});
+
+test('a box is outside the area only when it is farther away than the reach on some side', () => {
+    const area = { x: 100, y: 100, width: 200, height: 100 };
+    assert.equal(isOutside({ x: 150, y: 120, width: 10, height: 10 }, area, 32), false);
+    assert.equal(isOutside({ x: 58, y: 120, width: 10, height: 10 }, area, 32), false);
+    assert.equal(isOutside({ x: 57, y: 120, width: 10, height: 10 }, area, 32), true);
+    assert.equal(isOutside({ x: 332, y: 120, width: 10, height: 10 }, area, 32), false);
+    assert.equal(isOutside({ x: 333, y: 120, width: 10, height: 10 }, area, 32), true);
+    assert.equal(isOutside({ x: 150, y: 58, width: 10, height: 10 }, area, 32), false);
+    assert.equal(isOutside({ x: 150, y: 57, width: 10, height: 10 }, area, 32), true);
+    assert.equal(isOutside({ x: 150, y: 232, width: 10, height: 10 }, area, 32), false);
+    assert.equal(isOutside({ x: 150, y: 233, width: 10, height: 10 }, area, 32), true);
+    assert.equal(isOutside({ x: 0, y: 0, width: 400, height: 300 }, area, 0), false);
 });
 
 test('the selection bar sits 32 pixels above the middle of the selection', () => {

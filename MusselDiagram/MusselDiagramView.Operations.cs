@@ -154,12 +154,12 @@ public sealed partial class MusselDiagramView
                     return reason;
                 }
 
-                if (Clipboard.Copy(Snapshot, Diagram.Index, ids) is not { } content)
+                if (Internal.Clipboard.Copy(Snapshot, Diagram.Index, ids) is not { } content)
                 {
                     return Reason(DiagramReasonKind.Changed);
                 }
 
-                (pasted, reason) = Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, reparent ? PasteParent.To(parentId) : default);
+                (pasted, reason) = Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, reparent ? PasteParent.To(parentId) : default);
                 return reason;
             },
             async () =>
@@ -400,7 +400,7 @@ public sealed partial class MusselDiagramView
             : new DiagramGroup { Type = boxType.Name, Bounds = bounds, ParentId = parentId, Label = content?.Label, Texts = content?.Texts ?? [], Data = data };
     }
 
-    private DiagramReason? CheckMove(IEnumerable<string> ids, DiagramPoint offset, long startVersion)
+    private DiagramReason? CheckMove(IReadOnlyList<string> ids, DiagramPoint offset, long startVersion)
     {
         if (ReadOnly || !MoveEnabled)
         {
@@ -424,23 +424,15 @@ public sealed partial class MusselDiagramView
             {
                 return Reason(DiagramReasonKind.Changed);
             }
-
-            foreach (var start in box is DiagramGroup { Kind: DiagramGroupKind.Overlay } overlay ? overlay.MemberIds : [id])
-            {
-                var descendants = current.GetDescendants(start);
-                if (stamps.BoxChanged(start, startVersion) || descendants.Any(x => stamps.BoxChanged(x.Id, startVersion)))
-                {
-                    return Reason(DiagramReasonKind.Changed);
-                }
-
-                if (((current.Find(start) is DiagramBox moved) && !Fits(moved)) || !descendants.All(Fits))
-                {
-                    return Reason(DiagramReasonKind.Nesting);
-                }
-            }
         }
 
-        return null;
+        var moving = new SnapshotEditor(current, Diagram.Index).Moving(ids);
+        if (moving.Any(x => stamps.BoxChanged(x, startVersion)))
+        {
+            return Reason(DiagramReasonKind.Changed);
+        }
+
+        return moving.All(x => (current.Find(x) is not DiagramBox box) || Fits(box)) ? null : Reason(DiagramReasonKind.Nesting);
 
         bool Fits(DiagramBox moved) => SnapshotEditor.IsInside(moved.Bounds.Offset(offset));
     }

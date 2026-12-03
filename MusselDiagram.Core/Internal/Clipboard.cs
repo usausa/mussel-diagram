@@ -2,7 +2,7 @@ namespace MusselDiagram.Internal;
 
 using System.Collections.Immutable;
 
-internal sealed record ClipboardContent(ImmutableArray<DiagramElement> Elements, ImmutableArray<string> Roots);
+internal sealed record ClipboardContent(ImmutableArray<DiagramElement> Elements, ImmutableArray<string> Roots, SchemaIndex Index);
 
 internal sealed record PasteResult(ImmutableArray<DiagramElement> Elements, ImmutableDictionary<string, string> IdMap, ImmutableArray<string> Selection);
 
@@ -71,7 +71,7 @@ internal static class Clipboard
             }
         }
 
-        return new ClipboardContent([.. elements], [.. roots]);
+        return new ClipboardContent([.. elements], [.. roots], index);
     }
 
     public static ClipboardContent? FromElements(IEnumerable<DiagramElement> elements, SchemaIndex index)
@@ -120,8 +120,9 @@ internal static class Clipboard
 
     public static (PasteResult? Result, DiagramReason? Reason) Paste(DiagramSnapshot snapshot, SchemaIndex index, ClipboardContent content, DiagramPoint offset, IReadOnlyDictionary<string, string>? ids = null, PasteParent parent = default)
     {
+        var elements = ReferenceEquals(content.Index.Schema, index.Schema) ? content.Elements : DiagramJsonFormat.Convert(content.Elements, content.Index, index);
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var element in content.Elements)
+        foreach (var element in elements)
         {
             if (element is not DiagramSharedItem)
             {
@@ -129,10 +130,10 @@ internal static class Clipboard
             }
         }
 
-        var target = parent.At is { } point ? ParentAt(snapshot, index, content.Elements.OfType<DiagramBox>().Where(x => (x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) && !IsCopied(x.ParentId)), point) : parent.Id;
+        var target = parent.At is { } point ? ParentAt(snapshot, index, elements.OfType<DiagramBox>().Where(x => (x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) && !IsCopied(x.ParentId)), point) : parent.Id;
 
         var added = new List<DiagramElement>();
-        foreach (var element in content.Elements)
+        foreach (var element in elements)
         {
             switch (element)
             {

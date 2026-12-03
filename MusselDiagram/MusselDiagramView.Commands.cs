@@ -20,9 +20,27 @@ public sealed partial class MusselDiagramView
 
     private bool Editable => !ReadOnly;
 
-    public ValueTask ZoomToSelectionAsync() => RunViewAsync("fitSelection", FitMargin);
+    public async ValueTask ZoomToSelectionAsync()
+    {
+        await WhenScriptSyncedAsync().ConfigureAwait(true);
+        if (IsDisposed)
+        {
+            return;
+        }
 
-    public ValueTask CenterOnAsync(string id) => RunViewAsync("centerOn", id);
+        await RunViewAsync("fitSelection", FitMargin).ConfigureAwait(true);
+    }
+
+    public async ValueTask CenterOnAsync(string id)
+    {
+        await WhenScriptSyncedAsync().ConfigureAwait(true);
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        await RunViewAsync("centerOn", id).ConfigureAwait(true);
+    }
 
     public ValueTask OpenTypePickerAsync(DiagramPoint? position = null) =>
         position is { } point ? RunViewAsync("quickAdd", point.X, point.Y) : RunViewAsync("quickAdd");
@@ -59,14 +77,14 @@ public sealed partial class MusselDiagramView
         Register(DiagramCommands.Redo, ["Ctrl+Y", "Ctrl+Shift+Z"], _ => Editable && Diagram.CanRedo, _ => RestoreAsync(false));
         Register(DiagramCommands.Delete, ["Delete", "Backspace"], c => Editable && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false, false));
         Register(DiagramCommands.DeleteAndReconnect, ["Ctrl+Delete"], c => Editable && ConnectEnabled && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false, true));
-        Register(DiagramCommands.Cut, ["Ctrl+X"], c => Editable && Clipboard.CanCopy(Snapshot, c.SelectedIds) && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), CutAsync);
-        Register(DiagramCommands.Copy, ["Ctrl+C"], c => Clipboard.CanCopy(Snapshot, c.SelectedIds), CopyAsync);
-        Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (clipboard is not null), c => PasteAsync(false, c.Argument as DiagramPoint?));
-        Register(DiagramCommands.PasteInPlace, ["Ctrl+Shift+V"], _ => Editable && (clipboard is not null), _ => PasteAsync(true, null));
-        Register(DiagramCommands.Duplicate, ["Ctrl+D"], c => Editable && Clipboard.CanCopy(Snapshot, c.SelectedIds), DuplicateAsync);
+        Register(DiagramCommands.Cut, ["Ctrl+X"], c => Editable && Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds) && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), CutAsync);
+        Register(DiagramCommands.Copy, ["Ctrl+C"], c => Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds), CopyAsync);
+        Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (CurrentClipboard.Content is not null), c => PasteAsync(false, c.Argument as DiagramPoint?));
+        Register(DiagramCommands.PasteInPlace, ["Ctrl+Shift+V"], _ => Editable && (CurrentClipboard.Content is not null), _ => PasteAsync(true, null));
+        Register(DiagramCommands.Duplicate, ["Ctrl+D"], c => Editable && Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds), DuplicateAsync);
         Register(DiagramCommands.SelectAll, ["Ctrl+A"], _ => SelectionEnabled, _ => RunViewAsync("selectAll").AsTask(), true);
         Register(DiagramCommands.ClearSelection, ["Ctrl+Shift+A"], c => c.SelectedIds.Count > 0, _ => ClearSelectionAsync().AsTask(), true);
-        Register(DiagramCommands.EditText, ["F2", "Enter"], c => Editable && TextEditEnabled && (FirstEditableSlot(c.SelectedIds) is not null), c => RunViewAsync("editText", c.SelectedIds[0], FirstEditableSlot(c.SelectedIds)).AsTask());
+        Register(DiagramCommands.EditText, ["F2", "Enter"], c => Editable && TextEditEnabled && (FirstEditableSlot(c.SelectedIds) is not null), EditTextAsync);
         Register(DiagramCommands.QuickAdd, ["Ctrl+Enter"], c => Editable && DropEnabled && (c.SelectedIds.Count == 0), c => OpenTypePickerAsync(c.Argument as DiagramPoint?).AsTask());
         Register(DiagramCommands.Group, ["Ctrl+G"], c => Editable && Grouping.CanGroup(Snapshot, Diagram.Index, c.SelectedIds, c.Argument as string), c => GroupAsync(() => Grouping.Group(Snapshot, Diagram.Index, c.SelectedIds, c.Argument as string)));
         Register(DiagramCommands.Ungroup, ["Ctrl+Shift+U"], c => Editable && Grouping.CanUngroup(Snapshot, Diagram.Index, c.SelectedIds), c => GroupAsync(() => Grouping.Ungroup(Snapshot, Diagram.Index, c.SelectedIds)));
@@ -141,6 +159,19 @@ public sealed partial class MusselDiagramView
         }
 
         return LabelLayout.SlotsOf(box, Diagram.Index.FindBoxType(box)).FirstOrDefault(static x => x.Editable)?.Name;
+    }
+
+    private async Task EditTextAsync(DiagramCommandContext context)
+    {
+        var id = context.SelectedIds[0];
+        var slot = FirstEditableSlot(context.SelectedIds);
+        await WhenScriptSyncedAsync().ConfigureAwait(true);
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        await RunViewAsync("editText", id, slot).ConfigureAwait(true);
     }
 
     private async Task SyncCommandsAsync(IJSObjectReference current)

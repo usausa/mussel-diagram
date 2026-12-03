@@ -60,9 +60,9 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         opened = await app.OpenAsync(string.Empty, mode);
         var node = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
 
-        await DragAsync(250, 170, 427, 337, false, null);
+        await DragAsync(250, 170, 427, 117, false, null);
 
-        await Expect(node).ToHaveAttributeAsync("transform", "translate(656,486)");
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(656,266)");
     }
 
     [Theory]
@@ -201,12 +201,12 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
     {
         opened = await app.OpenAsync(string.Empty, mode);
         var links = opened.View.Locator("g.mussel-diagram-link");
-        await Expect(links).ToHaveCountAsync(7);
+        await Expect(links).ToHaveCountAsync(9);
 
         await DragAsync(430, 190, 170, 40, false, async () =>
             await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(1).ConfigureAwait(true));
 
-        await Expect(links).ToHaveCountAsync(8);
+        await Expect(links).ToHaveCountAsync(10);
         await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0);
     }
 
@@ -217,7 +217,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         opened = await app.OpenAsync(string.Empty, mode);
         var picker = opened.View.Locator(".mussel-diagram-picker");
         var nodes = opened.View.Locator("g.mussel-diagram-node");
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(13);
 
         await DragAsync(430, 190, 270, 330, false, null);
         await Expect(picker).ToBeVisibleAsync();
@@ -229,8 +229,8 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(picker.Locator(".mussel-diagram-picker-item")).ToHaveCountAsync(1);
         await opened.Page.Keyboard.PressAsync("Enter");
 
-        await Expect(nodes).ToHaveCountAsync(11);
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(8);
+        await Expect(nodes).ToHaveCountAsync(14);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-type='triangle']")).ToHaveCountAsync(2);
     }
 
@@ -279,6 +279,54 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await DragAsync((float)(box.X + 10 - left), (float)(box.Y + (box.Height / 2) - top), 0, 20, true, null);
 
         await Expect(rect).ToHaveAttributeAsync("transform", "translate(530,220)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingANodeTakesWhatItsTreeLinksReach(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var root = opened.View.Locator("g.mussel-diagram-node[data-id='root']");
+        var first = opened.View.Locator("g.mussel-diagram-node[data-id='child1']");
+        var second = opened.View.Locator("g.mussel-diagram-node[data-id='child2']");
+
+        await DragAsync(470, 466, -100, 0, true, async () =>
+            await Expect(first).ToHaveAttributeAsync("transform", "translate(300,540)").ConfigureAwait(true));
+
+        await Expect(root).ToHaveAttributeAsync("transform", "translate(350,458)");
+        await Expect(first).ToHaveAttributeAsync("transform", "translate(300,540)");
+        await Expect(second).ToHaveAttributeAsync("transform", "translate(400,540)");
+
+        await opened.Page.Keyboard.PressAsync("Control+Z");
+
+        await Expect(root).ToHaveAttributeAsync("transform", "translate(450,458)");
+        await Expect(first).ToHaveAttributeAsync("transform", "translate(400,540)");
+        await Expect(second).ToHaveAttributeAsync("transform", "translate(500,540)");
+        await Expect(root).ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DuplicatingByDraggingLeavesTheTreeChildren(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var first = opened.View.Locator("g.mussel-diagram-node[data-id='child1']");
+        var frame = opened.View.Locator(".mussel-diagram-drag-frame");
+
+        await page.Keyboard.DownAsync("Control");
+        await DragAsync(470, 466, -100, 0, true, async () =>
+        {
+            await Expect(frame).ToHaveAttributeAsync("x", "350").ConfigureAwait(true);
+            await Expect(frame).ToHaveAttributeAsync("width", "80").ConfigureAwait(true);
+            await Expect(frame).ToHaveAttributeAsync("height", "32").ConfigureAwait(true);
+        });
+        await page.Keyboard.UpAsync("Control");
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(14);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]")).ToHaveAttributeAsync("transform", "translate(350,458)");
+        await Expect(first).ToHaveAttributeAsync("transform", "translate(400,540)");
     }
 
     [Theory]
@@ -420,7 +468,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", "translate(100,50) scale(1)");
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1']")).ToHaveAttributeAsync("transform", "translate(226,146)");
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
         await Expect(opened.View.Locator("[data-selected]")).ToHaveCountAsync(0);
     }
 

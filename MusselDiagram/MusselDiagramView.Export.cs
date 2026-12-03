@@ -32,8 +32,11 @@ public sealed partial class MusselDiagramView
                 Margin = options.Margin,
                 Background = options.Background == DiagramExportBackground.Theme,
                 Overlays = options.IncludeOverlays,
-                Fonts = options.EmbedFonts
+                Fonts = options.EmbedFonts,
+                Ids = ExportIds(options.ElementIds),
+                Bounds = BoundsOf(options.Bounds)
             },
+            options.EmbedDiagram,
             cancellationToken);
     }
 
@@ -50,12 +53,24 @@ public sealed partial class MusselDiagramView
                 Overlays = options.IncludeOverlays,
                 Fonts = true,
                 Scale = options.Scale,
-                Quality = options.Quality
+                Quality = options.Quality,
+                Ids = ExportIds(options.ElementIds),
+                Bounds = BoundsOf(options.Bounds)
             },
+            options.EmbedDiagram && !jpeg,
             cancellationToken);
     }
 
-    private async Task<DiagramExportResult> ExportAsync(ScriptExportOptions options, CancellationToken cancellationToken)
+    private static MemoryStream Embed(MemoryStream content, string format, string json)
+    {
+        using (content)
+        {
+            var bytes = content.GetBuffer().AsSpan(0, (int)content.Length);
+            return format == "svg" ? EmbeddedDiagram.ToSvg(bytes, json) : EmbeddedDiagram.ToPng(bytes, json);
+        }
+    }
+
+    private async Task<DiagramExportResult> ExportAsync(ScriptExportOptions options, bool embed, CancellationToken cancellationToken)
     {
         var current = controller ?? throw new InvalidOperationException(IsDisposed ? "The view is disposed." : "The view is not shown yet.");
         WantIcons(null);
@@ -84,6 +99,7 @@ public sealed partial class MusselDiagramView
                 return new DiagramExportResult(null, null, []);
             }
 
+            var data = embed ? EmbeddedDiagram.ToJson(Snapshot, Diagram.Index, options.Ids) : null;
             var json = await current.InvokeAsync<string>("exportDiagram", cancellationToken, ScriptJson.ToElement(options)).ConfigureAwait(true);
             if (IsDisposed)
             {
@@ -117,7 +133,7 @@ public sealed partial class MusselDiagramView
                     var content = new MemoryStream();
                     await source.CopyToAsync(content, cancellationToken).ConfigureAwait(true);
                     content.Position = 0;
-                    return new DiagramExportResult(content, null, issues);
+                    return new DiagramExportResult(data is null ? content : Embed(content, options.Format, data), null, issues);
                 }
             }
         }
@@ -136,6 +152,62 @@ public sealed partial class MusselDiagramView
             if (!IsDisposed)
             {
                 StateHasChanged();
+            }
+        }
+    }
+
+    private string[]? ExportIds(ImmutableArray<string> ids)
+    {
+        if (ids.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+
+        var snapshot = Snapshot;
+        var chosen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in ids)
+        {
+            switch (snapshot.Find(id))
+            {
+                case DiagramGroup { Kind: DiagramGroupKind.Overlay } overlay:
+                    foreach (var member in overlay.MemberIds)
+                    {
+                        Choose(member);
+                    }
+
+                    break;
+                case DiagramBox box:
+                    Choose(box.Id);
+                    break;
+                case DiagramLink link:
+                    chosen.Add(link.Id);
+                    break;
+            }
+        }
+
+        foreach (var group in snapshot.Groups)
+        {
+            if ((group.Kind == DiagramGroupKind.Overlay) && group.MemberIds.All(chosen.Contains))
+            {
+                chosen.Add(group.Id);
+            }
+        }
+
+        foreach (var link in snapshot.Links)
+        {
+            if (chosen.Contains(link.Source.ElementId) && chosen.Contains(link.Target.ElementId))
+            {
+                chosen.Add(link.Id);
+            }
+        }
+
+        return [.. chosen];
+
+        void Choose(string id)
+        {
+            if (chosen.Add(id) && (snapshot.Find(id) is DiagramGroup))
+            {
+                snapshot.AddDescendants(id, chosen);
             }
         }
     }

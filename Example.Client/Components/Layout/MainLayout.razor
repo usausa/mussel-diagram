@@ -24,22 +24,26 @@
     </header>
     <div class="layout-body">
         <CascadingValue Value="grid">
-            <ErrorBoundary @ref="errorBoundary">
-                <ChildContent>
-                    @Body
-                </ChildContent>
-                <ErrorContent>
-                    <div class="pa-3">
-                        <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">このページでエラーが起きました。</MudAlert>
-                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Recover">再試行</MudButton>
-                    </div>
-                </ErrorContent>
-            </ErrorBoundary>
+            <CascadingValue Value="clipboard" IsFixed="true">
+                <ErrorBoundary @ref="errorBoundary">
+                    <ChildContent>
+                        @Body
+                    </ChildContent>
+                    <ErrorContent>
+                        <div class="pa-3">
+                            <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">このページでエラーが起きました。</MudAlert>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Recover">再試行</MudButton>
+                        </div>
+                    </ErrorContent>
+                </ErrorBoundary>
+            </CascadingValue>
         </CascadingValue>
     </div>
 </div>
 
 @code {
+    private readonly DiagramClipboard clipboard = new();
+
     private ErrorBoundary? errorBoundary;
 
     private bool dark;

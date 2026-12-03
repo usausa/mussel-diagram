@@ -28,6 +28,9 @@ public sealed partial class LargePage
     [CascadingParameter]
     private GridMode Grid { get; set; }
 
+    [CascadingParameter]
+    private DiagramClipboard? Clipboard { get; set; }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && (view is not null))

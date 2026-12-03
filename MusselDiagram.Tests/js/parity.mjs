@@ -52,5 +52,14 @@ for (const item of data.previews ?? []) {
         mismatches.push({ kind: 'preview', item, actual });
     }
 }
-console.log(JSON.stringify({ routes: data.routes.length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, mismatches: mismatches.slice(0, 20) }));
+if (data.moves) {
+    const moveTable = new DiagramTable(data.moves.table);
+    for (const item of data.moves.cases) {
+        const actual = [...moveTable.movingSet(item.roots)].filter((id) => moveTable.boxes.get(id)?.kind !== 'overlay').sort();
+        if (JSON.stringify(actual) !== JSON.stringify(item.expected)) {
+            mismatches.push({ kind: 'move', item, actual });
+        }
+    }
+}
+console.log(JSON.stringify({ routes: data.routes.length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
 process.exit(mismatches.length === 0 ? 0 : 1);

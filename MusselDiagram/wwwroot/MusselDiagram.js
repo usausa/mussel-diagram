@@ -1318,16 +1318,35 @@ export class DiagramTable {
         return result;
     }
 
-    movingSet(roots) {
+    movingSet(roots, branches = true) {
         const result = new Set();
+        const stack = [];
+        const visit = (start) => {
+            stack.push(start);
+            while (stack.length > 0) {
+                const id = stack.pop();
+                const box = this.boxes.get(id);
+                if (!box || result.has(id)) {
+                    continue;
+                }
+                result.add(id);
+                const children = this.children.get(id) ?? [];
+                for (let i = children.length - 1; i >= 0; i--) {
+                    stack.push(children[i]);
+                }
+                if (branches && !box.attachment) {
+                    for (const link of this.linksByBox.get(id) ?? []) {
+                        if (link.tree && (link.source === id) && !this.boxes.get(link.target)?.attachment) {
+                            stack.push(link.target);
+                        }
+                    }
+                }
+            }
+        };
         for (const id of roots) {
             const box = this.boxes.get(id);
-            const starts = box?.kind === 'overlay' ? (box.members ?? []) : [id];
-            for (const start of starts) {
-                result.add(start);
-                for (const descendant of this.descendants(start)) {
-                    result.add(descendant);
-                }
+            for (const start of box?.kind === 'overlay' ? (box.members ?? []) : [id]) {
+                visit(start);
             }
         }
         for (const box of this.boxes.values()) {
@@ -1704,6 +1723,66 @@ const EXPORT_KEPT_ATTRIBUTES = new Set(['data-id', 'data-type']);
 const EXPORT_DEFINITIONS = 'defs, marker, symbol, clipPath, mask, pattern, linearGradient, radialGradient, filter';
 const EXPORT_MARKS = ['data-selected', 'data-pending', 'data-candidate', 'data-drop-target', 'data-not-allowed', 'data-editing', 'data-split-target', 'data-reconnecting'];
 const EXPORT_MARKER_COLOR = 'var(--mussel-diagram-marker-color, var(--mussel-diagram-link-color))';
+const EXPORT_CLIP = 'mussel-diagram-export-clip';
+const EXPORT_REACH = 32;
+const EXPORT_PARTS = `${ELEMENT_SELECTOR}, .mussel-diagram-badge-set`;
+
+export function exportArea(box, margin) {
+    const pad = Math.max(0, margin);
+    return { x: box.x - pad, y: box.y - pad, width: box.width + (pad * 2), height: box.height + (pad * 2) };
+}
+
+export function isOutside(box, area, reach) {
+    return ((box.x + box.width) < (area.x - reach)) || (box.x > (area.x + area.width + reach))
+        || ((box.y + box.height) < (area.y - reach)) || (box.y > (area.y + area.height + reach));
+}
+
+function keepExported(viewport, ids) {
+    for (const element of viewport.querySelectorAll(EXPORT_PARTS)) {
+        if (!ids.has(element.getAttribute(element.classList.contains('mussel-diagram-badge-set') ? 'data-for' : 'data-id'))) {
+            element.remove();
+        }
+    }
+}
+
+function measureExport(viewport, elementsOnly) {
+    const layer = elementsOnly ? viewport.querySelector(':scope > .mussel-diagram-background') : null;
+    if (!layer) {
+        return viewport.getBBox();
+    }
+    const next = layer.nextSibling;
+    layer.remove();
+    const box = viewport.getBBox();
+    viewport.insertBefore(layer, next);
+    return box;
+}
+
+function cullExport(viewport, area) {
+    const base = viewport.getCTM()?.inverse();
+    if (!base) {
+        return;
+    }
+    const outside = [];
+    for (const element of viewport.querySelectorAll(EXPORT_PARTS)) {
+        const matrix = element.getCTM();
+        if (matrix && isOutside(transformBox(element.getBBox(), base.multiply(matrix)), area, EXPORT_REACH)) {
+            outside.push(element);
+        }
+    }
+    for (const element of outside) {
+        element.remove();
+    }
+}
+
+function transformBox(box, matrix) {
+    const points = [[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height], [box.x + box.width, box.y + box.height]]
+        .map(([x, y]) => new DOMPoint(x, y).matrixTransform(matrix));
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+}
 
 function normalizeFamily(name) {
     return name.trim().replace(/^['"]|['"]$/g, '').toLowerCase();
@@ -3636,8 +3715,8 @@ class DiagramController {
         if (roots.length === 0) {
             return false;
         }
-        const moving = this.table.movingSet(roots);
         const copy = this.mac ? press.keys.meta : press.keys.ctrl;
+        const moving = this.table.movingSet(roots, !copy);
         const live = !copy && (moving.size <= this.options.livePreviewLimit);
         const links = this.table.linksOf(moving);
         const basis = this.moveBasis(roots, moving, press.hit.id);
@@ -3708,7 +3787,7 @@ class DiagramController {
             anchor,
             lines: this.snapLines(excluded),
             canReparent,
-            attachable: (rootBoxes.length === 1) && (rootBoxes[0].kind === 'node') && rootBoxes[0].registered && !!types[0]?.attachable,
+            attachable: (rootBoxes.length === 1) && (boxes.length === 1) && (rootBoxes[0].kind === 'node') && rootBoxes[0].registered && !!types[0]?.attachable,
             parent: canReparent ? [...parents][0] : undefined,
             rootTypes: rootBoxes.map((b) => b.type),
             stays: rootBoxes.filter((b, i) => types[i]?.stay && b.parent).map((b) => ({ box: b, parent: this.table.boxes.get(b.parent) })).filter((x) => x.parent && !this.schema.types.get(x.parent.type)?.content),
@@ -4975,7 +5054,7 @@ class DiagramController {
 
     dragSetsChanged(drag) {
         if (drag.kind === 'move') {
-            const moving = this.table.movingSet(drag.roots);
+            const moving = this.table.movingSet(drag.roots, !drag.copy);
             if ((moving.size !== drag.moving.size) || [...moving].some((id) => !drag.moving.has(id))) {
                 return true;
             }
@@ -5169,7 +5248,7 @@ class DiagramController {
         return plain || TYPING_KEYS.has(key);
     }
 
-    runCommand(command) {
+    runCommand(command, entry = null) {
         if (command.local) {
             switch (command.name) {
                 case 'SelectAll':
@@ -5203,6 +5282,9 @@ class DiagramController {
         const at = pointer ? this.toWorld(pointer) : null;
         const run = this.commandChain.then(async () => {
             await this.whenIdle();
+            if (entry && (entry.version === null)) {
+                return;
+            }
             if (this.dotnet && ((this.selectionsInFlight.size > 0) || this.commandFor(command.name)?.enabled)) {
                 const replaced = changedSelection(this.currentSelection(), new Set(selection)) !== null;
                 this.selectionNumber++;
@@ -5585,7 +5667,21 @@ class DiagramController {
             return;
         }
         const key = (event.key === 'Escape') || (event.key === 'Enter') ? null : keyName(event, this.mac);
-        if (key && this.commandMap.has(commandKey(key)) && !this.isTyping(event, key)) {
+        const command = key ? this.commandMap.get(commandKey(key)) : undefined;
+        if (command && ((key === 'Tab') || (key === 'Shift+Tab'))) {
+            if (this.drag || this.pan || this.pinch || this.external || (this.waiting && !command.local)) {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+            if (command.enabled || (this.busy() && !command.local)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.runCommand(command, this.finishEdit(true));
+                return;
+            }
+        }
+        if (command && !this.isTyping(event, key)) {
             return;
         }
         event.stopPropagation();
@@ -5619,12 +5715,12 @@ class DiagramController {
     finishEdit(commit) {
         const editor = this.editor;
         if (!editor || editor.pending) {
-            return;
+            return null;
         }
         const value = editor.maxLines === 1 ? editor.input.value.replace(/\s*\n\s*/g, ' ') : editor.input.value;
         if (!commit || (value === editor.text)) {
             this.closeEditor();
-            return;
+            return null;
         }
         const label = editor.label;
         const box = this.table.boxes.get(editor.id);
@@ -5635,7 +5731,7 @@ class DiagramController {
             editor.pending = true;
             editor.input.readOnly = true;
             editor.input.setAttribute('data-pending', '');
-            this.commit(operation, {
+            const entry = {
                 saved: new Map(),
                 previous: new Map(),
                 accepted: () => {
@@ -5653,16 +5749,17 @@ class DiagramController {
                         editor.input.focus({ preventScroll: true });
                     }
                 },
-            }, call);
-            return;
+            };
+            this.commit(operation, entry, call);
+            return entry;
         }
         if (editor.template) {
             const texts = this.provisionalText(label, value);
             const previous = applyEntry(this.table.boxes, editor.id, { texts: { ...this.table.boxes.get(editor.id)?.texts, [editor.slot]: value } }) ?? new Map();
             this.closeEditor();
-            this.commit(operation, { saved: new Map(), previous, texts }, call);
-            this.focusRoot();
-            return;
+            const entry = { saved: new Map(), previous, texts };
+            this.commit(operation, entry, call);
+            return entry;
         }
         const saved = new Map();
         this.save(saved, label, 'data-label');
@@ -5674,8 +5771,9 @@ class DiagramController {
             label.setAttribute('data-label', value);
             label.removeAttribute('data-default');
         }
-        this.commit(operation, { saved, previous: new Map() }, call);
-        this.focusRoot();
+        const entry = { saved, previous: new Map() };
+        this.commit(operation, entry, call);
+        return entry;
     }
 
     provisionalText(element, value) {
@@ -5693,10 +5791,14 @@ class DiagramController {
         if (!editor) {
             return;
         }
+        const focused = document.activeElement === editor.input;
         this.editor = null;
         editor.label?.removeAttribute('data-editing');
         editor.input.remove();
         this.placeSelectionBar();
+        if (focused) {
+            this.focusRoot();
+        }
     }
 
     spliceAt(clientPoint, node, exceptId) {
@@ -5965,10 +6067,16 @@ class DiagramController {
                     element.removeAttribute(name);
                 }
             }
+            if (options.ids) {
+                keepExported(viewport, new Set(options.ids));
+            }
             if (!viewport.querySelector(ELEMENT_SELECTOR)) {
                 return { empty: true };
             }
-            const bounds = viewport.getBBox();
+            const area = options.bounds ? exportArea(options.bounds, 0) : exportArea(measureExport(viewport, !!options.ids), options.margin);
+            if (options.bounds) {
+                cullExport(viewport, area);
+            }
             const cache = new Map();
             inlineIcons(clone);
             const missing = await embedImages(clone, cache);
@@ -5978,22 +6086,30 @@ class DiagramController {
             }
             const families = inlineStyles(clone);
             const fonts = options.fonts ? await embedFonts(families, cache) : '';
-            const margin = Math.max(0, options.margin);
-            const width = Math.max(1, Math.ceil(bounds.width + (margin * 2)));
-            const height = Math.max(1, Math.ceil(bounds.height + (margin * 2)));
+            const width = Math.max(1, Math.ceil(area.width));
+            const height = Math.max(1, Math.ceil(area.height));
             clone.setAttribute('width', String(width));
             clone.setAttribute('height', String(height));
             clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
-            viewport.setAttribute('transform', `translate(${formatNumber(margin - bounds.x)},${formatNumber(margin - bounds.y)})`);
-            if (fonts) {
+            viewport.setAttribute('transform', `translate(${formatNumber(-area.x)},${formatNumber(-area.y)})`);
+            const clipped = !!(options.bounds || options.ids);
+            if (fonts || clipped) {
                 let defs = clone.querySelector(':scope > defs');
                 if (!defs) {
                     defs = svg('defs');
                     clone.prepend(defs);
                 }
-                const style = svg('style');
-                style.textContent = fonts;
-                defs.prepend(style);
+                if (fonts) {
+                    const style = svg('style');
+                    style.textContent = fonts;
+                    defs.prepend(style);
+                }
+                if (clipped) {
+                    const clip = svg('clipPath', { id: EXPORT_CLIP });
+                    clip.append(svg('rect', { x: formatNumber(area.x), y: formatNumber(area.y), width: formatNumber(area.width), height: formatNumber(area.height) }));
+                    defs.append(clip);
+                    viewport.setAttribute('clip-path', `url(#${EXPORT_CLIP})`);
+                }
             }
             if (options.background) {
                 viewport.before(svg('rect', { width, height, fill: background }));

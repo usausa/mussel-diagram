@@ -173,6 +173,113 @@ public sealed class EditingTests
     }
 
     [Fact]
+    public void PasteIntoAnotherSchemaReadsTheDataWithItsTypes()
+    {
+        var source = new Diagram(Schema with
+        {
+            NodeTypes =
+            [
+                .. Schema.NodeTypes,
+                new DiagramNodeType { Name = "typed", DataType = TestJsonContext.Default.ServerData, GetReferences = static data => data is ServerData { ConfigId: { } id } ? [id] : [] },
+                new DiagramNodeType { Name = "port" },
+                new DiagramNodeType { Name = "legacy", DataType = TestJsonContext.Default.ServerData }
+            ],
+            SharedItemTypes = [new DiagramSharedItemType { Name = "config", DataType = TestJsonContext.Default.ServerData }]
+        });
+        var target = new Diagram(Schema with
+        {
+            NodeTypes =
+            [
+                .. Schema.NodeTypes,
+                new DiagramNodeType { Name = "typed", DataType = TestJsonContext.Default.ServerData },
+                new DiagramNodeType { Name = "port", DataType = TestJsonContext.Default.PortData }
+            ],
+            LinkTypes = [new DiagramLinkType { Name = "arrow", DataType = TestJsonContext.Default.PortData }],
+            SharedItemTypes = [new DiagramSharedItemType { Name = "config" }]
+        });
+        var web = new ServerData("web", "cfg");
+        source.Add(new DiagramSharedItem { Id = "cfg", Type = "config", Data = new ServerData("cfg") });
+        source.Add(Node("a", 0, 0, type: "typed") with { Data = web });
+        source.Add(Node("b", 200, 0, type: "port") with { Data = JsonElement.Parse("""{"Port":80}""") });
+        source.Add(Node("c", 400, 0, type: "port") with { Data = JsonElement.Parse("""{"Port":-1}""") });
+        source.Add(Node("d", 600, 0, type: "legacy") with { Data = new ServerData("old") });
+        source.Connect(Link("ab", "a", "b") with { Data = JsonElement.Parse("""{"Port":443}""") });
+        var content = Clipboard.Copy(source.Snapshot, source.Index, ["a", "b", "c", "d"])!;
+
+        var (pasted, reason) = Clipboard.Paste(target.Snapshot, target.Index, content, default);
+
+        Assert.Null(reason);
+        var elements = pasted!.Elements.ToDictionary(static x => x.Id);
+        Assert.Equal(web, elements[pasted.IdMap["a"]].Data);
+        Assert.NotSame(web, elements[pasted.IdMap["a"]].Data);
+        Assert.Equal(new PortData(80), elements[pasted.IdMap["b"]].Data);
+        Assert.Equal(new PortData(443), elements[pasted.IdMap["ab"]].Data);
+        Assert.Equal(-1, Assert.IsType<JsonElement>(elements[pasted.IdMap["c"]].Data).GetProperty("Port").GetInt32());
+        Assert.Equal("legacy", elements[pasted.IdMap["d"]].Type);
+        Assert.Equal("old", Assert.IsType<JsonElement>(elements[pasted.IdMap["d"]].Data).GetProperty("Name").GetString());
+        Assert.Equal("cfg", Assert.IsType<JsonElement>(elements["cfg"].Data).GetProperty("Name").GetString());
+
+        var (same, _) = Clipboard.Paste(source.Snapshot, source.Index, content, default);
+        Assert.Same(web, same!.Elements.Single(x => x.Id == same.IdMap["a"]).Data);
+    }
+
+    [Fact]
+    public void PasteIntoAnotherSchemaKeepsWhatThePasteIntoTheSameSchemaKeeps()
+    {
+        var source = new Diagram(Schema);
+        source.Add(Group("g", 0, 0, 400, 300) with { Label = "VPC", Texts = ImmutableDictionary<string, string>.Empty.Add("cidr", "10.0.0.0/16"), Icon = "aws:vpc", Look = new DiagramBoxLook { Fill = "#eeeeee" } });
+        source.Add(Node("a", 20, 40, "g", "service") with { Locked = true, Permissions = DiagramPermissions.Select | DiagramPermissions.Move });
+        source.Add(Node("b", 350, 100, "g", "service") with { Attachment = new DiagramAttachment(DiagramSide.Right, 0.5) });
+        source.Add(new DiagramGroup { Id = "o", Type = "scaling", Kind = DiagramGroupKind.Overlay, MemberIds = ["a", "b"] });
+        source.Connect(Link("ab", "a", "b", "out", "in") with
+        {
+            Label = "HTTPS",
+            Texts = ImmutableDictionary<string, string>.Empty.Add("port", "443"),
+            LabelPositions = ImmutableDictionary<string, DiagramLinkLabelPosition>.Empty.Add("label", new(0.25, new(4, -12))),
+            Look = new DiagramLinkLook { Stroke = "#ff0000", Dash = DiagramDash.Dashed }
+        });
+        var content = Clipboard.Copy(source.Snapshot, source.Index, ["g", "o"])!;
+        var ids = content.Elements.ToDictionary(static x => x.Id, static x => $"p-{x.Id}");
+
+        Assert.Equal(["g", "a", "b", "o", "ab"], content.Elements.Select(static x => x.Id));
+        Assert.Equal(Pasted(new Diagram(Schema)), Pasted(new Diagram(Schema with { })));
+
+        string Pasted(Diagram target)
+        {
+            var (pasted, reason) = Clipboard.Paste(target.Snapshot, target.Index, content, new DiagramPoint(20, 20), ids);
+            Assert.Null(reason);
+            using (target.BeginUpdate())
+            {
+                foreach (var element in pasted!.Elements)
+                {
+                    target.Add(element);
+                }
+            }
+
+            return target.ToJson();
+        }
+    }
+
+    [Fact]
+    public void PasteIntoAnotherSchemaFollowsItsKindsAndPorts()
+    {
+        var source = new Diagram(Schema);
+        source.Add(Node("a", 0, 0, type: "service"));
+        source.Add(Node("b", 200, 0, type: "service"));
+        source.Add(new DiagramGroup { Id = "o", Type = "scaling", Kind = DiagramGroupKind.Overlay, MemberIds = ["a"] });
+        source.Connect(Link("ab", "a", "b", "out", "in"));
+        var linked = Clipboard.Copy(source.Snapshot, source.Index, ["a", "b"])!;
+        var grouped = Clipboard.Copy(source.Snapshot, source.Index, ["a", "o"])!;
+        var noPorts = new Diagram(Schema with { NodeTypes = [new DiagramNodeType { Name = "service" }] });
+        var treeScaling = new Diagram(Schema with { GroupTypes = [new DiagramGroupType { Name = "scaling" }] });
+
+        Assert.Equal(DiagramReasonKind.Nesting, Clipboard.Paste(noPorts.Snapshot, noPorts.Index, linked, default).Reason!.Kind);
+        Assert.Equal(DiagramReasonKind.Nesting, Clipboard.Paste(treeScaling.Snapshot, treeScaling.Index, grouped, default).Reason!.Kind);
+        Assert.Null(Clipboard.Paste(noPorts.Snapshot, noPorts.Index, grouped, default).Reason);
+        Assert.Null(Clipboard.Paste(treeScaling.Snapshot, treeScaling.Index, linked, default).Reason);
+    }
+
+    [Fact]
     public void GroupWrapsTheSelectionWithThePadding()
     {
         var diagram = new Diagram(Schema);

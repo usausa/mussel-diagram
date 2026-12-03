@@ -1,6 +1,7 @@
 namespace MusselDiagram;
 
 using System.Collections.Immutable;
+using System.Reflection;
 using System.Text.Json;
 
 using MusselDiagram.Internal;
@@ -368,6 +369,78 @@ public sealed class CommandTests : BunitContext
     }
 
     [Fact]
+    public async Task ViewsWithOneClipboardPasteWhatEitherCopiedAndCountTheirOwnSteps()
+    {
+        var clipboard = new DiagramClipboard();
+        var source = CreateDiagram();
+        var target = new Diagram(Schema with { });
+        var alone = CreateDiagram();
+        var copied = new List<DiagramPastedEventArgs>();
+        var pasted = new List<DiagramPastedEventArgs>();
+        var copying = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, source)
+            .Add(p => p.Clipboard, clipboard)
+            .Add(p => p.Pasted, copied.Add));
+        var pasting = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, target)
+            .Add(p => p.Clipboard, clipboard)
+            .Add(p => p.Pasted, pasted.Add));
+        var separate = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, alone));
+        Assert.False(pasting.Instance.Commands[DiagramCommands.Paste].IsEnabled);
+
+        await copying.InvokeAsync(() => copying.Instance.SelectAsync(["a"]).AsTask());
+        await copying.InvokeAsync(() => copying.Instance.Commands.ExecuteAsync(DiagramCommands.Copy));
+
+        await pasting.WaitForAssertionAsync(() => Assert.True(pasting.Instance.Commands[DiagramCommands.PasteInPlace].IsEnabled));
+        await separate.InvokeAsync(() => separate.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
+        Assert.False(separate.Instance.Commands[DiagramCommands.Paste].IsEnabled);
+        Assert.Equal(3, alone.Snapshot.Nodes.Length);
+        await pasting.InvokeAsync(() => pasting.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
+        await copying.InvokeAsync(() => copying.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
+        await pasting.InvokeAsync(() => pasting.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
+        await copying.InvokeAsync(() => copying.Instance.SelectAsync(["b"]).AsTask());
+        await copying.InvokeAsync(() => copying.Instance.Commands.ExecuteAsync(DiagramCommands.Copy));
+        await pasting.InvokeAsync(() => pasting.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
+
+        Assert.Equal(new DiagramRect(20, 20, 100, 50), ((DiagramBox)target.Find(pasted[0].IdMap["a"])!).Bounds);
+        Assert.Equal(new DiagramRect(20, 20, 100, 50), ((DiagramBox)source.Find(copied[0].IdMap["a"])!).Bounds);
+        Assert.Equal(new DiagramRect(40, 40, 100, 50), ((DiagramBox)target.Find(pasted[1].IdMap["a"])!).Bounds);
+        Assert.Equal(new DiagramRect(420, 60, 100, 50), ((DiagramBox)target.Find(pasted[2].IdMap["b"])!).Bounds);
+        Assert.Equal([pasted[2].IdMap["b"]], pasting.Instance.SelectedIds);
+    }
+
+    [Fact]
+    public async Task AViewListensOnlyToTheClipboardItUses()
+    {
+        var first = new DiagramClipboard();
+        var second = new DiagramClipboard();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(p => p.Clipboard, first));
+        var commands = cut.Instance.Commands;
+        Assert.NotNull(Listeners(first));
+
+        cut.Render(parameters => parameters.Add(p => p.Clipboard, second));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
+
+        Assert.Null(Listeners(first));
+        Assert.NotNull(Listeners(second));
+        Assert.Null(first.Content);
+        Assert.NotNull(second.Content);
+        Assert.True(commands[DiagramCommands.Paste].IsEnabled);
+
+        cut.Render(static parameters => parameters.Add(static p => p.Clipboard, null));
+        Assert.Null(Listeners(second));
+        Assert.False(commands[DiagramCommands.Paste].IsEnabled);
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
+        Assert.True(commands[DiagramCommands.Paste].IsEnabled);
+
+        cut.Render(parameters => parameters.Add(p => p.Clipboard, first));
+        Assert.False(commands[DiagramCommands.Paste].IsEnabled);
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        Assert.Null(Listeners(first));
+    }
+
+    [Fact]
     public async Task PlacingElementsPastesThemCenteredAtThePointInTheGroupUnderIt()
     {
         var diagram = CreateDiagram();
@@ -715,6 +788,9 @@ public sealed class CommandTests : BunitContext
 
     private static DiagramLink Step(string id, string source, string target) =>
         new() { Id = id, Type = "arrow", Source = new DiagramLinkEnd(source, "out"), Target = new DiagramLinkEnd(target, "in") };
+
+    private static Delegate? Listeners(DiagramClipboard clipboard) =>
+        (Delegate?)typeof(DiagramClipboard).GetField(nameof(DiagramClipboard.Changed), BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(clipboard);
 
     private static Diagram CreateDiagram()
     {

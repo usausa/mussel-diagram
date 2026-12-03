@@ -480,28 +480,7 @@ internal sealed class SnapshotEditor
             return;
         }
 
-        var moving = new HashSet<string>(StringComparer.Ordinal);
-        var children = ChildrenMap();
-        var stack = new Stack<string>();
-        foreach (var id in ids)
-        {
-            switch (elements.GetValueOrDefault(id))
-            {
-                case DiagramGroup { Kind: DiagramGroupKind.Overlay } overlay:
-                    Changes.Targets.Add(id);
-                    foreach (var member in overlay.MemberIds)
-                    {
-                        Collect(member);
-                    }
-
-                    break;
-                case DiagramBox box:
-                    Changes.Targets.Add(id);
-                    Collect(box.Id);
-                    break;
-            }
-        }
-
+        var moving = Collect(ids, ChildrenMap(), Branches(), Changes.Targets);
         if (moving.Count == 0)
         {
             return;
@@ -533,24 +512,96 @@ internal sealed class SnapshotEditor
         }
 
         rerouted.UnionWith(moving);
+    }
 
-        void Collect(string id)
+    public HashSet<string> Moving(IEnumerable<string> ids) => Collect(ids, ChildrenMap(), Branches(), null);
+
+    public List<HashSet<string>> MovingEach(IEnumerable<string> ids)
+    {
+        var children = ChildrenMap();
+        var branches = Branches();
+        return [.. ids.Select(x => Collect([x], children, branches, null))];
+    }
+
+    private static bool IsAttached(DiagramElement? element) => element is DiagramNode { Attachment: not null };
+
+    private HashSet<string> Collect(IEnumerable<string> ids, Dictionary<string, List<string>> children, Dictionary<string, List<string>>? branches, HashSet<string>? targets)
+    {
+        var moving = new HashSet<string>(StringComparer.Ordinal);
+        var stack = new Stack<string>();
+        foreach (var id in ids)
+        {
+            switch (elements.GetValueOrDefault(id))
+            {
+                case DiagramGroup { Kind: DiagramGroupKind.Overlay } overlay:
+                    targets?.Add(id);
+                    foreach (var member in overlay.MemberIds)
+                    {
+                        Visit(member);
+                    }
+
+                    break;
+                case DiagramBox box:
+                    targets?.Add(id);
+                    Visit(box.Id);
+                    break;
+            }
+        }
+
+        return moving;
+
+        void Visit(string id)
         {
             stack.Push(id);
             while (stack.Count > 0)
             {
                 var current = stack.Pop();
-                if ((elements.GetValueOrDefault(current) is not DiagramBox) || !moving.Add(current) || !children.TryGetValue(current, out var list))
+                if ((elements.GetValueOrDefault(current) is not DiagramBox element) || !moving.Add(current))
                 {
                     continue;
                 }
 
-                for (var i = list.Count - 1; i >= 0; i--)
+                if (children.TryGetValue(current, out var list))
                 {
-                    stack.Push(list[i]);
+                    for (var i = list.Count - 1; i >= 0; i--)
+                    {
+                        stack.Push(list[i]);
+                    }
+                }
+
+                if ((branches is not null) && !IsAttached(element) && branches.TryGetValue(current, out var next))
+                {
+                    for (var i = next.Count - 1; i >= 0; i--)
+                    {
+                        if (!IsAttached(elements.GetValueOrDefault(next[i])))
+                        {
+                            stack.Push(next[i]);
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private Dictionary<string, List<string>>? Branches()
+    {
+        if (!index.HasTreeLinks)
+        {
+            return null;
+        }
+
+        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var link in links.Items)
+        {
+            if (index.FindLinkType(link.Type) is { Tree: true })
+            {
+                ref var list = ref CollectionsMarshal.GetValueRefOrAddDefault(map, link.Source.ElementId, out _);
+                list ??= [];
+                list.Add(link.Target.ElementId);
+            }
+        }
+
+        return map;
     }
 
     public void SetParent(IEnumerable<string> ids, string? parentId, bool checkCycle = true)

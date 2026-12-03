@@ -8,7 +8,9 @@ using MusselDiagram.Internal;
 
 public sealed partial class MusselDiagramView
 {
-    private ClipboardContent? clipboard;
+    private DiagramClipboard? watchedClipboard;
+
+    private ClipboardContent? pastedContent;
 
     private int pastes;
 
@@ -36,6 +38,9 @@ public sealed partial class MusselDiagramView
 
     [Parameter]
     public int RecentTypeCount { get; set; } = 5;
+
+    [Parameter]
+    public DiagramClipboard? Clipboard { get; set; }
 
     [Parameter]
     public EventCallback<DiagramDroppingEventArgs> Dropping { get; set; }
@@ -77,8 +82,10 @@ public sealed partial class MusselDiagramView
 
     internal IReadOnlyList<string> Recent { get; private set; } = [];
 
+    private DiagramClipboard CurrentClipboard { get => Clipboard ?? field; } = new();
+
     public Task<bool> PlaceAsync(IEnumerable<DiagramElement> elements, DiagramPoint? at = null) =>
-        (Clipboard.FromElements(elements, Diagram.Index) is { } content) && Editable ? AddCopyAtAsync(content, at ?? Center) : Task.FromResult(false);
+        (Internal.Clipboard.FromElements(elements, Diagram.Index) is { } content) && Editable ? AddCopyAtAsync(content, at ?? Center) : Task.FromResult(false);
 
     internal async Task<ScriptCommitResult> CommitDropAsync(string type, DiagramRect bounds, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null)
     {
@@ -383,10 +390,30 @@ public sealed partial class MusselDiagramView
         Diagram.Connect(NewLink(splice.NewLinkId, splice.Out, splice.Link.Target, splice.Link.Type));
     }
 
+    private void WatchClipboard(DiagramClipboard? clipboard)
+    {
+        if (ReferenceEquals(watchedClipboard, clipboard))
+        {
+            return;
+        }
+
+        if (watchedClipboard is not null)
+        {
+            watchedClipboard.Changed -= OnClipboardChanged;
+        }
+
+        watchedClipboard = clipboard;
+        if (clipboard is not null)
+        {
+            clipboard.Changed += OnClipboardChanged;
+        }
+    }
+
+    private void OnClipboardChanged(object? sender, EventArgs e) => _ = InvokeAsync(RefreshCommandsAsync);
+
     private Task CopyAsync(DiagramCommandContext context)
     {
-        clipboard = Clipboard.Copy(Snapshot, Diagram.Index, context.SelectedIds);
-        pastes = 0;
+        CurrentClipboard.Set(Internal.Clipboard.Copy(Snapshot, Diagram.Index, context.SelectedIds));
         return RefreshCommandsAsync();
     }
 
@@ -446,7 +473,7 @@ public sealed partial class MusselDiagramView
 
     private Task PasteAsync(bool inPlace, DiagramPoint? at)
     {
-        if (clipboard is not { } content)
+        if (CurrentClipboard.Content is not { } content)
         {
             return Task.CompletedTask;
         }
@@ -454,6 +481,12 @@ public sealed partial class MusselDiagramView
         if (at is { } point)
         {
             return AddCopyAtAsync(content, point);
+        }
+
+        if (!ReferenceEquals(content, pastedContent))
+        {
+            pastedContent = content;
+            pastes = 0;
         }
 
         if (!inPlace)
@@ -469,7 +502,7 @@ public sealed partial class MusselDiagramView
 
     private Task DuplicateAsync(DiagramCommandContext context)
     {
-        if (Clipboard.Copy(Snapshot, Diagram.Index, context.SelectedIds) is not { } content)
+        if (Internal.Clipboard.Copy(Snapshot, Diagram.Index, context.SelectedIds) is not { } content)
         {
             return Task.CompletedTask;
         }
@@ -480,7 +513,7 @@ public sealed partial class MusselDiagramView
 
     private Task<bool> AddCopyAtAsync(ClipboardContent content, DiagramPoint point)
     {
-        var center = Clipboard.Bounds(content).Center;
+        var center = Internal.Clipboard.Bounds(content).Center;
         var grid = Diagram.Schema.GridSize;
         return AddCopyAsync(content, new DiagramPoint(Snap(point.X - center.X, grid), Snap(point.Y - center.Y, grid)), false, PasteParent.Under(point));
     }
@@ -492,7 +525,7 @@ public sealed partial class MusselDiagramView
             DiagramOperation.Paste,
             () =>
             {
-                var (result, reason) = Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, parent);
+                var (result, reason) = Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, parent);
                 pasted = result;
                 return reason;
             },

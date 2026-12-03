@@ -77,7 +77,15 @@
     </div>
     <span class="view-toolbar-separator"></span>
     <div class="view-toolbar-group">
+        <MudIconButton Icon="@Icons.Material.Filled.FolderOpen" Size="Size.Small" Disabled="@EditDisabled" aria-label="開く" title="開く" data-action="open" OnClick="PickAsync" />
+        <InputFile @ref="picker" OnChange="OpenAsync" accept=".json,.png,.svg" hidden data-action="open-file" />
         <MudMenu Icon="@Icons.Material.Filled.Download" Size="Size.Small" Dense="true" Disabled="@(View is null)" AriaLabel="書き出し" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="書き出し" data-action="export-menu">
+            <MudMenuItem Icon="@RangeIcon(ExportRange.All)" Label="全体" AutoClose="false" data-action="export-all" OnClick="@(() => ChooseRange(ExportRange.All))" />
+            <MudMenuItem Icon="@RangeIcon(ExportRange.Selection)" Label="選んだ要素" AutoClose="false" Disabled="@(!HasSelection)" data-action="export-selection" OnClick="@(() => ChooseRange(ExportRange.Selection))" />
+            <MudMenuItem Icon="@RangeIcon(ExportRange.Visible)" Label="見えている範囲" AutoClose="false" data-action="export-visible" OnClick="@(() => ChooseRange(ExportRange.Visible))" />
+            <MudDivider />
+            <MudMenuItem Icon="@EmbedIcon" Label="図のデータを入れる" AutoClose="false" data-action="export-embed" OnClick="ToggleEmbed" />
+            <MudDivider />
             <MudMenuItem Label="SVG" data-action="export-svg" OnClick="ExportSvgAsync" />
             <MudMenuItem Label="PNG" data-action="export-png" OnClick="@(() => ExportImageAsync(DiagramImageFormat.Png))" />
             <MudMenuItem Label="JPEG" data-action="export-jpeg" OnClick="@(() => ExportImageAsync(DiagramImageFormat.Jpeg))" />

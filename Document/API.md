@@ -36,6 +36,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `SearchNormalizer` | `Func<string, string>?` | `null` | Normalizes text before the palette and the type picker compare it |
 | `RecentTypes` | `IReadOnlyList<string>?` | `null` | The names of the recently used types, newest first; `@bind-RecentTypes` keeps them in the app |
 | `RecentTypeCount` | `int` | `5` | How many recently used types the palette and the type picker show; `0` turns them off |
+| `Clipboard` | `DiagramClipboard?` | `null` | The clipboard of copy, cut and paste. Views given the same `new DiagramClipboard()` share it, also between diagrams with other schemas; `null` gives the view its own |
 | `Issues` | `IReadOnlyList<DiagramIssue>?` | `null` | Issues to show on the elements |
 | `Overlays` | `IReadOnlyDictionary<string, DiagramOverlay>?` | `null` | State overlays by element ID |
 | `BadgeKinds` | `IReadOnlyList<DiagramBadgeKind>?` | `null` | Badge kinds of the overlays |
@@ -78,7 +79,7 @@ The arguments of the before events (`…ing`) have `Cancel` and `Reason` (`strin
 | `ExportSvgAsync(options, cancellationToken)`, `ExportImageAsync(options, cancellationToken)` | Export; see Export |
 | `FocusAsync()` | Gives the view the focus |
 
-`ZoomToFitAsync()` waits until the changes so far are drawn, so it can follow a change such as `ArrangeAsync`.  
+`ZoomToFitAsync()`, `ZoomToSelectionAsync()`, `CenterOnAsync(id)` and the `EditText` command wait until the changes so far are drawn, so they can follow a change such as `ArrangeAsync` or `Add`.  
 
 ### Templates
 
@@ -158,7 +159,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `Options` | The `MusselDiagramOptions` the diagram and its views follow, set when the diagram is made. If not set, the registered ones once a view shows the diagram, and the built-in languages until then |
 | `Snapshot`, `Find(id)` | The current `DiagramSnapshot`, and an element of it |
 | `Add(element)`, `Delete(ids)`, `Replace(element)` | Adds, deletes, and replaces with a record made by `with` |
-| `Move(ids, offset)`, `Resize(id, bounds)` | Moves (descendants and members follow, parents stay) and resizes |
+| `Move(ids, offset)`, `Resize(id, bounds)` | Moves (descendants, members and what tree links reach follow, parents stay) and resizes |
 | `Connect(link)`, `Reconnect(linkId, side, end)` | Adds a link, and moves one end (`DiagramLinkEndSide`: `Source` or `Target`) |
 | `SetParent(ids, parentId)`, `SetMembers(groupId, memberIds)` | Changes parents (`null` for the top level), and the members of an overlay group |
 | `BringToFront(ids)`, `SendToBack(ids)`, `BringForward(ids)`, `SendBackward(ids)` | Changes the order in the layer |
@@ -168,7 +169,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `UndoLimit`, `ClearHistory()` | Undo; `UndoLimit` is 100 by default |
 | `Validate()` | The issues (`DiagramIssue`) of the current snapshot |
 | `Save(stream)`, `SaveAsync(stream)`, `ToJson()` | Writes the current snapshot as JSON |
-| `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. Throws `DiagramException` when the text is not a diagram, or its version is missing, less than 1 or newer |
+| `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. A stream may also be a PNG or SVG exported with `EmbedDiagram`. Throws `DiagramException` when the text is not a diagram, its version is missing, less than 1 or newer, or an image has no diagram or one over 64 MiB |
 | `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved`; routes the router gives later do not set it while nothing else changed |
 | `GetPorts(id)` | The ports of an element (`DiagramPort`) with their positions |
 | `GetLinkGeometry(id)` | `DiagramLinkGeometry`: `Points`, `SourcePoint`, `TargetPoint`, `SourceAngle` and `TargetAngle` (the direction each end marker points, in degrees: 0 right, 90 down), and `Path` (shortened at ends with markers, and rounded at bends by the corner radius) |
@@ -252,7 +253,7 @@ An immutable record.
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MoveAxis` (`DiagramMoveAxis`: `Both` (default), `Horizontal` or `Vertical`; a drag, align and distribute move its elements only along that axis, and a commit off the axis is refused with `Permission`), `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
 | `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent) |
 | `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Sizing` (`DiagramGroupSizing`: `Manual` or `Content`), `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `FillHitTest`, `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
-| `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `CornerRadius` (0, rounds the bends of polylines), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `GetTooltip` |
+| `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `CornerRadius` (0, rounds the bends of polylines), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `Tree` (`false`; its links are tree links from the parent (source) to the child (target), and moving an element moves what its tree links reach), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
 
 `CreateContent` receives `DiagramCreateContext` (`Snapshot`, `Type` and the `Value` of a drag source) and returns `DiagramContent` (`Label`, `Texts` and `Data`). `GetTooltip` receives the element and returns text or `null`.  
@@ -383,8 +384,13 @@ Tooltips, classes and styles are not exported; `data-id` and `data-type` are kep
 | `Background` | `Transparent` | `DiagramExportBackground`: `Transparent` or `Theme` (the background color) |
 | `IncludeOverlays` | `false` | States, render overrides, badges and issue badges |
 | `EmbedFonts` | `false` | Embeds the fonts the page loaded with `@font-face` and the diagram uses |
+| `ElementIds` | Empty | Exports only these elements, with the descendants of tree groups, the members of overlay groups and the links between them. IDs not in the diagram are ignored |
+| `Bounds` | `null` | Exports this area in diagram coordinates as it is, without `Margin`, and cuts what sticks out. Bounds that are not finite or have no area count as not given |
+| `EmbedDiagram` | `false` | Puts the JSON of the diagram into the file, so that `Load` opens it again. With `ElementIds`, it holds the exported elements and the shared items they refer to |
 
-`DiagramImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`DiagramImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). JPEG always uses the `Theme` background.  
+With `ElementIds`, the area is the bounds of those elements plus `Margin`, and the background is cut to it; when none is left, `Content` is `null`. An overlay group is exported when all its members are. `Viewport.VisibleBounds` as `Bounds` and `Viewport.Zoom` as `Scale` export what the view shows at its size on the screen.  
+
+`DiagramImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`DiagramImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). JPEG always uses the `Theme` background and ignores `EmbedDiagram`.  
 
 ## 🌐 Languages
 

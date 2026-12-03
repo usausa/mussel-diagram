@@ -14,7 +14,7 @@ internal static class Arrangement
 {
     public static List<(string Id, DiagramPoint Offset)> Align(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, AlignEdge edge)
     {
-        var targets = Targets(snapshot, selection);
+        var targets = Targets(snapshot, index, selection);
         if (targets.Count < 2)
         {
             return [];
@@ -45,7 +45,7 @@ internal static class Arrangement
 
     public static List<(string Id, DiagramPoint Offset)> Distribute(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, bool horizontal)
     {
-        var targets = Targets(snapshot, selection);
+        var targets = Targets(snapshot, index, selection);
         if (targets.Count < 3)
         {
             return [];
@@ -66,18 +66,19 @@ internal static class Arrangement
 
     public static bool CanAlign(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, int minimum)
     {
-        var targets = Targets(snapshot, selection);
+        var targets = Targets(snapshot, index, selection);
         return (targets.Count >= minimum) && targets.Any(x => ElementPermissions.Allows(x, index, DiagramPermissions.Move));
     }
 
-    private static List<DiagramBox> Targets(DiagramSnapshot snapshot, IEnumerable<string> selection)
+    private static List<DiagramBox> Targets(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
     {
         var selected = selection.Distinct(StringComparer.Ordinal).Select(snapshot.Find).OfType<DiagramBox>()
             .Where(static x => x is DiagramNode or DiagramGroup { Kind: DiagramGroupKind.Tree }).ToList();
         var ids = selected.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
         var covered = new Dictionary<string, bool>(StringComparer.Ordinal);
         var chain = new List<string>();
-        return [.. selected.Where(x => !Covered(x.ParentId))];
+        List<DiagramBox> targets = [.. selected.Where(x => !Covered(x.ParentId))];
+        return index.HasTreeLinks ? Uncarried(snapshot, index, targets) : targets;
 
         bool Covered(string? id)
         {
@@ -104,6 +105,34 @@ internal static class Arrangement
             }
 
             return found;
+        }
+    }
+
+    private static List<DiagramBox> Uncarried(DiagramSnapshot snapshot, SchemaIndex index, List<DiagramBox> targets)
+    {
+        var reach = new SnapshotEditor(snapshot, index).MovingEach(targets.Select(static x => x.Id));
+        List<DiagramBox> result = [];
+        for (var i = 0; i < targets.Count; i++)
+        {
+            if (!Carried(i))
+            {
+                result.Add(targets[i]);
+            }
+        }
+
+        return result;
+
+        bool Carried(int i)
+        {
+            for (var j = 0; j < targets.Count; j++)
+            {
+                if ((j != i) && reach[j].Contains(targets[i].Id) && ((j < i) || !reach[i].Contains(targets[j].Id)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 

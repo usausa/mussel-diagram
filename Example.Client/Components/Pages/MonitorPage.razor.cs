@@ -40,6 +40,9 @@ public sealed partial class MonitorPage : IDisposable
     [CascadingParameter]
     private GridMode Grid { get; set; }
 
+    [CascadingParameter]
+    private DiagramClipboard? Clipboard { get; set; }
+
     private IEnumerable<DiagramNode> Devices => diagram.Snapshot.Nodes;
 
     private DiagramNode? Selected => (selection.Count == 1) && (diagram.Find(selection[0]) is DiagramNode node) ? node : null;

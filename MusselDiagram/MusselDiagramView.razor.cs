@@ -255,6 +255,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         EndExportRenders();
         EndScriptSyncs(scriptSyncs);
         Subscribe(null);
+        WatchClipboard(null);
         symbols?.Dispose();
         await ReleaseAsync().ConfigureAwait(true);
         self?.Dispose();
@@ -302,6 +303,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         parametersSet = true;
         var replaced = (subscribed is not null) && !ReferenceEquals(subscribed, Diagram);
         Subscribe(Diagram);
+        WatchClipboard(Clipboard);
         RefreshContext();
         RefreshOverlays();
         RefreshRecentTypes();

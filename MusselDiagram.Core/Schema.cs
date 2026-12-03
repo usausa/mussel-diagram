@@ -190,6 +190,8 @@ public sealed record DiagramLinkType : DiagramType
 
     public bool AllowCycles { get; init; } = true;
 
+    public bool Tree { get; init; }
+
     public Func<DiagramLink, string?>? GetTooltip { get; init; }
 }
 

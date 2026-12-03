@@ -3,11 +3,14 @@ namespace MusselDiagram.E2ETests;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 using static Microsoft.Playwright.Assertions;
 
 public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
 {
+    private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
+
     private SamplePage? opened;
 
     public static TheoryData<string> Modes => ["server", "wasm"];
@@ -418,7 +421,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var ellipse = view.Locator("g.mussel-diagram-node[data-id='ellipse']");
         var links = view.Locator("g.mussel-diagram-link");
         var fromOut = view.Locator("g.mussel-diagram-link > path.mussel-diagram-link-line[d^='M430,190']");
-        await Expect(links).ToHaveCountAsync(7);
+        await Expect(links).ToHaveCountAsync(9);
         var outs = await fromOut.CountAsync();
 
         await tool.ClickAsync();
@@ -428,7 +431,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var (hexagonX, hexagonY) = await CenterAsync("g.mussel-diagram-node[data-id='hexagon'] > .mussel-diagram-shape");
         await DragBetweenAsync(start.X + (start.Width / 5), start.Y + (start.Height / 2), hexagonX, hexagonY);
 
-        await Expect(links).ToHaveCountAsync(8);
+        await Expect(links).ToHaveCountAsync(10);
         await Expect(fromOut).ToHaveCountAsync(outs + 1);
         await Expect(rect).ToHaveAttributeAsync("transform", "translate(330,160)");
 
@@ -436,7 +439,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var (diamondX, diamondY) = await CenterAsync("g.mussel-diagram-node[data-id='diamond'] > .mussel-diagram-shape");
         await DragBetweenAsync(ellipseX, ellipseY, diamondX, diamondY);
 
-        await Expect(links).ToHaveCountAsync(9);
+        await Expect(links).ToHaveCountAsync(11);
         await Expect(ellipse).ToHaveAttributeAsync("transform", "translate(40,600)");
 
         var card = await view.Locator("g.mussel-diagram-node[data-id='card'] > .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The card is not shown.");
@@ -445,7 +448,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await page.Mouse.ClickAsync(hexagonX, hexagonY);
         await Expect(view.Locator("g.mussel-diagram-node[data-id='hexagon']")).ToHaveAttributeAsync("data-selected", string.Empty);
-        await Expect(links).ToHaveCountAsync(9);
+        await Expect(links).ToHaveCountAsync(11);
     }
 
     [Fact]
@@ -694,7 +697,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var nodes = opened.View.Locator("g.mussel-diagram-node");
         var rect = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
         var star = opened.View.Locator("g.mussel-diagram-node[data-id='star2']");
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(13);
         await ClickAsync("g.mussel-diagram-node[data-id='rect'] > .mussel-diagram-shape");
         await Expect(rect).ToHaveAttributeAsync("data-selected", string.Empty);
 
@@ -704,20 +707,46 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(rect).ToHaveCountAsync(1);
         await page.Locator("[data-action='redo']").ClickAsync();
         await Expect(rect).ToHaveCountAsync(0);
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(12);
 
         await ClickAsync("g.mussel-diagram-node[data-id='star1'] > .mussel-diagram-shape");
         await page.Locator("[data-action='copy']").ClickAsync();
         await page.Locator("[data-action='paste']").ClickAsync();
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(13);
 
         await ClickAsync("g.mussel-diagram-node[data-id='star2'] > .mussel-diagram-shape");
         await Expect(star).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.Locator("[data-action='cut']").ClickAsync();
         await Expect(star).ToHaveCountAsync(0);
-        await Expect(nodes).ToHaveCountAsync(9);
+        await Expect(nodes).ToHaveCountAsync(12);
         await page.Locator("[data-action='paste']").ClickAsync();
-        await Expect(nodes).ToHaveCountAsync(10);
+        await Expect(nodes).ToHaveCountAsync(13);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task WhatIsCopiedOnOnePageIsPastedOnAnother(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        await ClickAsync("g.mussel-diagram-node[data-id='rect'] > .mussel-diagram-shape");
+        await ShiftClickAsync("g.mussel-diagram-node[data-id='diamond'] > .mussel-diagram-shape");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]")).ToHaveCountAsync(2);
+        await page.Locator("[data-action='copy']").ClickAsync();
+
+        await page.Locator(".page-switch a[href='flow']").ClickAsync();
+        await Expect(page.Locator(".page-switch a.active")).ToHaveTextAsync("業務フロー");
+        await opened.WaitForDiagramAsync();
+        var nodes = opened.View.Locator("g.mussel-diagram-node");
+        var links = opened.View.Locator("g.mussel-diagram-link");
+        var nodeCount = await nodes.CountAsync();
+        var linkCount = await links.CountAsync();
+        await page.Locator("[data-action='paste']").ClickAsync();
+
+        await Expect(nodes).ToHaveCountAsync(nodeCount + 2);
+        await Expect(links).ToHaveCountAsync(linkCount + 1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='四角']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='ひし形']")).ToHaveCountAsync(1);
     }
 
     [Theory]
@@ -902,6 +931,194 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         Assert.Equal([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], png[..8]);
         await Expect(opened.Page.GetByText("埋め込めなかった画像があります。")).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AnExportedImageOpensAgainAsTheDiagram(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var boxes = opened.View.Locator("g.mussel-diagram-node, g.mussel-diagram-group");
+        var ids = await IdsOfAsync(boxes);
+        var png = await DownloadAsync("PNG", "diagram.png");
+        var svg = await DownloadAsync("SVG", "diagram.svg");
+
+        await DeleteAllAsync();
+        var chooser = await page.RunAndWaitForFileChooserAsync(() => page.Locator("[data-action='open']").ClickAsync());
+        await chooser.SetFilesAsync(new FilePayload { Name = "diagram.png", MimeType = "image/png", Buffer = png });
+        await Expect(boxes).ToHaveCountAsync(ids.Count);
+        Assert.Equal(ids, await IdsOfAsync(boxes));
+
+        await DeleteAllAsync();
+        await page.Locator("[data-action='open-file']").SetInputFilesAsync(new FilePayload { Name = "diagram.svg", MimeType = "image/svg+xml", Buffer = svg });
+        await Expect(boxes).ToHaveCountAsync(ids.Count);
+        Assert.Equal(ids, await IdsOfAsync(boxes));
+        await Expect(page.Locator(".diagram-area .mud-alert")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheSameFileOpensAgain(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var boxes = opened.View.Locator("g.mussel-diagram-node, g.mussel-diagram-group");
+        var count = await boxes.CountAsync();
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        try
+        {
+            await File.WriteAllBytesAsync(path, await DownloadAsync("PNG", "diagram.png"), TestContext.Current.CancellationToken);
+
+            for (var i = 0; i < 2; i++)
+            {
+                await DeleteAllAsync();
+                var chooser = await page.RunAndWaitForFileChooserAsync(() => page.Locator("[data-action='open']").ClickAsync());
+                await chooser.SetFilesAsync(path);
+                await Expect(boxes).ToHaveCountAsync(count);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AnImageExportedWithoutTheDataDoesNotOpen(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var boxes = opened.View.Locator("g.mussel-diagram-node, g.mussel-diagram-group");
+        var count = await boxes.CountAsync();
+        await page.Locator("[data-action='export-menu'] button").First.ClickAsync();
+        var embed = page.GetByRole(AriaRole.Menuitem, new() { Name = "図のデータを入れる", Exact = true });
+        var on = await embed.Locator("svg").InnerHTMLAsync();
+
+        await embed.ClickAsync();
+        await Expect(embed.Locator("svg")).Not.ToHaveJSPropertyAsync("innerHTML", on);
+        var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Menuitem, new() { Name = "PNG", Exact = true }).ClickAsync());
+        var png = await File.ReadAllBytesAsync(await download.PathAsync(), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("mussel-diagram", Encoding.Latin1.GetString(png), StringComparison.Ordinal);
+        await page.Locator("[data-action='open-file']").SetInputFilesAsync(new FilePayload { Name = "diagram.png", MimeType = "image/png", Buffer = png });
+        await Expect(page.GetByText("図のデータとして読めませんでした。")).ToBeVisibleAsync();
+        await Expect(boxes).ToHaveCountAsync(count);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task OpeningIsOffOnReadOnlyPages(string mode)
+    {
+        opened = await app.OpenAsync("monitor", mode);
+
+        await Expect(opened.Page.Locator("[data-action='open']")).ToBeDisabledAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheToolbarExportsTheChosenElementsWithTheirContentsAndTheLinksBetweenThem(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        await ClickAsync("g.mussel-diagram-group[data-id='left'] > text.mussel-diagram-label");
+        await ShiftClickAsync("g.mussel-diagram-group[data-id='right'] > text.mussel-diagram-label");
+
+        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選んだ要素")));
+
+        Assert.Equal(["diamond", "left", "rect", "rect-diamond", "right", "star1", "star1-triangle", "star2", "star2-triangle", "triangle"], IdsIn(svg));
+        Assert.Equal((170d, 90d, 580d, 320d), ExportClip(svg));
+        Assert.Equal("580", svg.Root!.Attribute("width")?.Value);
+        Assert.Equal("320", svg.Root.Attribute("height")?.Value);
+
+        await ClickBackgroundAsync();
+        await Expect(opened.View.Locator("[data-selected]")).ToHaveCountAsync(0);
+        await page.Locator("[data-action='export-menu'] button").First.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Menuitem, new() { Name = "選んだ要素", Exact = true })).ToBeDisabledAsync();
+        Assert.NotEqual(await MarkAsync("見えている範囲"), await MarkAsync("全体"));
+        var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Menuitem, new() { Name = "SVG", Exact = true }).ClickAsync());
+        var all = XDocument.Parse(await File.ReadAllTextAsync(await download.PathAsync(), TestContext.Current.CancellationToken));
+        Assert.Contains("card", IdsIn(all));
+        Assert.DoesNotContain(all.Descendants(Svg + "clipPath"), static x => x.Attribute("id")?.Value == "mussel-diagram-export-clip");
+
+        Task<string> MarkAsync(string range) => page.GetByRole(AriaRole.Menuitem, new() { Name = range, Exact = true }).Locator("svg").InnerHTMLAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheChosenElementsAreExportedOverTheirPartOfTheBackground(string mode)
+    {
+        opened = await app.OpenAsync("monitor", mode);
+        var router = opened.View.Locator("g.mussel-diagram-node[data-id='router']");
+        await ClickAsync("g.mussel-diagram-node[data-id='router']");
+        await Expect(router).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        var text = Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選んだ要素"));
+
+        var svg = XDocument.Parse(text);
+        Assert.Equal(["router"], IdsIn(svg));
+        Assert.Contains("M490,0V140M490,190V330", text, StringComparison.Ordinal);
+        var (left, top, width, height) = ExportClip(svg);
+        Assert.InRange(left, 1, 60);
+        Assert.InRange(top, 1, 70);
+        Assert.InRange(left + width, 140, 200);
+        Assert.InRange(top + height, 150, 200);
+        var whole = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "全体")));
+        Assert.InRange(Double.Parse(whole.Root!.Attribute("width")!.Value, CultureInfo.InvariantCulture), 1000, 1100);
+        Assert.InRange(Double.Parse(whole.Root.Attribute("height")!.Value, CultureInfo.InvariantCulture), 350, 450);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task OnlyTheBadgesOfTheChosenElementsAreExported(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        foreach (var id in new[] { "model", "fetch" })
+        {
+            var node = opened.View.Locator($"g.mussel-diagram-node[data-id='{id}']");
+            await ClickAsync($"g.mussel-diagram-node[data-id='{id}'] > .mussel-diagram-shape");
+            await Expect(node).ToHaveAttributeAsync("data-selected", string.Empty);
+            await opened.Page.Keyboard.PressAsync("Delete");
+            await Expect(node).ToHaveCountAsync(0);
+        }
+
+        await Expect(opened.View.Locator(".mussel-diagram-badge-set[data-for='reply']")).ToHaveCountAsync(1);
+        await ClickAsync("g.mussel-diagram-node[data-id='agent'] > .mussel-diagram-shape");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='agent']")).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選んだ要素")));
+
+        Assert.Equal(["agent"], IdsIn(svg));
+        var badges = svg.Root!.Elements(Svg + "g").Single(static x => x.Attribute("clip-path") is not null).Elements(Svg + "g").Last();
+        Assert.Single(badges.Elements());
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheToolbarExportsTheVisibleAreaAtTheSizeOnTheScreen(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > .mussel-diagram-viewport");
+        var start = await viewport.GetAttributeAsync("transform");
+        await ClickAsync("g.mussel-diagram-node[data-id='ellipse']");
+        await opened.Page.Locator("[data-action='zoom-selection']").ClickAsync();
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", start ?? string.Empty);
+        var (left, top, width, height, zoom) = await VisibleAreaAsync();
+        await Expect(opened.Page.Locator("[data-action='zoom-menu']")).ToContainTextAsync(String.Create(CultureInfo.InvariantCulture, $"{Math.Round(zoom * 100)}%"));
+
+        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "見えている範囲")));
+
+        Assert.Equal(["ellipse", "ellipse-hexagon"], IdsIn(svg));
+        var (clipLeft, clipTop, clipWidth, clipHeight) = ExportClip(svg);
+        Assert.Equal(left, clipLeft, 0.01);
+        Assert.Equal(top, clipTop, 0.01);
+        Assert.Equal(width, clipWidth, 0.01);
+        Assert.Equal(height, clipHeight, 0.01);
+        Assert.Equal(Math.Ceiling(width).ToString(CultureInfo.InvariantCulture), svg.Root!.Attribute("width")?.Value);
+        var png = await DownloadAsync("PNG", "diagram.png");
+        Assert.Equal(Math.Round(Math.Ceiling(width) * zoom * 2, MidpointRounding.AwayFromZero), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)));
+        Assert.Equal(Math.Round(Math.Ceiling(height) * zoom * 2, MidpointRounding.AwayFromZero), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)));
     }
 
     [Theory]
@@ -1131,8 +1348,8 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{mode}?redirect=%2F");
         await Expect(sample.Page.Locator(".page-switch a.active")).ToHaveTextAsync("基本");
-        await Expect(sample.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(10);
-        await Expect(sample.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
+        await Expect(sample.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(13);
+        await Expect(sample.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
         await Expect(sample.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='星 1']")).ToHaveCountAsync(1);
         await Expect(sample.Page.Locator("[data-attached]")).ToHaveCountAsync(0);
         await Expect(sample.Page.Locator(".mode-switch a.active")).ToHaveTextAsync(mode == "wasm" ? "WebAssembly" : "Server");
@@ -1301,14 +1518,50 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Mouse.UpAsync().ConfigureAwait(true);
     }
 
-    private async Task<byte[]> DownloadAsync(string format, string name)
+    private static async Task<List<string>> IdsOfAsync(ILocator locator) =>
+        [.. (await locator.EvaluateAllAsync<string[]>("elements => elements.map(x => x.getAttribute('data-id'))").ConfigureAwait(true)).Order(StringComparer.Ordinal)];
+
+    private static List<string> IdsIn(XDocument svg) =>
+        [.. svg.Descendants().Select(static x => x.Attribute("data-id")?.Value).OfType<string>().Distinct().Order(StringComparer.Ordinal)];
+
+    private static (double X, double Y, double Width, double Height) ExportClip(XDocument svg)
+    {
+        Assert.Equal("url(#mussel-diagram-export-clip)", Assert.Single(svg.Root!.Elements(Svg + "g"), static x => x.Attribute("clip-path") is not null).Attribute("clip-path")!.Value);
+        var rect = svg.Descendants(Svg + "clipPath").Single(static x => x.Attribute("id")?.Value == "mussel-diagram-export-clip").Element(Svg + "rect")!;
+        return (Number("x"), Number("y"), Number("width"), Number("height"));
+
+        double Number(string name) => Double.Parse(rect.Attribute(name)!.Value, CultureInfo.InvariantCulture);
+    }
+
+    private async Task<(double X, double Y, double Width, double Height, double Zoom)> VisibleAreaAsync()
+    {
+        var values = await opened!.View.EvaluateAsync<string[]>("view => [view.querySelector('svg.mussel-diagram-canvas > .mussel-diagram-viewport').getAttribute('transform'), String(view.clientWidth), String(view.clientHeight)]").ConfigureAwait(true);
+        var (x, y) = Translation(values[0]);
+        var zoom = Double.Parse(Regex.Match(values[0], @"scale\((?<zoom>[-0-9.e]+)\)").Groups["zoom"].Value, CultureInfo.InvariantCulture);
+        return (-x / zoom, -y / zoom, Double.Parse(values[1], CultureInfo.InvariantCulture) / zoom, Double.Parse(values[2], CultureInfo.InvariantCulture) / zoom, zoom);
+    }
+
+    private async Task<byte[]> DownloadAsync(string format, string name, string? range = null)
     {
         var page = opened!.Page;
         await page.Locator("[data-action='export-menu'] button").First.ClickAsync().ConfigureAwait(true);
+        if (range is not null)
+        {
+            await page.GetByRole(AriaRole.Menuitem, new() { Name = range, Exact = true }).ClickAsync().ConfigureAwait(true);
+        }
+
         var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Menuitem, new() { Name = format, Exact = true }).ClickAsync()).ConfigureAwait(true);
         Assert.Equal(name, download.SuggestedFilename);
         var path = await download.PathAsync().ConfigureAwait(true);
         return await File.ReadAllBytesAsync(path).ConfigureAwait(true);
+    }
+
+    private async Task DeleteAllAsync()
+    {
+        await opened!.View.Locator("g.mussel-diagram-node").First.ClickAsync().ConfigureAwait(true);
+        await opened.Page.Keyboard.PressAsync("Control+A").ConfigureAwait(true);
+        await opened.Page.Keyboard.PressAsync("Delete").ConfigureAwait(true);
+        await Expect(opened.View.Locator("g.mussel-diagram-node, g.mussel-diagram-group")).ToHaveCountAsync(0).ConfigureAwait(true);
     }
 
     private async Task ClickBackgroundAsync()

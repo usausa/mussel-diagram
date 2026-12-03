@@ -30,6 +30,8 @@ public sealed class MusselDiagramViewTests : BunitContext
         IconSets = [new DiagramIconSet { Prefix = "test", Icons = [new DiagramIcon { Id = "gear", Body = "<circle cx=\"12\" cy=\"12\" r=\"8\" />" }] }]
     };
 
+    private static readonly byte[] TinyPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+
     private readonly BunitJSModuleInterop module;
 
     public MusselDiagramViewTests()
@@ -335,6 +337,114 @@ public sealed class MusselDiagramViewTests : BunitContext
         Assert.Equal("The image 'https://example.com/a.png' could not be embedded.", issue.Message);
     }
 
+    [Theory]
+    [InlineData(false, "vpc", "a,vpc,zone")]
+    [InlineData(true, "vpc,b", "a,ab,b,vpc,zone")]
+    [InlineData(false, "ab", "ab")]
+    [InlineData(true, "team", "b,bc,c,team")]
+    [InlineData(false, "zone", "a,vpc,zone")]
+    [InlineData(true, "b,c", "b,bc,c,team")]
+    [InlineData(false, "b", "b")]
+    [InlineData(true, "a,a,missing", "a")]
+    [InlineData(false, "missing", "")]
+    public async Task ChosenElementsAreSentWithTheirContentsAndTheLinksBetweenThem(bool image, string chosen, string expected)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportDiagram", static _ => true).SetResult(EmptyExport);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateExportDiagram()));
+
+        await ExportAsync(cut, image, chosen.Split(','), null);
+
+        var options = ExportOptionsOf(controller);
+        Assert.Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries), options.GetProperty("ids").EnumerateArray().Select(static x => x.GetString()).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithoutChosenElementsOrBoundsTheWholeDiagramIsExported(bool image)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportDiagram", static _ => true).SetResult(EmptyExport);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateExportDiagram()));
+
+        await ExportAsync(cut, image, [], null);
+        await ExportAsync(cut, image, null, null);
+
+        foreach (var invocation in controller.Invocations["exportDiagram"])
+        {
+            var options = Assert.IsType<JsonElement>(invocation.Arguments[0]);
+            Assert.False(options.TryGetProperty("ids", out _));
+            Assert.False(options.TryGetProperty("bounds", out _));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 10, -20, 300, 200, true)]
+    [InlineData(true, 10, -20, 300, 200, true)]
+    [InlineData(false, 10, -20, 0, 200, false)]
+    [InlineData(true, 10, -20, 300, -1, false)]
+    [InlineData(false, Double.NaN, -20, 300, 200, false)]
+    [InlineData(true, 10, Double.NegativeInfinity, 300, 200, false)]
+    [InlineData(false, 10, -20, Double.PositiveInfinity, 200, false)]
+    public async Task BoundsAreSentOnlyWhenTheyAreFiniteWithAnArea(bool image, double x, double y, double width, double height, bool sent)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportDiagram", static _ => true).SetResult(EmptyExport);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateExportDiagram()));
+
+        await ExportAsync(cut, image, null, new DiagramRect(x, y, width, height));
+
+        var options = ExportOptionsOf(controller);
+        Assert.Equal(sent, options.TryGetProperty("bounds", out var bounds));
+        if (sent)
+        {
+            Assert.Equal([x, y, width, height], [bounds.GetProperty("x").GetDouble(), bounds.GetProperty("y").GetDouble(), bounds.GetProperty("width").GetDouble(), bounds.GetProperty("height").GetDouble()]);
+        }
+    }
+
+    [Theory]
+    [InlineData(DiagramImageFormat.Png, false, true, true)]
+    [InlineData(DiagramImageFormat.Png, false, false, false)]
+    [InlineData(DiagramImageFormat.Png, true, true, true)]
+    [InlineData(DiagramImageFormat.Png, true, false, false)]
+    [InlineData(DiagramImageFormat.Jpeg, false, true, false)]
+    public async Task TheDiagramIsEmbeddedWhenChosenExceptInJpeg(DiagramImageFormat format, bool svg, bool embed, bool embedded)
+    {
+        var image = svg ? """<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>"""u8.ToArray() : format == DiagramImageFormat.Png ? TinyPng : [0xFF, 0xD8, 0xFF, 0xD9];
+        var diagram = CreateExportDiagram();
+
+        var content = await ExportContentAsync(diagram, image, svg ? new DiagramSvgExportOptions { EmbedDiagram = embed } : new DiagramImageExportOptions { Format = format, EmbedDiagram = embed });
+
+        if (embedded)
+        {
+            Assert.NotEqual(image, content);
+            using var stream = new MemoryStream(content);
+            Assert.True(SnapshotContent.Same(diagram.Snapshot, (await DiagramJson.ReadAsync(stream, diagram.Schema, Xunit.TestContext.Current.CancellationToken)).Snapshot));
+        }
+        else
+        {
+            Assert.Equal(image, content);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheEmbeddedDiagramHasWhatIsWritten(bool svg)
+    {
+        var image = svg ? """<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>"""u8.ToArray() : TinyPng;
+        var diagram = CreateExportDiagram();
+
+        var content = await ExportContentAsync(diagram, image, svg ? new DiagramSvgExportOptions { EmbedDiagram = true, ElementIds = ["vpc", "b"] } : new DiagramImageExportOptions { EmbedDiagram = true, ElementIds = ["vpc", "b"] });
+
+        using var stream = new MemoryStream(content);
+        var snapshot = (await DiagramJson.ReadAsync(stream, diagram.Schema, Xunit.TestContext.Current.CancellationToken)).Snapshot;
+        Assert.Equal(["vpc", "zone"], snapshot.Groups.Select(static x => x.Id));
+        Assert.Equal(["a", "b"], snapshot.Nodes.Select(static x => x.Id));
+        Assert.Equal(["ab"], snapshot.Links.Select(static x => x.Id));
+    }
+
     [Fact]
     public async Task AnExportWaitsForTheRoutesStillBeingComputed()
     {
@@ -635,6 +745,25 @@ public sealed class MusselDiagramViewTests : BunitContext
 
         await cut.WaitForAssertionAsync(() => Assert.Contains("ready", runtime.Module.Calls));
         Assert.Equal(["select", "fit", "centerOn", "ready"], runtime.Module.Calls.Where(static x => x is "select" or "fit" or "centerOn" or "ready"));
+    }
+
+    [Theory]
+    [InlineData("editText")]
+    [InlineData("centerOn")]
+    [InlineData("fitSelection")]
+    public async Task ACallRightAfterAnAddWaitsUntilTheScriptHasTheElement(string call)
+    {
+        var runtime = new LateRuntime();
+        Services.AddSingleton<IJSRuntime>(runtime);
+        var cut = Render<AddingHost>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.Call, call));
+        await cut.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
+        await cut.WaitForAssertionAsync(() => Assert.Contains("ready", runtime.Module.Calls));
+        var start = runtime.Module.Calls.Count;
+
+        await cut.Find("button").ClickAsync(new());
+
+        await cut.WaitForAssertionAsync(() => Assert.Contains(call, runtime.Module.Calls.Skip(start)));
+        Assert.Equal(["applyChanges", call], runtime.Module.Calls.Skip(start).Where(x => (x is "applyChanges" or "setTable") || (x == call)));
     }
 
     [Theory]
@@ -948,6 +1077,35 @@ public sealed class MusselDiagramViewTests : BunitContext
     private static string? FormatOf(JSRuntimeInvocation invocation) =>
         invocation.Arguments is [JsonElement options, ..] ? options.GetProperty("format").GetString() : null;
 
+    private static JsonElement ExportOptionsOf(BunitJSModuleInterop controller) =>
+        Assert.IsType<JsonElement>(Assert.Single(controller.Invocations["exportDiagram"]).Arguments[0]);
+
+    private static async Task ExportAsync(IRenderedComponent<MusselDiagramView> cut, bool image, string[]? ids, DiagramRect? bounds)
+    {
+        Task<DiagramExportResult>? export = null;
+        await cut.InvokeAsync(() =>
+        {
+            export = image
+                ? cut.Instance.ExportImageAsync(new DiagramImageExportOptions { ElementIds = ids is null ? default : [.. ids], Bounds = bounds })
+                : cut.Instance.ExportSvgAsync(new DiagramSvgExportOptions { ElementIds = ids is null ? default : [.. ids], Bounds = bounds });
+        }).ConfigureAwait(true);
+        await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+    }
+
+    private static Diagram CreateExportDiagram()
+    {
+        var diagram = new Diagram(Schema with { GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "team", Kind = DiagramGroupKind.Overlay }] });
+        diagram.Add(new DiagramGroup { Id = "vpc", Type = "vpc", Bounds = new DiagramRect(0, 0, 600, 400) });
+        diagram.Add(new DiagramNode { Id = "a", Type = "service", Bounds = new DiagramRect(40, 60, 80, 40), ParentId = "vpc" });
+        diagram.Add(new DiagramNode { Id = "b", Type = "service", Bounds = new DiagramRect(700, 60, 80, 40) });
+        diagram.Add(new DiagramNode { Id = "c", Type = "service", Bounds = new DiagramRect(900, 60, 80, 40) });
+        diagram.Connect(new DiagramLink { Id = "ab", Type = "flow", Source = new DiagramLinkEnd("a", "out"), Target = new DiagramLinkEnd("b", "in") });
+        diagram.Connect(new DiagramLink { Id = "bc", Type = "flow", Source = new DiagramLinkEnd("b", "out"), Target = new DiagramLinkEnd("c", "in") });
+        diagram.Add(new DiagramGroup { Id = "team", Type = "team", Kind = DiagramGroupKind.Overlay, MemberIds = ["b", "c"] });
+        diagram.Add(new DiagramGroup { Id = "zone", Type = "team", Kind = DiagramGroupKind.Overlay, MemberIds = ["vpc"] });
+        return diagram;
+    }
+
     private static Diagram CreateDiagram()
     {
         var diagram = new Diagram(Schema);
@@ -956,6 +1114,41 @@ public sealed class MusselDiagramViewTests : BunitContext
         diagram.Add(new DiagramNode { Id = "b", Type = "legacy", Bounds = new DiagramRect(300, 60, 80, 40) });
         diagram.Connect(new DiagramLink { Id = "ab", Type = "flow", Source = new DiagramLinkEnd("a", "out"), Target = new DiagramLinkEnd("b") });
         return diagram;
+    }
+
+    private async Task<byte[]> ExportContentAsync(Diagram diagram, byte[] image, object options)
+    {
+        var reference = new StreamReference(image);
+        await using (reference.ConfigureAwait(true))
+        {
+            var controller = module.SetupModule("attach", static _ => true);
+            controller.Setup<string>("exportDiagram", static _ => true).SetResult("""{"id":1,"empty":false,"tooLarge":false,"missing":[]}""");
+            controller.Setup<IJSStreamReference>("takeExport", static _ => true).SetResult(reference);
+            var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+            Task<DiagramExportResult>? export = null;
+            await cut.InvokeAsync(() =>
+            {
+                export = options is DiagramSvgExportOptions svg ? cut.Instance.ExportSvgAsync(svg) : cut.Instance.ExportImageAsync((DiagramImageExportOptions)options);
+            }).ConfigureAwait(true);
+            var result = await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var content = Assert.IsAssignableFrom<Stream>(result.Content);
+            await using (content.ConfigureAwait(true))
+            {
+                using var buffer = new MemoryStream();
+                await content.CopyToAsync(buffer, Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+                return buffer.ToArray();
+            }
+        }
+    }
+
+    private sealed class StreamReference(byte[] data) : IJSStreamReference
+    {
+        public long Length => data.Length;
+
+        public ValueTask<Stream> OpenReadStreamAsync(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Stream>(new MemoryStream(data));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class HeldRouter : IDiagramRouter
@@ -994,6 +1187,40 @@ public sealed class MusselDiagramViewTests : BunitContext
         }
 
         private void OnViewportChanged(DiagramViewport viewport) => Zoom = viewport.Zoom;
+    }
+
+    public sealed class AddingHost : ComponentBase
+    {
+        private MusselDiagramView view = default!;
+
+        [Parameter]
+        public Diagram Diagram { get; set; } = default!;
+
+        [Parameter]
+        public string Call { get; set; } = default!;
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "button");
+            builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, AddAndCallAsync));
+            builder.CloseElement();
+            builder.OpenComponent<MusselDiagramView>(2);
+            builder.AddComponentParameter(3, nameof(MusselDiagramView.Diagram), Diagram);
+            builder.AddComponentReferenceCapture(4, x => view = (MusselDiagramView)x);
+            builder.CloseComponent();
+        }
+
+        private async Task AddAndCallAsync()
+        {
+            Diagram.Add(new DiagramNode { Id = "added", Type = "service", Bounds = new DiagramRect(400, 300, 80, 40) });
+            await view.SelectAsync(["added"]).ConfigureAwait(true);
+            await (Call switch
+            {
+                "editText" => view.Commands.ExecuteAsync(DiagramCommands.EditText),
+                "centerOn" => view.CenterOnAsync("added").AsTask(),
+                _ => view.ZoomToSelectionAsync().AsTask()
+            }).ConfigureAwait(true);
+        }
     }
 
     public sealed class PaletteFirstHost : ComponentBase

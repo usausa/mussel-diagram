@@ -33,6 +33,9 @@ public sealed partial class WorkflowPage : IDisposable
     [CascadingParameter]
     private GridMode Grid { get; set; }
 
+    [CascadingParameter]
+    private DiagramClipboard? Clipboard { get; set; }
+
     private DiagramNode? Selected => (selection.Count == 1) && (diagram.Find(selection[0]) is DiagramNode node) ? node : null;
 
     public void Dispose()

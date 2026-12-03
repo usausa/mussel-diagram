@@ -96,12 +96,12 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 |---|---|
 | **Model** | Nodes, ports, links, tree groups, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
 | **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
-| **Editing** | Move, resize, connect and reconnect (also by a tool that draws links from the bodies of elements), Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste, placing templates, deleting a step and joining its neighbours, group and ungroup, and text editing in place |
+| **Editing** | Move (also with the nodes that tree links lead to), resize, connect and reconnect (also by a tool that draws links from the bodies of elements), Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste (also between diagrams), placing templates, deleting a step and joining its neighbours, group and ungroup, and text editing in place |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, rounded corners, and a router that can be replaced |
 | **Layout** | Layered, tree, force and stack layouts in one undo step, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
 | **Palette** | Categories, type descriptions, recently used types, search, dragging from the palette and from lists of the app, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown, and the comparison of two versions of a set |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection |
-| **Export** | SVG, PNG and JPEG, with images and fonts embedded |
+| **Export** | SVG, PNG and JPEG of the whole diagram, the chosen elements or an area, with images and fonts embedded, and SVG and PNG that carry the diagram and open again |
 | **Touch** | Pan, pinch zoom, long press and dragging from the palette |
 | **Languages** | English and Japanese built in, others as data of the same shape |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto; the core also runs without UI and with Native AOT |

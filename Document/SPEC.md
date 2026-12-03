@@ -112,6 +112,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - A link end refers to an element ID and a port ID. Without a port ID it attaches to the whole element. An end can be a node or a group
 - An end always attaches to an element. When the element of an end is deleted, or a change of data removes the port, the attached links are deleted in the same change
 - A link holds its route, a list of points. How it is made is in Link routes
+- A link of a link type with `Tree` is a tree link: the source is the parent and the target the child, and moving the source moves the target (Selection and moving). The shape is not checked; one parent per child and no cycles come from the connection rules (`MaxLinks` of the ports, `AllowCycles`)
 
 ### Groups
 
@@ -238,7 +239,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Permissions | Select, move, resize, delete, connect, edit text, and for nodes and groups the axis a move goes along (`MoveAxis`, Selection and moving) | Nodes, groups, links |
 | Tooltip | A function that returns text from the data (Selection and moving) | Nodes, groups, links |
 | Groups only | Kind (tree or overlay), sizing (manual or to the contents), padding, header form (AWS architecture diagrams), allowed child or member types | Groups |
-| Links only | Line form, corner radius, stub length, end markers, a replacement router (Link routes), and whether self, duplicate, cross-parent and cyclic links are allowed (Connection rules) | Links |
+| Links only | Line form, corner radius, stub length, end markers, a replacement router (Link routes), whether self, duplicate, cross-parent and cyclic links are allowed (Connection rules), and whether its links are tree links (Model) | Links |
 
 - The `Kind` of a group must equal the kind of its type. Otherwise writing throws
 - A schema can have a default link type (Ports below) and a default group type (grouping in Commands and keys)
@@ -371,7 +372,7 @@ From back to front:
 |---|---|
 | Pan | Space+drag, middle-button drag, wheel (vertical), Shift+wheel (horizontal). On touch, a one-finger drag on the background. A left drag on the background is box selection by default, and pans with `BackgroundDragMode` `Pan`. With `Tool` `Pan`, a left drag and a one-finger drag pan from anywhere (Selection and moving) |
 | Zoom | Ctrl+wheel, Alt+wheel, pinch (keeping the point under the pointer still), and the zoom commands |
-| Fit | Sets the zoom and position so that the whole diagram, or the selected elements, fit with a margin. The whole diagram includes the labels and badges drawn outside the elements, and right after a change it waits until the change is drawn. An element can also be brought to the center |
+| Fit | Sets the zoom and position so that the whole diagram, or the selected elements, fit with a margin. The whole diagram includes the labels and badges drawn outside the elements. An element can also be brought to the center. Right after a change, fitting and centering wait until the change is drawn |
 
 - `WheelMode` makes the plain wheel zoom instead. A wheel the view does not use goes to the page and the browser: with `PanEnabled` false the page scrolls, and with `ZoomEnabled` false Ctrl+wheel zooms the browser
 - The zoom goes from `MinZoom` (default 0.05, greater than 0) to `MaxZoom` (default 8). Command zoom moves in steps that pass 100% and sit on a 5% grid. Wheel and pinch use a 1% grid. A zoom below 5%, which a smaller `MinZoom` allows, is not rounded to a grid. The view starts at 100% brought inside the limits. When the limits change, a zoom outside them comes inside around the center of the view
@@ -505,9 +506,10 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - Dragging a selected element moves the whole selection. Dragging an unselected element selects only it and moves it
 - With Ctrl (Cmd on Mac) held at the press, a drag duplicates instead of moving: the elements stay, the frame of their bounds follows the pointer, and on release the copies are added there as a duplicate (`Pasting` and `Pasted` with `IsDuplicate`). The parent is decided as for a move, and nothing is spliced. Released without moving, it is a Ctrl+click
 - The descendants of tree groups and the members of overlay groups move with the group (Model). Links follow their end elements; dragging a link alone does not move it
+- Moving an element also moves the elements its tree links reach (Model), and on from each of them, each element once even in a cycle, with the descendants of the tree groups among them. Nodes on a frame neither follow nor carry along tree links. The followers move whatever their locks, permissions, `MoveAxis` and staying inside their parents say, keep their parents, and are checked at commit with the moved elements (Commit and validation). `Move` of the API, align and distribute do the same; duplicates (Ctrl), copies, deletion and layouts do not follow tree links. `Moving`, `Moved` and the selection after undo hold only the moved elements, and while followers move, a node does not snap onto a frame
 - Dragging a label of a link moves it along and away from the line and selects the link; the labels at the same place move together. The link keeps the place, and the label follows the route when it changes. Esc cancels. Released over a node, which would hide it, the label goes back (`Nesting`). It needs the move permission of the link (a lock stops it) and `MoveEnabled`, and `ResetLabels` puts the labels of the selected links back
 - Elements that cannot move (lock, permissions) stay even when selected. An element that stays inside its parent moves only inside a manually sized parent, within its frame minus the padding of the type (Types and rules)
-- With Shift held, a move goes only along the axis of the larger movement from the press, which can switch while dragging. With an element of a type with `MoveAxis` (`Horizontal` or `Vertical`) in the selection, the whole selection moves only along that axis, by the same offset. Duplicates (Ctrl), pastes, elements moving with their parent group, and `Move` and `ArrangeAsync` of the API are not limited. The fixed axis neither snaps nor shows guides, and the group and the link to splice into are looked for where the elements go, not under the pointer (a node with `Attachable` does not snap onto a frame meanwhile). The commit refuses a move off the axis of a type (`Permission`). Align and distribute move such an element only along its axis
+- With Shift held, a move goes only along the axis of the larger movement from the press, which can switch while dragging. With an element of a type with `MoveAxis` (`Horizontal` or `Vertical`) in the selection, the whole selection moves only along that axis, by the same offset. Duplicates (Ctrl), pastes, elements moving with their parent group or along tree links, and `Move` and `ArrangeAsync` of the API are not limited. The fixed axis neither snaps nor shows guides, and the group and the link to splice into are looked for where the elements go, not under the pointer (a node with `Attachable` does not snap onto a frame meanwhile). The commit refuses a move off the axis of a type (`Permission`). Align and distribute move such an element only along its axis
 - Snapping and guides work while moving (Snapping and guides). On release, the parent is decided again (Model) and the move is committed as one change (Commit and validation)
 - When the release will give a new parent, that group shows the drop target look while moving
 - While one node of a type with `Attachable` is dragged and the pointer is within 16 px on screen of the frame of a tree group that accepts it, the node snaps onto that frame and slides along it, and the group shows the drop target look. Released there, the node goes on the frame; released elsewhere, it moves as usual and comes off its frame. When several elements move, an element on a frame moves only with its parent and does not snap
@@ -534,7 +536,7 @@ These are commands (Commands and keys), each one change.
 | Bring to front, send to back | Moves to the end of the order in the layer. Bring forward and send backward exist too. Tree groups move among their siblings |
 | Lock, unlock | Switches `Locked` of the selected elements |
 
-Align and distribute do not move elements that cannot move. The descendants of groups move with them, and parents do not change.
+Align and distribute do not move elements that cannot move. The descendants of groups move with them, and parents do not change. What the tree links of an element reach moves with it, and a selected element that another selected element carries along tree links is left out (of two that carry each other, the one earlier in the selection stays).
 
 ### Pointer and touch
 
@@ -902,7 +904,7 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 
 | Order | Step | Reason for rejecting |
 |---|---|---|
-| 1 | For an operation that sends a version, nothing has changed what it writes (the positions and sizes of the moved elements and of the contents of moved overlays, parents, ends, text) since that version, except earlier commits of the same view; commands and undo of the same view do count | The diagram changed |
+| 1 | For an operation that sends a version, nothing has changed what it writes (the positions and sizes of the moved elements, of the contents of moved overlays and of what tree links carry, parents, ends, text) since that version, except earlier commits of the same view; commands and undo of the same view do count | The diagram changed |
 | 2 | The declared rules (Types and rules) are checked again on the current snapshot | The reason of the rule |
 | 3 | The app rules | The reason of the app |
 | 4 | The before event (`…ing`). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
@@ -1060,6 +1062,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 - While a command, a commit or a click on a badge is still on its way to C#, the keys of registered commands are held. They run in order once C# has answered, or after 60 seconds without an answer, if the command is enabled then. A selection change on its way (for up to 60 seconds, as for commits) does not hold them: the keys go to C# at once, and C# runs the command if it is enabled for that selection. During a drag, the keys of all commands are stopped and do not run, and so are the keys of the commands other than the view and selection commands while a `Wait` commit awaits its answer
 - Commands that only change the view or the selection (zoom, fit, select all, clear selection) run in JS at once when a key starts them, unless the app changed what they do or when they are enabled. For the others, JS sends the name and the selection of that moment to C#
 - During text editing, and when an input in a template has the focus, the keys used for typing (no modifier, Shift only, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V) go to the input, and the text editor keeps Enter with any modifier. F1 to F12, with or without modifiers, are not treated as typing keys (when they are command keys, they run the command). During IME composition, no key is a command
+- In the text editor, Tab and Shift+Tab that are keys of a command are command keys when the command is enabled, or when the key is held or sent to C# (as above): the text is committed first, the focus stays in the view, and the command runs once the commit is answered. It does not run when the commit is rejected. Otherwise Tab and Shift+Tab move the focus and commit, as without a command (Editing text in place)
 - Esc cancels the operation and clears the selection, and cannot be changed (Selection and moving). An Esc that something else already handled (`defaultPrevented`) keeps the selection
 - Moving elements with the arrow keys, and moving between elements with Tab, are planned for the next version
 
@@ -1097,16 +1100,17 @@ A command is a named operation in the command registry of a view (`DiagramComman
 
 ### Copy, cut and paste
 
-- Copy keeps a copy of the selected elements in the view. The OS clipboard, and copying between diagrams, are planned for the next version
+- Copy keeps a copy of the selected elements in the clipboard of the view. Views given the same `DiagramClipboard` in `Clipboard` share it: a copy or a cut in one can be pasted in any of them and enables their paste. Without it, each view has its own. The OS clipboard is planned for the next version
 - The copy holds the selected nodes and groups, the descendants of tree groups, the links with both ends in the copy, and the shared items the data of the copied elements refers to. An overlay group keeps only the members in the copy, and is left out when it has none
 - Cut is a copy and a delete in one change (`Deleting`, `Deleted`)
 - Paste adds the copied elements with new IDs and selects them
   - The parent is the parent in the copy. Otherwise it is the original parent (when it still exists, is an unlocked tree group, and the nesting rules allow it), otherwise the top level
   - An element on a frame stays on the frame of its copied parent. Copied without its parent, it is pasted as an ordinary element
-  - Without a position, each paste moves the position right and down by 2 grid spacings more from the copied position
+  - Without a position, each paste moves the position right and down by 2 grid spacings more from the copied position. Each view counts its own pastes, from the start again for a new copy
   - Paste in place (`PasteInPlace`) adds them at the copied position, and does not move the next paste further
   - A shared item with the same ID in the diagram is referred to. Otherwise it is added with the same ID
   - When an element cannot be placed because of a maximum count or the nesting rules, the paste is rejected with the reason
+- A copy keeps the schema of its diagram. Pasted into a diagram with another schema instance, it is written as the Save JSON and read with that schema, with the fixes of loading: data is read as the data type of the type with the same name, data that cannot be read stays `JsonElement`, and elements of unregistered types are kept. No issues are returned; the app can look at `Elements` in `Pasting` and cancel. The rules are those of any paste, so a group whose kind differs from the type with the same name, or a link to a port that type does not have, rejects the paste. With the same schema instance, the elements are pasted as they were copied
 - `Pasting` and `Pasted` hold the mapping from the old to the new IDs. The app fixes references to other elements inside data by writing with `Merge` in `Pasted` (Undo)
 - Duplicate (`Duplicate`) copies the selected elements by the rules of copy and pastes them 2 grid spacings right and down, without changing the copy. `Pasting` and `Pasted` tell a duplicate by `IsDuplicate`. A drag with Ctrl also duplicates (Moving)
 - A paste with a position (the argument of `Paste`, or Ctrl+V while the pointer is over the view) puts the center of the copied elements at that position, on the grid. Their parent is the innermost tree group at that position that accepts all of them (as for moving), otherwise the top level. The next paste does not move further for it
@@ -1132,7 +1136,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 
 ### Editing text in place
 
-- Starting: a double-click on an editable slot edits that slot. F2 and Enter edit the first editable slot of the only selected element
+- Starting: a double-click on an editable slot edits that slot. F2 and Enter edit the first editable slot of the only selected element. Right after a change, such as adding the element, `EditText` waits until the change is drawn
 - Links are edited in place only when their type declares slots. For a slot without a label yet, the input lies at the place of the slot on the route. A link type without slots keeps its double-click for `ElementDoubleClicked`
 - A slot is editable unless it is declared not editable (`Editable` is true by default, also for the label of a type without slots), and while the text editing permission (view, element, type) does not stop it
 - An HTML input lies over the SVG at the position and width of the slot, with a text size that follows the zoom. It grows with the lines. An empty slot shows the default text faintly, without filling it in
@@ -1145,14 +1149,15 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Esc | Gives up |
 
 - During IME composition, Enter and Esc belong to the composition, and neither commit nor give up
-- Losing the focus (pressing outside the view, Tab and so on) commits
+- Losing the focus (pressing outside the view, Tab and so on) commits. Tab and Shift+Tab that are keys of a command can commit and run the command instead (Keys)
+- When the editor closes while its input has the focus (Enter, Esc, an accepted `Wait` commit, a Tab that runs a command), the view takes the focus. When the focus has moved elsewhere (another input, Tab), it stays there
 - The commit is `TextCommitting` and `TextCommitted` (Commit and validation). Unchanged text writes nothing. An emptied slot shows the default text
 - Panning and zooming work while editing, and the input follows the element. When the element is deleted, editing stops
 - Starting to edit by typing is planned for the next version
 
 ## 💾 Saving and export
 
-The core saves and loads diagrams as JSON. The view exports SVG, PNG and JPEG.
+The core saves and loads diagrams as JSON. The view exports SVG, PNG and JPEG. SVG and PNG can carry the diagram, and loading opens them again.
 
 ### Saving and loading JSON
 
@@ -1217,16 +1222,18 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 
 ### SVG export
 
-- `ExportSvgAsync` of the view returns the whole diagram as one SVG. Export without a view is added later, when needed
+- `ExportSvgAsync` of the view returns the whole diagram, the chosen elements or an area as one SVG. Export without a view is added later, when needed
 - It has the groups, links and nodes, and the wrapped labels. Culled elements are drawn before writing. The selection frame, handles, guides, preview lines and the grid are left out
 - State overlays (states, render overrides, badges) and issue badges are included when chosen (not by default)
-- The area is the bounds of all the elements plus a margin (default 10). Choosing an area is planned for the next version
+- The area is the bounds of all the elements plus a margin (default 10)
+- When elements are chosen, only those are written, with the descendants of tree groups, the members of overlay groups, the links between them and the links given. An overlay group is written when all its members are, chosen or not, because its frame goes around all of them. The area is the bounds of what is written plus the margin, and the background is cut to it. IDs not in the diagram are ignored, and when nothing is left nothing is exported
+- When an area is chosen, it is written as it is, without the margin, and what sticks out is cut with a clip path, so other tools cut it too. Elements more than 32 away from it are left out. An area that is not finite or has no width or height is ignored. The visible bounds of the view and its zoom as the scale export what the view shows at its size on the screen
 - The background is transparent by default, and can be filled with the background color. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes of the elements as computed values, so the SVG looks the same without CSS
 - Export waits for the icons in use that are still being read, and up to 5 seconds for the routes still being computed (links still waiting after that keep their simple routes). Each `<use>` of an icon is replaced with a copy of its content, with the IDs inside made unique per copy. An icon from an image URL is embedded as a data URL when it can be fetched, and otherwise left out and reported as an issue (because of CORS, for example). End markers are written in the color of the link's look or type, not as `context-stroke`, so a state color that an overlay gives the line does not reach them
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs
 - Tooltips, classes, styles and the hit areas of links are left out. `data-id` and `data-type` are kept
-- PDF, and images with the diagram data embedded, are planned for the next version
+- PDF is planned for a later version
 
 ### PNG and JPEG export
 
@@ -1234,6 +1241,13 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - The SVG it draws always embeds the fonts used among those the page loaded with `@font-face`
 - JPEG cannot be transparent, so the background is filled with the background color. The quality can be chosen
 - When the image would be larger than the canvas limits of the browser, nothing is exported and the reason (`TooLarge`) is returned
+
+### Images with the diagram
+
+- When chosen (not by default), SVG and PNG export put the JSON of the diagram into the file, the same as `Save` writes, so that `Load` opens the file again. JPEG does not get it
+- What is put is what is written. With chosen elements, it is those elements and the shared items they refer to; links whose ends are not both written are left out, and an element whose parent is not written comes out of it (without the parent and the attachment). Otherwise it is the whole diagram, also when an area is chosen
+- PNG gets it as a compressed `iTXt` chunk with the keyword `mussel-diagram` right after `IHDR`, and SVG as `<metadata id="mussel-diagram">`, the first child of the root
+- `Load` and `DiagramJson.Read` tell PNG, SVG and JSON apart by the first bytes. An image without the diagram, and a diagram larger than 64 MiB after decompression, throw as text that is not a diagram does
 
 ### Sending large data
 

@@ -127,7 +127,7 @@ public sealed class MenuE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(Menu).ToHaveCountAsync(0);
 
         await bar.Locator("[data-action='selection-duplicate']").ClickAsync();
-        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(11);
+        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(14);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]")).Not.ToHaveAttributeAsync("data-id", "rect");
     }
 

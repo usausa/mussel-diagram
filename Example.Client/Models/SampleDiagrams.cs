@@ -98,7 +98,8 @@ public static class SampleDiagrams
             new DiagramLinkType { Name = "dashed", DisplayName = "点線", Look = new DiagramLook { Dash = DiagramDash.Dashed } },
             new DiagramLinkType { Name = "straight", DisplayName = "直線", Form = DiagramLineForm.Straight },
             new DiagramLinkType { Name = "curve", DisplayName = "曲線", Form = DiagramLineForm.Curved },
-            new DiagramLinkType { Name = "rounded", DisplayName = "角丸", CornerRadius = 8 }
+            new DiagramLinkType { Name = "rounded", DisplayName = "角丸", CornerRadius = 8 },
+            new DiagramLinkType { Name = "branch", DisplayName = "枝", Form = DiagramLineForm.Curved, TargetMarker = DiagramMarker.None, AllowCycles = false, Tree = true }
         ],
         DefaultLinkType = "arrow",
         IconSets =
@@ -148,6 +149,11 @@ public static class SampleDiagrams
         diagram.Connect(Link("rect-diamond", "dashed", "rect", "diamond"));
         diagram.Connect(Link("ellipse-hexagon", "curve", "ellipse", "hexagon"));
         diagram.Connect(Link("hexagon-card", "straight", "hexagon", "card"));
+        diagram.Add(new DiagramNode { Id = "root", Type = "rectangle", Bounds = new DiagramRect(450, 458, 80, 32), Label = "親" });
+        diagram.Add(new DiagramNode { Id = "child1", Type = "rectangle", Bounds = new DiagramRect(400, 540, 80, 32), Label = "子 1" });
+        diagram.Add(new DiagramNode { Id = "child2", Type = "rectangle", Bounds = new DiagramRect(500, 540, 80, 32), Label = "子 2" });
+        diagram.Connect(Link("root-child1", "branch", "root", "child1"));
+        diagram.Connect(Link("root-child2", "branch", "root", "child2"));
         diagram.ClearHistory();
         return diagram;
     }

@@ -23,6 +23,9 @@ public sealed partial class LineagePage
     [CascadingParameter]
     private GridMode Grid { get; set; }
 
+    [CascadingParameter]
+    private DiagramClipboard? Clipboard { get; set; }
+
     protected override void OnInitialized() => overlays = LineageDiagrams.Overlays(diagram.Snapshot, null);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

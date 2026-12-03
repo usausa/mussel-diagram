@@ -1,12 +1,17 @@
 namespace Example.Client.Components.Samples;
 
+using System.Collections.Immutable;
+
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
 
 using MudBlazor;
 
 public sealed partial class ViewToolbar
 {
+    private const long MaxOpenSize = 64L * 1024 * 1024;
+
     private static readonly double[] Levels = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 
     private static readonly DiagramLayeredLayout LayeredDown = new();
@@ -22,6 +27,17 @@ public sealed partial class ViewToolbar
     private static readonly CircleLayout Circle = new();
 
     private string? message;
+
+    private bool embed = true;
+
+    private InputFile? picker;
+
+    private enum ExportRange
+    {
+        All,
+        Selection,
+        Visible
+    }
 
     [Parameter]
     public MusselDiagramView? View { get; set; }
@@ -59,6 +75,16 @@ public sealed partial class ViewToolbar
     private string ZoomText => String.Create(CultureInfo.InvariantCulture, $"{Math.Round(Zoom * 100)}%");
 
     private bool EditDisabled => ReadOnly || (View is null) || View.ReadOnly;
+
+    private bool HasSelection => View?.SelectedIds.Count > 0;
+
+    private ExportRange Range
+    {
+        get => (field == ExportRange.Selection) && !HasSelection ? ExportRange.All : field;
+        set;
+    }
+
+    private string EmbedIcon => embed ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank;
 
     private static string Percent(double level) => String.Create(CultureInfo.InvariantCulture, $"{level * 100}%");
 
@@ -110,13 +136,75 @@ public sealed partial class ViewToolbar
         }
     }
 
+    private string RangeIcon(ExportRange value) =>
+        Range == value ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
+
+    private void ChooseRange(ExportRange value) => Range = value;
+
+    private void ToggleEmbed() => embed = !embed;
+
+    private ImmutableArray<string> ExportIds(MusselDiagramView view) =>
+        Range == ExportRange.Selection ? [.. view.SelectedIds] : [];
+
+    private DiagramRect? ExportBounds(MusselDiagramView view) =>
+        Range == ExportRange.Visible ? view.Viewport?.VisibleBounds : null;
+
+    private double ExportScale(MusselDiagramView view) =>
+        (Range == ExportRange.Visible) && (view.Viewport is { } viewport) ? viewport.Zoom * 2 : 2;
+
     private Task ExportSvgAsync() =>
-        ExportAsync(static view => view.ExportSvgAsync(new DiagramSvgExportOptions { IncludeOverlays = true, EmbedFonts = true }), "diagram.svg", "image/svg+xml");
+        ExportAsync(view => view.ExportSvgAsync(new DiagramSvgExportOptions { IncludeOverlays = true, EmbedFonts = true, EmbedDiagram = embed, ElementIds = ExportIds(view), Bounds = ExportBounds(view) }), "diagram.svg", "image/svg+xml");
 
     private Task ExportImageAsync(DiagramImageFormat format)
     {
         var png = format == DiagramImageFormat.Png;
-        return ExportAsync(view => view.ExportImageAsync(new DiagramImageExportOptions { Format = format, Scale = 2, IncludeOverlays = true }), png ? "diagram.png" : "diagram.jpg", png ? "image/png" : "image/jpeg");
+        return ExportAsync(view => view.ExportImageAsync(new DiagramImageExportOptions { Format = format, Scale = ExportScale(view), IncludeOverlays = true, EmbedDiagram = embed, ElementIds = ExportIds(view), Bounds = ExportBounds(view) }), png ? "diagram.png" : "diagram.jpg", png ? "image/png" : "image/jpeg");
+    }
+
+    private async Task PickAsync()
+    {
+        if (picker?.Element is not { } element)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./js/pick.js");
+            await module.InvokeVoidAsync("pick", element);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private async Task OpenAsync(InputFileChangeEventArgs e)
+    {
+        if ((View is not { } view) || (e.FileCount == 0))
+        {
+            return;
+        }
+
+        if (e.File.Size > MaxOpenSize)
+        {
+            message = String.Create(CultureInfo.InvariantCulture, $"{MaxOpenSize / (1024 * 1024)} MB を超えるファイルは開けません。");
+            return;
+        }
+
+        try
+        {
+            await using (var source = e.File.OpenReadStream(MaxOpenSize))
+            {
+                var issues = await view.Diagram.LoadAsync(source);
+                message = issues.IsDefaultOrEmpty ? null : String.Create(CultureInfo.InvariantCulture, $"開くときに {issues.Length} 件の問題を直しました。");
+            }
+
+            await view.ZoomToFitAsync();
+        }
+        catch (DiagramException)
+        {
+            message = "図のデータとして読めませんでした。";
+        }
     }
 
     private async Task ExportAsync(Func<MusselDiagramView, Task<DiagramExportResult>> export, string name, string type)

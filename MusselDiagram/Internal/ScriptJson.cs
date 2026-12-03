@@ -91,6 +91,10 @@ internal sealed record ScriptExportOptions
     public double Scale { get; init; } = 1;
 
     public double Quality { get; init; } = 0.92;
+
+    public IReadOnlyList<string>? Ids { get; init; }
+
+    public ScriptBounds? Bounds { get; init; }
 }
 
 internal sealed record ScriptPort
@@ -228,6 +232,8 @@ internal sealed record ScriptLink
     public required bool LabelsMovable { get; init; }
 
     public required bool Editable { get; init; }
+
+    public bool? Tree { get; init; }
 }
 
 internal sealed record ScriptType

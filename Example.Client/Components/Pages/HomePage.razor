@@ -12,7 +12,7 @@
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" @bind-SnapToElements="snapToElements" Zoom="zoom" />
-        <MusselDiagramView @ref="view" Diagram="diagram" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" GridMajorInterval="5" GridMajorLineWidth="2" BackgroundDragMode="@dragMode" Tool="@tool" SnapToElements="@snapToElements" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Moving="OnMoving" SelectionChanged="OnSelectionChanged" CommitMode="@(Wait ? DiagramCommitMode.Wait : DiagramCommitMode.Optimistic)">
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" GridMajorInterval="5" GridMajorLineWidth="2" BackgroundDragMode="@dragMode" Tool="@tool" SnapToElements="@snapToElements" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Moving="OnMoving" SelectionChanged="OnSelectionChanged" CommitMode="@(Wait ? DiagramCommitMode.Wait : DiagramCommitMode.Optimistic)">
             <CardTemplate />
             <SelectionButtons />
         </MusselDiagramView>

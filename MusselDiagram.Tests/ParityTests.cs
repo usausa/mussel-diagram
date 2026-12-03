@@ -149,6 +149,7 @@ public sealed class ParityTests
             previews.Add(new JsonObject { ["width"] = width, ["height"] = height, ["expected"] = String.Join(',', new[] { box.X, box.Y, box.Width, box.Height }.Select(LinkRouting.Format)) });
         }
 
+        var moves = Moves();
         var data = new JsonObject
         {
             ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, index)).GetRawText()),
@@ -157,7 +158,8 @@ public sealed class ParityTests
             ["rules"] = rules,
             ["numbers"] = numbers,
             ["searches"] = searches,
-            ["previews"] = previews
+            ["previews"] = previews,
+            ["moves"] = moves
         };
         var file = Path.Combine(Path.GetTempPath(), $"mussel-diagram-parity-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(file, data.ToJsonString(), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -176,11 +178,55 @@ public sealed class ParityTests
             Assert.Contains(rules, x => (string?)x?["expected"] == "limit");
             Assert.Contains(rules, x => (string?)x?["expected"] == "cycle");
             Assert.Contains(searches, x => x?["expected"]?.AsArray().Count == 2);
+            Assert.Contains(moves["cases"]!.AsArray(), x => x?["expected"]?.AsArray().Count == 6);
         }
         finally
         {
             File.Delete(file);
         }
+    }
+
+    private static JsonObject Moves()
+    {
+        var schema = new DiagramSchema
+        {
+            NodeTypes = [new DiagramNodeType { Name = "topic" }, new DiagramNodeType { Name = "gate", Size = new DiagramSize(40, 40), Attachable = true }],
+            GroupTypes = [new DiagramGroupType { Name = "area" }, new DiagramGroupType { Name = "set", Kind = DiagramGroupKind.Overlay }],
+            LinkTypes = [new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "arrow" }]
+        };
+        var diagram = new Diagram(schema);
+        diagram.Add(new DiagramGroup { Id = "area", Type = "area", Bounds = new DiagramRect(600, 0, 400, 300) });
+        foreach (var (id, x, y) in new[] { ("a", 0d, 0d), ("b", 200d, 0d), ("c", 400d, 0d), ("d", 0d, 300d), ("e", 0d, 600d), ("f", 200d, 600d), ("g", 400d, 600d) })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = "topic", Bounds = new DiagramRect(x, y, 100, 50) });
+        }
+
+        diagram.Add(new DiagramNode { Id = "in", Type = "topic", Bounds = new DiagramRect(640, 40, 100, 50), ParentId = "area" });
+        diagram.Add(new DiagramNode { Id = "gw", Type = "gate", Bounds = new DiagramRect(0, 0, 40, 40), ParentId = "area", Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
+        diagram.Add(new DiagramGroup { Id = "set", Type = "set", Kind = DiagramGroupKind.Overlay, MemberIds = ["e", "f"] });
+        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("bc", "branch", "b", "c"), ("ca", "branch", "c", "a"), ("barea", "branch", "b", "area"), ("ad", "arrow", "a", "d"), ("egw", "branch", "e", "gw"), ("gwg", "branch", "gw", "g"), ("fg", "branch", "f", "g") })
+        {
+            diagram.Connect(new DiagramLink { Id = id, Type = type, Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) });
+        }
+
+        var snapshot = diagram.Snapshot;
+        var editor = new SnapshotEditor(snapshot, diagram.Index);
+        string[][] rootSets = [["a"], ["c"], ["d"], ["area"], ["gw"], ["set"], ["e", "b"]];
+        var cases = new JsonArray();
+        foreach (var roots in rootSets)
+        {
+            cases.Add(new JsonObject
+            {
+                ["roots"] = new JsonArray([.. roots.Select(static x => JsonValue.Create(x))]),
+                ["expected"] = new JsonArray([.. editor.Moving(roots).Order(StringComparer.Ordinal).Select(static x => JsonValue.Create(x))])
+            });
+        }
+
+        return new JsonObject
+        {
+            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, diagram.Index)).GetRawText()),
+            ["cases"] = cases
+        };
     }
 
     private static JsonObject Route(DiagramSnapshot snapshot, SchemaIndex index, DiagramLinkEnd source, DiagramLinkEnd target, DiagramLinkType type, double grid)

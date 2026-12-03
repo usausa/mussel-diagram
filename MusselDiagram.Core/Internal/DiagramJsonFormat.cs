@@ -35,9 +35,10 @@ internal static class DiagramJsonFormat
 
     public static DiagramJsonDocument Parse(Stream stream)
     {
+        using var source = EmbeddedDiagram.Open(stream);
         try
         {
-            return Check(JsonSerializer.Deserialize(stream, DocumentInfo));
+            return Check(JsonSerializer.Deserialize(source, DocumentInfo));
         }
         catch (JsonException ex)
         {
@@ -47,13 +48,17 @@ internal static class DiagramJsonFormat
 
     public static async Task<DiagramJsonDocument> ParseAsync(Stream stream, CancellationToken cancellationToken)
     {
-        try
+        var source = await EmbeddedDiagram.OpenAsync(stream, cancellationToken).ConfigureAwait(false);
+        await using (source.ConfigureAwait(false))
         {
-            return Check(await JsonSerializer.DeserializeAsync(stream, DocumentInfo, cancellationToken).ConfigureAwait(false));
-        }
-        catch (JsonException ex)
-        {
-            throw new DiagramException("The text is not the JSON of a diagram.", ex);
+            try
+            {
+                return Check(await JsonSerializer.DeserializeAsync(source, DocumentInfo, cancellationToken).ConfigureAwait(false));
+            }
+            catch (JsonException ex)
+            {
+                throw new DiagramException("The text is not the JSON of a diagram.", ex);
+            }
         }
     }
 
@@ -71,6 +76,12 @@ internal static class DiagramJsonFormat
 
     public static DiagramLoadResult Read(DiagramJsonDocument document, SchemaIndex index, long version, RouteBudget? budget = null, bool waitForRoutes = false, MusselDiagramOptions? options = null, bool skipAppRouter = false) =>
         new Reader(index, options ?? MusselDiagramOptions.Default).Read(document, version, budget, waitForRoutes, skipAppRouter);
+
+    public static ImmutableArray<DiagramElement> Convert(ImmutableArray<DiagramElement> elements, SchemaIndex source, SchemaIndex target)
+    {
+        var reader = new Reader(target, MusselDiagramOptions.Default);
+        return [.. elements.Select(x => reader.Convert(x, source))];
+    }
 
     private static DiagramJsonDocument Check(DiagramJsonDocument? document)
     {
@@ -309,6 +320,14 @@ internal static class DiagramJsonFormat
             editor.Complete();
             return new DiagramLoadResult(editor.Build(version), issues.ToImmutable()) { PendingRoutes = editor.PendingRoutes };
         }
+
+        public DiagramElement Convert(DiagramElement element, SchemaIndex source) => element switch
+        {
+            DiagramBox box => ReadBox(ToJson(box, source), box.Id, box is DiagramGroup),
+            DiagramLink link => ReadLink(ToJson(link, source), link.Id)!,
+            DiagramSharedItem item => ReadSharedItem(ToJson(item, source), item.Id),
+            _ => element
+        };
 
         private static IEnumerable<DiagramGroup> ParentsFirst(List<DiagramBox> boxes, Dictionary<string, DiagramBox> byId)
         {

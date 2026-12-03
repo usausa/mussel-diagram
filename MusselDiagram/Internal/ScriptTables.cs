@@ -179,7 +179,8 @@ internal static class ScriptTables
             Selectable = (permissions & DiagramPermissions.Select) != 0,
             Connectable = (type is not null) && ((permissions & DiagramPermissions.Connect) != 0),
             LabelsMovable = (permissions & DiagramPermissions.Move) != 0,
-            Editable = (type is not null) && !type.Slots.IsEmpty && ((permissions & DiagramPermissions.EditText) != 0)
+            Editable = (type is not null) && !type.Slots.IsEmpty && ((permissions & DiagramPermissions.EditText) != 0),
+            Tree = type is { Tree: true } ? true : null
         };
     }
 

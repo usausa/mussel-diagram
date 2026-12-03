@@ -60,6 +60,8 @@ internal sealed class SchemaIndex
             Register(type);
         }
 
+        HasTreeLinks = linkTypes.Values.Any(static x => x.Tree);
+
         foreach (var type in schema.SharedItemTypes)
         {
             sharedItemTypes.TryAdd(type.Name, type);
@@ -76,6 +78,8 @@ internal sealed class SchemaIndex
     }
 
     public DiagramSchema Schema { get; }
+
+    public bool HasTreeLinks { get; }
 
     public IEnumerable<DiagramBoxType> BoxTypes => nodeTypes.Values.Cast<DiagramBoxType>().Concat(groupTypes.Values);
 

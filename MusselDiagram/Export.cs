@@ -23,6 +23,12 @@ public sealed record DiagramSvgExportOptions
     public bool IncludeOverlays { get; init; }
 
     public bool EmbedFonts { get; init; }
+
+    public bool EmbedDiagram { get; init; }
+
+    public ImmutableArray<string> ElementIds { get; init; } = [];
+
+    public DiagramRect? Bounds { get; init; }
 }
 
 public sealed record DiagramImageExportOptions
@@ -38,6 +44,12 @@ public sealed record DiagramImageExportOptions
     public double Scale { get; init; } = 1;
 
     public double Quality { get; init; } = 0.92;
+
+    public bool EmbedDiagram { get; init; }
+
+    public ImmutableArray<string> ElementIds { get; init; } = [];
+
+    public DiagramRect? Bounds { get; init; }
 }
 
 public sealed class DiagramExportResult

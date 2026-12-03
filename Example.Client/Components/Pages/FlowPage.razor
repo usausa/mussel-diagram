@@ -11,7 +11,7 @@
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
-        <MusselDiagramView @ref="view" Diagram="diagram" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" LinkType="@linkType" PageSize="new DiagramSize(1123, 794)" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Issues="issues" SelectionChanged="OnSelectionChanged" class="example-flow">
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" LinkType="@linkType" PageSize="new DiagramSize(1123, 794)" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Issues="issues" SelectionChanged="OnSelectionChanged" class="example-flow">
             <SelectionButtons />
         </MusselDiagramView>
         <DiagramMenu @ref="menu" View="view" />

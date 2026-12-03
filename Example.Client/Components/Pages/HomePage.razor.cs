@@ -32,6 +32,9 @@ public sealed partial class HomePage
     [CascadingParameter]
     private GridMode Grid { get; set; }
 
+    [CascadingParameter]
+    private DiagramClipboard? Clipboard { get; set; }
+
     protected override void OnInitialized()
     {
         tool = Pan ? DiagramTool.Pan : DiagramTool.Select;
