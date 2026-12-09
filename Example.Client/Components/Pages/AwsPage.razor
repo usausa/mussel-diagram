@@ -13,10 +13,7 @@
         {
             <MudAlert Severity="severity" Dense="true" ShowCloseIcon="true" CloseIconClicked="@(() => message = null)" Class="my-2">@message</MudAlert>
         }
-        @if (view is not null)
-        {
-            <MusselDiagramPalette View="view" />
-        }
+        <MusselDiagramPalette View="view" />
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />

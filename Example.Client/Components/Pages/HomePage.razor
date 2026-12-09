@@ -4,11 +4,8 @@
 
 <div class="diagram-page diagram-with-palette">
     <aside class="diagram-sidebar">
-        @if (view is not null)
-        {
-            <MusselDiagramPalette View="view" />
-            <MusselDiagramDragSource View="view" Type="star" Value="外から置いた星" class="diagram-source">外から置いた星</MusselDiagramDragSource>
-        }
+        <MusselDiagramPalette View="view" />
+        <MusselDiagramDragSource Type="star" Value="外から置いた星" class="diagram-source">外から置いた星</MusselDiagramDragSource>
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" @bind-SnapToElements="snapToElements" Zoom="zoom" />

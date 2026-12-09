@@ -5,7 +5,7 @@
 <div class="diagram-page">
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom">
-            <input type="search" class="large-search" placeholder="名前で探す" aria-label="名前で探す" data-action="search" value="@query" @oninput="OnQuery" @onkeydown="OnSearchKey" />
+            <input type="search" class="large-search" placeholder="名前で探す" aria-label="名前で探す" data-action="search" @bind="query" @bind:event="oninput" @bind:after="Search" @onkeydown="OnSearchKey" />
             <span class="large-search-count" data-action="search-count">@CountText</span>
             <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="前の一致" title="前の一致 (Shift+Enter)" data-action="search-previous" OnClick="@(() => StepAsync(-1))" />
             <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="次の一致" title="次の一致 (Enter)" data-action="search-next" OnClick="@(() => StepAsync(1))" />

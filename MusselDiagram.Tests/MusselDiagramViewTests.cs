@@ -766,37 +766,92 @@ public sealed class MusselDiagramViewTests : BunitContext
         Assert.Equal(["applyChanges", call], runtime.Module.Calls.Skip(start).Where(x => (x is "applyChanges" or "setTable") || (x == call)));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SourcesAttachAgainToAViewMadeAgain(bool palette)
+    [Fact]
+    public async Task PalettesAttachAgainToAViewMadeAgain()
     {
         var instance = new LateModule();
         var runtime = new LateRuntime { Module = { Hold = "attach", Returned = instance } };
         Services.AddSingleton<IJSRuntime>(runtime);
         var first = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
         var second = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
-        var render = palette ? RenderPalette() : RenderSource();
+        var cut = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, first.Instance));
         await first.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
         await first.WaitForAssertionAsync(() => Assert.Single(runtime.Module.Calls, static x => x == "attachSource"));
 
-        render(second.Instance);
+        cut.Render(parameters => parameters.Add(p => p.View, second.Instance));
 
         await first.WaitForAssertionAsync(() => Assert.Equal(2, runtime.Module.Calls.Count(static x => x == "attachSource")));
         Assert.Contains("dispose", instance.Calls);
         Assert.Equal(second.Instance.Root.Id, ((ElementReference)runtime.Module.Arguments[^1]![1]!).Id);
+    }
 
-        Action<MusselDiagramView> RenderPalette()
-        {
-            var cut = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, first.Instance));
-            return view => cut.Render(parameters => parameters.Add(p => p.View, view));
-        }
+    [Fact]
+    public async Task PalettesDrawNothingWhileTheViewIsNullAndAttachWhenItComes()
+    {
+        var instance = new LateModule();
+        var runtime = new LateRuntime { Module = { Hold = "attach", Returned = instance } };
+        Services.AddSingleton<IJSRuntime>(runtime);
+        var cut = Render<MusselDiagramPalette>(static parameters => parameters.Add(static p => p.View, null));
+        var view = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        await view.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
+        var empty = cut.Markup.Trim();
+        var attachedEarly = runtime.Module.Calls.Contains("attachSource");
 
-        Action<MusselDiagramView> RenderSource()
-        {
-            var cut = Render<MusselDiagramDragSource>(parameters => parameters.Add(p => p.View, first.Instance).Add(static p => p.Type, "service"));
-            return view => cut.Render(parameters => parameters.Add(p => p.View, view).Add(static p => p.Type, "service"));
-        }
+        cut.Render(parameters => parameters.Add(p => p.View, view.Instance));
+        await view.WaitForAssertionAsync(() => Assert.Single(runtime.Module.Calls, static x => x == "attachSource"));
+        var first = ((ElementReference)runtime.Module.Arguments[^1]![0]!).Id;
+        var target = ((ElementReference)runtime.Module.Arguments[^1]![1]!).Id;
+        cut.Render(static parameters => parameters.Add(static p => p.View, null));
+        await view.WaitForAssertionAsync(() => Assert.Contains("dispose", instance.Calls));
+        var emptyAgain = cut.Markup.Trim();
+        cut.Render(parameters => parameters.Add(p => p.View, view.Instance));
+        await view.WaitForAssertionAsync(() => Assert.Equal(2, runtime.Module.Calls.Count(static x => x == "attachSource")));
+
+        Assert.Empty(empty);
+        Assert.False(attachedEarly);
+        Assert.Equal(view.Instance.Root.Id, target);
+        Assert.Empty(emptyAgain);
+        Assert.NotEqual(first, ((ElementReference)runtime.Module.Arguments[^1]![0]!).Id);
+        Assert.Equal(cut.Find(".mussel-diagram-palette").GetAttribute("blazor:elementReference"), ((ElementReference)runtime.Module.Arguments[^1]![0]!).Id);
+    }
+
+    [Fact]
+    public async Task PalettesAttachToTheirNewRootWhenTheViewComesBackWhileAttaching()
+    {
+        var instance = new LateModule();
+        var runtime = new LateRuntime { Module = { Hold = "attachSource", Returned = instance } };
+        Services.AddSingleton<IJSRuntime>(runtime);
+        var view = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        var cut = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
+        await view.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
+        await view.WaitForAssertionAsync(() => Assert.Single(runtime.Module.Calls, static x => x == "attachSource"));
+        var first = ((ElementReference)runtime.Module.Arguments[^1]![0]!).Id;
+
+        cut.Render(static parameters => parameters.Add(static p => p.View, null));
+        cut.Render(parameters => parameters.Add(p => p.View, view.Instance));
+        await view.InvokeAsync(runtime.Module.Resume.SetResult);
+
+        await view.WaitForAssertionAsync(() => Assert.Equal(2, runtime.Module.Calls.Count(static x => x == "attachSource")));
+        var last = ((ElementReference)runtime.Module.Arguments[^1]![0]!).Id;
+        Assert.NotEqual(first, last);
+        Assert.Equal(cut.Find(".mussel-diagram-palette").GetAttribute("blazor:elementReference"), last);
+    }
+
+    [Fact]
+    public async Task DragSourcesAttachWithoutAView()
+    {
+        var runtime = new LateRuntime();
+        Services.AddSingleton<IJSRuntime>(runtime);
+        var cut = Render<MusselDiagramDragSource>(static parameters => parameters.Add(static p => p.Type, "service").Add(static p => p.Value, "v").AddChildContent("drag me"));
+
+        await cut.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
+
+        await cut.WaitForAssertionAsync(() => Assert.Single(runtime.Module.Calls, static x => x == "attachSource"));
+        var arguments = runtime.Module.Arguments[^1]!;
+        Assert.Single(arguments);
+        Assert.Equal(cut.Find(".mussel-diagram-drag-source").GetAttribute("blazor:elementReference"), ((ElementReference)arguments[0]!).Id);
+        Assert.Equal("service", cut.Find(".mussel-diagram-drag-source").GetAttribute("data-mussel-type"));
+        Assert.Equal("v", cut.Find(".mussel-diagram-drag-source").GetAttribute("data-mussel-value"));
     }
 
     [Fact]
@@ -824,7 +879,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         Services.AddSingleton<IJSRuntime>(runtime);
         var view = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
         var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
-        var source = Render<MusselDiagramDragSource>(parameters => parameters.Add(p => p.View, view.Instance).Add(static p => p.Type, "service"));
+        var source = Render<MusselDiagramDragSource>(static parameters => parameters.Add(static p => p.Type, "service"));
 
         await palette.InvokeAsync(() => palette.Instance.DisposeAsync().AsTask());
         await source.InvokeAsync(() => source.Instance.DisposeAsync().AsTask());
@@ -861,7 +916,7 @@ public sealed class MusselDiagramViewTests : BunitContext
 
         Func<Task> RenderSource()
         {
-            var cut = Render<MusselDiagramDragSource>(parameters => parameters.Add(p => p.View, view.Instance).Add(static p => p.Type, "service"));
+            var cut = Render<MusselDiagramDragSource>(static parameters => parameters.Add(static p => p.Type, "service"));
             return () => cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
         }
     }
@@ -895,7 +950,7 @@ public sealed class MusselDiagramViewTests : BunitContext
 
         Func<Task> RenderSource()
         {
-            var cut = Render<MusselDiagramDragSource>(parameters => parameters.Add(p => p.View, view.Instance).Add(static p => p.Type, "service"));
+            var cut = Render<MusselDiagramDragSource>(static parameters => parameters.Add(static p => p.Type, "service"));
             return () => cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
         }
     }

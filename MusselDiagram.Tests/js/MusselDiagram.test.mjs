@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, limitView, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
-    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, gridMiddle, gridTile, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
+    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, typedCharacter, typingState, gridMiddle, gridTile, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside,
@@ -294,6 +294,111 @@ test('moving edges snap to the nearest line, then to the grid', () => {
     assert.equal(gridSnap(15, 10), 20);
     assert.deepEqual(gridAnchor({ x: 3, y: 4, w: 48, h: 64 }, true), { x: 27, y: 36 });
     assert.deepEqual(gridAnchor({ x: 3, y: 4, w: 48, h: 64 }, false), { x: 3, y: 4 });
+});
+
+test('arrow keys step to the next grid line, five lines with shift, and one pixel with alt', () => {
+    assert.equal(keyStep(250, 1, 'step', 10), 10);
+    assert.equal(keyStep(250, -1, 'step', 10), -10);
+    assert.equal(keyStep(253, 1, 'step', 10), 7);
+    assert.equal(keyStep(253, -1, 'step', 10), -3);
+    assert.equal(keyStep(250, 1, 'large', 10), 50);
+    assert.equal(keyStep(253, 1, 'large', 10), 47);
+    assert.equal(keyStep(253, -1, 'large', 10), -43);
+    assert.ok(Math.abs(keyStep(260 - 1e-9, 1, 'step', 10) - 10) < 1e-6);
+    assert.equal(keyStep(253, 1, 'pixel', 10), 1);
+    assert.equal(keyStep(253, -1, 'pixel', 10), -1);
+    assert.equal(keyStep(253, 1, 'step', 0), 1);
+    assert.equal(keyStep(253, -1, 'large', 0), -10);
+});
+
+test('reading order puts centers less than 100 apart into one row and reads each row from the left', () => {
+    assert.deepEqual(readingOrder([{ id: 'a', x: 300, y: 0 }, { id: 'b', x: 100, y: 90 }, { id: 'c', x: 200, y: 180 }]), ['b', 'c', 'a']);
+    assert.deepEqual(readingOrder([{ id: 'low', x: 0, y: 150 }, { id: 'top', x: 500, y: 0 }]), ['top', 'low']);
+    assert.deepEqual(readingOrder([{ id: 'b', x: 10, y: 10 }, { id: 'a', x: 10, y: 10 }]), ['a', 'b']);
+    assert.deepEqual(readingOrder([]), []);
+});
+
+test('reading order moves a nearer and almost level element ahead of the next one', () => {
+    assert.deepEqual(readingOrder([{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 50, y: 90 }, { id: 'c', x: 60, y: 0 }]), ['a', 'c', 'b']);
+    assert.deepEqual(readingOrder([{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 50, y: 90 }, { id: 'c', x: 60, y: 30 }]), ['a', 'b', 'c']);
+});
+
+test('a neighbor has its center past the edge and counts sideways steps more than steps ahead', () => {
+    const from = { x: 0, y: 0, w: 100, h: 50 };
+    const far = { id: 'far', x: 500, y: 0, w: 100, h: 50 };
+    const near = { id: 'near', x: 150, y: 120, w: 100, h: 50 };
+    const beside = { id: 'beside', x: 40, y: 100, w: 100, h: 50 };
+    assert.equal(neighborInDirection(from, [far, near, beside], 'right'), 'near');
+    assert.equal(neighborInDirection(from, [far, { ...near, y: 160 }], 'right'), 'far');
+    assert.equal(neighborInDirection(from, [beside], 'right'), null);
+    assert.equal(neighborInDirection(from, [far, near], 'left'), null);
+    assert.equal(neighborInDirection(from, [beside], 'down'), 'beside');
+});
+
+test('a neighbor larger than the current element counts as slid toward it', () => {
+    const from = { x: 0, y: 0, w: 100, h: 50 };
+    const wide = { id: 'wide', x: -500, y: 200, w: 1200, h: 50 };
+    const small = { id: 'small', x: 300, y: 150, w: 100, h: 50 };
+    assert.equal(neighborInDirection(from, [wide, small], 'down'), 'wide');
+    assert.equal(neighborInDirection({ x: 0, y: 0, w: 50, h: 50 }, [{ id: 'long', x: 100, y: 0, w: 400, h: 50 }, { id: 'short', x: 160, y: 0, w: 50, h: 50 }], 'right'), 'long');
+    assert.equal(neighborInDirection({ x: 0, y: 0, w: 0, h: 0 }, [{ id: 'cell', x: -10, y: 20, w: 20, h: 20 }], 'down'), 'cell');
+    assert.equal(neighborInDirection({ x: 0, y: 0, w: 0, h: 0 }, [{ id: 'cell', x: -10, y: 20, w: 20, h: 20 }], 'right'), null);
+});
+
+test('cone keeps only what is within 45 degrees', () => {
+    const from = { x: 0, y: 0, w: 100, h: 100 };
+    const side = { id: 'side', x: 400, y: 160, w: 100, h: 100 };
+    assert.equal(neighborInDirection(from, [side], 'down'), 'side');
+    assert.equal(neighborInDirection(from, [side], 'down', true), null);
+    assert.equal(neighborInDirection(from, [{ id: 'diagonal', x: 150, y: 150, w: 100, h: 100 }], 'down', true), 'diagonal');
+    assert.equal(neighborInDirection(from, [{ id: 'past', x: 151, y: 150, w: 100, h: 100 }], 'down', true), null);
+    assert.equal(neighborInDirection(from, [{ id: 'wide', x: 100, y: 150, w: 400, h: 100 }], 'down', true), 'wide');
+    assert.equal(neighborInDirection(from, [{ id: 'up', x: 150, y: -150, w: 100, h: 100 }], 'up', true), 'up');
+    assert.equal(neighborInDirection(from, [{ id: 'left', x: -160, y: 100, w: 100, h: 100 }], 'left', true), 'left');
+    assert.equal(neighborInDirection(from, [{ id: 'right', x: 160, y: 161, w: 100, h: 100 }], 'right', true), null);
+});
+
+test('reveal moves the view just enough to keep the margin', () => {
+    const view = { zoom: 1, x: 0, y: 0 };
+    assert.deepEqual(revealShift(view, 800, 600, { x: 100, y: 100, width: 50, height: 50 }, 40, true), { x: 0, y: 0 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: 40, y: 510, width: 50, height: 50 }, 40, true), { x: 0, y: 0 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: 10, y: 580, width: 50, height: 10 }, 40, true), { x: 30, y: -30 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: 760, y: -20, width: 50, height: 10 }, 40, true), { x: -50, y: 60 });
+    assert.deepEqual(revealShift({ zoom: 2, x: -100, y: 50 }, 800, 600, { x: 20, y: 10, width: 10, height: 10 }, 40, true), { x: 100, y: 0 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: 39.995, y: 100, width: 50, height: 50 }, 40, true), { x: 0, y: 0 });
+});
+
+test('reveal centers what does not fit and otherwise keeps the view covered', () => {
+    const view = { zoom: 1, x: 0, y: 0 };
+    assert.deepEqual(revealShift(view, 800, 600, { x: 0, y: 100, width: 760, height: 50 }, 40, true), { x: 20, y: 0 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: -300, y: 0, width: 1000, height: 700 }, 40, true), { x: 200, y: -50 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: 0, y: 100, width: 760, height: 50 }, 40, false), { x: 0, y: 0 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: 100, y: 100, width: 760, height: 50 }, 40, false), { x: -60, y: 0 });
+    assert.deepEqual(revealShift(view, 800, 600, { x: -200, y: 100, width: 900, height: 50 }, 40, false), { x: 60, y: 0 });
+});
+
+test('follow adds only what the move pushes out', () => {
+    const view = { zoom: 1, x: 0, y: 0 };
+    const at = (x, width = 50) => ({ x, y: 100, width, height: 50 });
+    assert.deepEqual(followShift(view, 800, 600, at(50), at(30), 40), { x: 10, y: 0 });
+    assert.deepEqual(followShift(view, 800, 600, at(30), at(20), 40), { x: 10, y: 0 });
+    assert.deepEqual(followShift(view, 800, 600, at(30), at(35), 40), { x: 0, y: 0 });
+    assert.deepEqual(followShift(view, 800, 600, at(700), at(720), 40), { x: -10, y: 0 });
+    assert.deepEqual(followShift(view, 800, 600, at(300, 760), at(290, 760), 40), { x: 0, y: 0 });
+    assert.deepEqual(followShift(view, 800, 600, at(300, 760), at(310, 760), 40), { x: -10, y: 0 });
+});
+
+test('near ties go to a successor, then a predecessor, then the element nearer the center line, then reading order', () => {
+    const from = { x: 0, y: 0, w: 50, h: 50 };
+    const other = { id: 'other', x: 200, y: 0, w: 50, h: 50, rank: 2 };
+    const source = { id: 'source', x: 210, y: 0, w: 50, h: 50, rank: 1 };
+    const target = { id: 'target', x: 215, y: 0, w: 50, h: 50, rank: 0 };
+    assert.equal(neighborInDirection(from, [other, source, target], 'right'), 'target');
+    assert.equal(neighborInDirection(from, [other, source], 'right'), 'source');
+    assert.equal(neighborInDirection(from, [other, { ...source, x: 230 }], 'right'), 'other');
+    assert.equal(neighborInDirection(from, [{ id: 'up', x: 200, y: -10, w: 50, h: 50 }, { id: 'level', x: 205, y: 0, w: 50, h: 50 }], 'right'), 'level');
+    assert.equal(neighborInDirection(from, [{ id: 'b', x: 200, y: 10, w: 50, h: 50 }, { id: 'a', x: 200, y: -10, w: 50, h: 50 }], 'right'), 'a');
+    assert.equal(neighborInDirection(from, [{ id: 'b', x: 200, y: 10, w: 50, h: 50 }, { id: 'a', x: 200, y: -10, w: 50, h: 50 }], 'left'), null);
 });
 
 test('grid tiles draw a major line every interval lines, away from the cut edges of the tile', () => {
@@ -924,4 +1029,29 @@ test('the inner bounds of a group leave out the attached children', () => {
     const alone = new DiagramTable({ version: 1, boxes: [vpc, gw], links: [] });
     assert.deepEqual(table.innerBounds('vpc', [20, 40, 20, 20]), { left: 20, top: 40, right: 160, bottom: 150 });
     assert.equal(alone.innerBounds('vpc', [20, 40, 20, 20]), null);
+});
+
+test('a typed character is one character without a command modifier', () => {
+    const key = (name, modifiers = {}) => ({ key: name, ctrlKey: false, metaKey: false, altKey: false, ...modifiers, getModifierState: (state) => (state === 'AltGraph') && Boolean(modifiers.altGraph) });
+    const face = String.fromCodePoint(0x1F600);
+    assert.equal(typedCharacter(key('a'), false), 'a');
+    assert.equal(typedCharacter(key(face), false), face);
+    assert.equal(typedCharacter(key(' '), false), ' ');
+    assert.equal(typedCharacter(key('Enter'), false), null);
+    assert.equal(typedCharacter(key('a', { ctrlKey: true }), false), null);
+    assert.equal(typedCharacter(key('a', { metaKey: true }), true), null);
+    assert.equal(typedCharacter(key('b', { altKey: true }), false), null);
+    assert.equal(typedCharacter(key('b', { altKey: true }), true), 'b');
+    assert.equal(typedCharacter(key('e', { ctrlKey: true, altKey: true, altGraph: true }), false), 'e');
+});
+
+test('typing starts, waits or stays off as the text command allows', () => {
+    assert.equal(typingState(undefined, false, false), null);
+    assert.equal(typingState({ enabled: false, appCanExecute: false }, false, false), 'start');
+    assert.equal(typingState({ enabled: true, appCanExecute: false }, true, false), 'start');
+    assert.equal(typingState({ enabled: true, appCanExecute: false }, false, true), 'wait');
+    assert.equal(typingState({ enabled: true, appCanExecute: true }, false, false), 'start');
+    assert.equal(typingState({ enabled: false, appCanExecute: true }, false, false), null);
+    assert.equal(typingState({ enabled: false, appCanExecute: true }, true, false), 'wait');
+    assert.equal(typingState({ enabled: true, appCanExecute: true }, true, false), 'wait');
 });

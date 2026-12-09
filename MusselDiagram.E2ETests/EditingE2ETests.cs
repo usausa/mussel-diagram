@@ -136,12 +136,12 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var search = page.Locator(".mussel-diagram-palette-search");
 
         await view.ClickAsync(new() { Position = new() { X = 5, Y = 5 } });
-        await Expect(view).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
         await Expect(view).ToHaveCSSAsync("outline-style", "none");
 
         await page.Keyboard.PressAsync("Shift+Tab");
         await page.Keyboard.PressAsync("Tab");
-        await Expect(view).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
         await Expect(view).ToHaveCSSAsync("outline-style", "solid");
         await Expect(view).ToHaveCSSAsync("outline-color", "rgb(26, 115, 232)");
 
@@ -152,8 +152,35 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.Mouse.DblClickAsync(label.X + (label.Width / 2), label.Y + (label.Height / 2));
         await Expect(view.Locator("textarea.mussel-diagram-text-editor")).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Escape");
-        await Expect(view).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
         await Expect(view).ToHaveCSSAsync("outline-style", "solid");
+    }
+
+    [Fact]
+    public async Task ThePaletteSearchKeepsTheLaterTextWhenTheServerAnswersTheEarlierOne()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var search = page.Locator(".mussel-diagram-palette-search");
+        const string type =
+            """
+            (input, texts) => {
+                const property = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+                const written = [];
+                Object.defineProperty(input, 'value', { configurable: true, get() { return property.get.call(this); }, set(value) { written.push(value); property.set.call(this, value); } });
+                for (const text of texts.split('|')) {
+                    property.set.call(input, text);
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                window.searchWrites = written;
+            }
+            """;
+
+        await search.EvaluateAsync(type, "六|六x");
+
+        await Expect(page.Locator(".mussel-diagram-palette-empty")).ToBeVisibleAsync();
+        await Expect(search).ToHaveValueAsync("六x");
+        Assert.DoesNotContain("六", await page.EvaluateAsync<string[]>("() => window.searchWrites"));
     }
 
     [Fact]
@@ -208,6 +235,96 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await DragInAsync(opened.Page.Locator(".mussel-diagram-drag-source"), 300, 500);
 
         await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task DragSourcesLeaveTheViewAndComeBack()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var preview = opened.View.Locator(".mussel-diagram-drop-preview");
+        var ghost = page.Locator(".mussel-diagram-drag-ghost");
+        var (left, top) = await OriginAsync();
+        var (fromX, fromY) = await PressSourceAsync();
+
+        await page.Mouse.MoveAsync((float)left + 300, (float)top + 500, new() { Steps = 12 });
+        await Expect(preview).ToHaveCountAsync(1);
+        await Expect(ghost).ToHaveJSPropertyAsync("hidden", true);
+        await page.Mouse.MoveAsync(fromX, fromY, new() { Steps = 12 });
+        await Expect(preview).ToHaveCountAsync(0);
+        await Expect(ghost).ToHaveJSPropertyAsync("hidden", false);
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-dropping"));
+        await page.Mouse.MoveAsync((float)left + 300, (float)top + 500, new() { Steps = 12 });
+        await Expect(preview).ToHaveCountAsync(1);
+        await page.Mouse.UpAsync();
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']")).ToHaveCountAsync(1);
+        await Expect(ghost).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [InlineData("type")]
+    [InlineData("drop")]
+    public async Task DragSourcesShowTheyCannotBePlacedOnAViewThatDoesNotTakeThem(string refusal)
+    {
+        opened = refusal == "drop"
+            ? await OpenWithScriptArgumentsChangedAsync("(item) => { if (item.dropEnabled === true) { item.dropEnabled = false; } }")
+            : await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var nodes = opened.View.Locator("g.mussel-diagram-node");
+        var count = await nodes.CountAsync();
+        var refused = new Regex("mussel-diagram-not-allowed");
+        if (refusal == "type")
+        {
+            await page.Locator(".mussel-diagram-drag-source").EvaluateAsync("(element) => element.setAttribute('data-mussel-type', 'nothing')");
+        }
+
+        var (left, top) = await OriginAsync();
+        var (fromX, fromY) = await PressSourceAsync();
+        await page.Mouse.MoveAsync((float)left + 300, (float)top + 500, new() { Steps = 12 });
+        await Expect(opened.View).ToHaveClassAsync(refused);
+        await Expect(opened.View.Locator(".mussel-diagram-cursor")).ToHaveCSSAsync("cursor", "not-allowed");
+        await Expect(opened.View.Locator(".mussel-diagram-drop-preview")).ToHaveCountAsync(0);
+        await Expect(page.Locator(".mussel-diagram-drag-ghost")).ToHaveJSPropertyAsync("hidden", false);
+        await page.Mouse.MoveAsync(fromX, fromY, new() { Steps = 12 });
+        await Expect(opened.View).Not.ToHaveClassAsync(refused);
+        await page.Mouse.MoveAsync((float)left + 300, (float)top + 500, new() { Steps = 12 });
+        await Expect(opened.View).ToHaveClassAsync(refused);
+        await page.Mouse.UpAsync();
+
+        await Expect(opened.View).Not.ToHaveClassAsync(refused);
+        await Expect(page.Locator(".mussel-diagram-drag-ghost")).ToHaveCountAsync(0);
+        await page.WaitForTimeoutAsync(300);
+        await Expect(nodes).ToHaveCountAsync(count);
+    }
+
+    [Fact]
+    public async Task DragSourcesWaitOverAViewThatAwaitsAnAnswer()
+    {
+        opened = await app.OpenAsync("?wait=true", "server");
+        var page = opened.Page;
+        var stars = opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']");
+        var preview = opened.View.Locator(".mussel-diagram-drop-preview");
+        var refused = new Regex("mussel-diagram-not-allowed");
+        await HoldDropsAsync();
+        await DragInAsync(page.Locator(".mussel-diagram-drag-source"), 300, 500);
+        await page.WaitForFunctionAsync("() => window.heldDrops.length === 1");
+
+        var (left, top) = await OriginAsync();
+        await PressSourceAsync();
+        await page.Mouse.MoveAsync((float)left + 120, (float)top + 500, new() { Steps = 12 });
+        await Expect(opened.View).ToHaveClassAsync(refused);
+        await Expect(preview).ToHaveCountAsync(0);
+        await page.EvaluateAsync("() => window.heldDrops[0]()");
+        await Expect(stars).ToHaveCountAsync(1);
+        await page.Mouse.MoveAsync((float)left + 124, (float)top + 500, new() { Steps = 2 });
+        await Expect(opened.View).Not.ToHaveClassAsync(refused);
+        await Expect(preview).ToHaveCountAsync(1);
+        await page.Mouse.UpAsync();
+        await page.WaitForFunctionAsync("() => window.heldDrops.length === 2");
+        await page.EvaluateAsync("() => window.heldDrops[1]()");
+
+        await Expect(stars).ToHaveCountAsync(2);
     }
 
     [Theory]
@@ -338,7 +455,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
         await Expect(editor).ToHaveCountAsync(0);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='Star B']")).ToHaveCountAsync(1);
-        await Expect(opened.View).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -795,6 +912,40 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     {
         var (left, top) = await OriginAsync().ConfigureAwait(true);
         await opened!.Page.Mouse.ClickAsync((float)left + x, (float)top + y).ConfigureAwait(true);
+    }
+
+    private async Task<(float X, float Y)> PressSourceAsync()
+    {
+        var page = opened!.Page;
+        var box = await page.Locator(".mussel-diagram-drag-source").BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The source is not shown.");
+        var center = (X: box.X + (box.Width / 2), Y: box.Y + (box.Height / 2));
+        await page.Mouse.MoveAsync(center.X, center.Y).ConfigureAwait(true);
+        await page.Mouse.DownAsync().ConfigureAwait(true);
+        return center;
+    }
+
+    private async Task<SamplePage> OpenWithScriptArgumentsChangedAsync(string change)
+    {
+        var page = await app.OpenBlankAsync().ConfigureAwait(true);
+        await page.Page.AddInitScriptAsync(
+            $$"""
+            (() => {
+                const change = {{change}};
+                const parse = JSON.parse;
+                JSON.parse = function (text, reviver) {
+                    const value = parse.call(this, text, reviver);
+                    for (const item of Array.isArray(value) ? value : []) {
+                        if (item && (typeof item === 'object')) {
+                            change(item);
+                        }
+                    }
+                    return value;
+                };
+            })();
+            """).ConfigureAwait(true);
+        await page.Page.GotoAsync($"{app.BaseAddress}render-mode/server?redirect=%2F").ConfigureAwait(true);
+        await page.WaitForDiagramAsync().ConfigureAwait(true);
+        return page;
     }
 
     private async Task DragInAsync(ILocator source, float x, float y)

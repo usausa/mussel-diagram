@@ -435,6 +435,10 @@ const NO_SNAP = Object.freeze({ delta: 0, line: null });
 const MAX_CURVE_REACH = 1e12;
 const ROUTE_RANGE = 2e12;
 const GUIDE_EPSILON = 0.01;
+const GRID_EPSILON = 1e-6;
+const KEY_MOVE_DELAY = 400;
+const KEY_MOVE_LARGE = 5;
+const KEY_MOVE_PIXELS = 10;
 const ELEMENT_SELECTOR = '.mussel-diagram-node, .mussel-diagram-group, .mussel-diagram-link';
 const INPUT_SELECTOR = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false" i])';
 const NO_DRAG_SELECTOR = `${INPUT_SELECTOR}, .mussel-diagram-nodrag`;
@@ -442,6 +446,30 @@ const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const DEFAULT_LINK_TYPE = { allowSelf: false, allowDuplicate: false, allowCrossParent: true, allowCycles: true, form: 'orthogonal', stub: 20, sourceCut: 0, targetCut: 10 };
 const TYPING_KEYS = new Set(['Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V']);
+const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+const KEY_MOVES = new Map([
+    ['MoveLeft', { x: -1, y: 0, size: 'step' }],
+    ['MoveRight', { x: 1, y: 0, size: 'step' }],
+    ['MoveUp', { x: 0, y: -1, size: 'step' }],
+    ['MoveDown', { x: 0, y: 1, size: 'step' }],
+    ['MoveLeftLarge', { x: -1, y: 0, size: 'large' }],
+    ['MoveRightLarge', { x: 1, y: 0, size: 'large' }],
+    ['MoveUpLarge', { x: 0, y: -1, size: 'large' }],
+    ['MoveDownLarge', { x: 0, y: 1, size: 'large' }],
+    ['MoveLeftByPixel', { x: -1, y: 0, size: 'pixel' }],
+    ['MoveRightByPixel', { x: 1, y: 0, size: 'pixel' }],
+    ['MoveUpByPixel', { x: 0, y: -1, size: 'pixel' }],
+    ['MoveDownByPixel', { x: 0, y: 1, size: 'pixel' }],
+]);
+const KEY_SELECTS = new Set(['SelectNext', 'SelectPrevious', 'SelectLeft', 'SelectRight', 'SelectUp', 'SelectDown', 'SelectParent', 'SelectFirstChild', 'SelectPreviousSibling', 'SelectNextSibling']);
+const SELECT_DIRECTIONS = new Map([['SelectLeft', 'left'], ['SelectRight', 'right'], ['SelectUp', 'up'], ['SelectDown', 'down']]);
+const READING_ROW = 100;
+const READING_ANGLE = 20;
+const NEIGHBOR_TIE = 0.1;
+const NEIGHBOR_SIDEWAYS = 1.5;
+const REVEAL_MARGIN = 40;
+const COMPOSITION_ENTER_GUARD = 30;
+const REVEAL_EPSILON = 0.01;
 const ZOOM_STEP = 1.2;
 const MIN_GRID_ZOOM = 0.05;
 const ASCII_TEXT = /^[\x00-\x7F]*$/;
@@ -942,6 +970,129 @@ export function gridAnchor(bounds, centered) {
     return centered ? { x: bounds.x + (bounds.w / 2), y: bounds.y + (bounds.h / 2) } : { x: bounds.x, y: bounds.y };
 }
 
+export function keyStep(value, sign, size, grid) {
+    if (size === 'pixel') {
+        return sign;
+    }
+    if (!(grid > 0)) {
+        return sign * (size === 'large' ? KEY_MOVE_PIXELS : 1);
+    }
+    const cells = value / grid;
+    const near = Math.round(cells);
+    const start = Math.abs(cells - near) < GRID_EPSILON ? near : (sign > 0 ? Math.floor(cells) : Math.ceil(cells));
+    return ((start + (sign * (size === 'large' ? KEY_MOVE_LARGE : 1))) * grid) - value;
+}
+
+function compareIds(a, b) {
+    return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+function distanceSquared(from, to) {
+    return ((to.x - from.x) * (to.x - from.x)) + ((to.y - from.y) * (to.y - from.y));
+}
+
+export function readingOrder(items) {
+    const rows = [];
+    for (const item of [...items].sort((a, b) => (a.y - b.y) || compareIds(a.id, b.id))) {
+        const row = rows[rows.length - 1];
+        if (row && ((item.y - row[row.length - 1].y) < READING_ROW)) {
+            row.push(item);
+        } else {
+            rows.push([item]);
+        }
+    }
+    const order = [];
+    for (const row of rows) {
+        row.sort((a, b) => (a.x - b.x) || compareIds(a.id, b.id));
+        for (let i = 0; i < row.length - 2; i++) {
+            const current = row[i];
+            const next = row[i + 1];
+            const after = row[i + 2];
+            if ((distanceSquared(current, after) < (distanceSquared(current, next) * 0.9)) &&
+                (Math.abs(Math.atan2(after.y - current.y, after.x - current.x) * 180 / Math.PI) <= READING_ANGLE)) {
+                row[i + 1] = after;
+                row[i + 2] = next;
+            }
+        }
+        for (const item of row) {
+            order.push(item.id);
+        }
+    }
+    return order;
+}
+
+export function neighborInDirection(from, candidates, direction, cone = false) {
+    const horizontal = (direction === 'left') || (direction === 'right');
+    const sign = (direction === 'right') || (direction === 'down') ? 1 : -1;
+    const axes = (box) => (horizontal ? { start: box.x, size: box.w, cross: box.y, crossSize: box.h } : { start: box.y, size: box.h, cross: box.x, crossSize: box.w });
+    const own = axes(from);
+    const ownCenter = own.start + (own.size / 2);
+    const ownCross = own.cross + (own.crossSize / 2);
+    const scored = [];
+    let nearest = Infinity;
+    for (const candidate of candidates) {
+        const other = axes(candidate);
+        const cross = other.cross + (other.crossSize / 2);
+        const forward = (((other.start + (other.size / 2)) - ownCenter) * sign) - (Math.abs(other.size - own.size) / 2);
+        if (forward <= (Math.min(other.size, own.size) / 2)) {
+            continue;
+        }
+        const sideways = Math.max(Math.abs(cross - ownCross) - (Math.abs(other.crossSize - own.crossSize) / 2), 0);
+        if (cone && (sideways > forward)) {
+            continue;
+        }
+        const distance = forward + (((NEIGHBOR_SIDEWAYS * sideways) ** 2) / forward);
+        nearest = Math.min(nearest, distance);
+        scored.push({ candidate, cross, offset: Math.abs(cross - ownCross), distance });
+    }
+    if (scored.length === 0) {
+        return null;
+    }
+    const limit = nearest + Math.max(nearest * NEIGHBOR_TIE, 1);
+    const offsets = (a, b) => (Math.abs(a.offset - b.offset) > 1 ? a.offset - b.offset : 0);
+    return scored
+        .filter((item) => item.distance <= limit)
+        .sort((a, b) => ((a.candidate.rank ?? 2) - (b.candidate.rank ?? 2)) || offsets(a, b) || (a.cross - b.cross) || (a.distance - b.distance) || compareIds(a.candidate.id, b.candidate.id))[0].candidate.id;
+}
+
+export function typedCharacter(event, mac) {
+    const typing = event.getModifierState?.('AltGraph') || (!event.ctrlKey && !event.metaKey && (!event.altKey || mac));
+    return typing && ([...(event.key ?? '')].length === 1) ? event.key : null;
+}
+
+export function typingState(command, asking, waiting) {
+    if (!command || (command.appCanExecute && !asking && !command.enabled)) {
+        return null;
+    }
+    return waiting || (command.appCanExecute && asking) ? 'wait' : 'start';
+}
+
+export function revealShift(view, width, height, rect, margin, center) {
+    const axis = (offset, size, start, length) => {
+        const low = (start * view.zoom) + offset;
+        const high = low + (length * view.zoom);
+        let shift;
+        if ((high - low) > (size - (margin * 2))) {
+            if (center) {
+                shift = ((size - (high - low)) / 2) - low;
+            } else {
+                shift = low > margin ? margin - low : (high < size - margin ? size - margin - high : 0);
+            }
+        } else {
+            shift = low < margin ? margin - low : (high > size - margin ? size - margin - high : 0);
+        }
+        return Math.abs(shift) < REVEAL_EPSILON ? 0 : shift;
+    };
+    return { x: axis(view.x, width, rect.x, rect.width), y: axis(view.y, height, rect.y, rect.height) };
+}
+
+export function followShift(view, width, height, before, after, margin) {
+    const was = revealShift(view, width, height, before, margin, false);
+    const now = revealShift(view, width, height, after, margin, false);
+    const axis = (a, b) => ((Math.abs(b) > Math.abs(a)) && ((a === 0) || (Math.sign(a) === Math.sign(b))) ? b - a : 0);
+    return { x: axis(was.x, now.x), y: axis(was.y, now.y) };
+}
+
 export function gridTile(style, spacing, zoom, interval, majorWidth) {
     const count = interval > 0 ? interval : 1;
     const size = spacing * count;
@@ -1365,6 +1516,140 @@ export class DiagramTable {
             }
         }
         return result;
+    }
+
+    parentOf(id) {
+        for (const link of this.linksByBox.get(id) ?? []) {
+            if (link.tree && (link.target === id) && (link.source !== id) && this.boxes.has(link.source)) {
+                return { id: link.source, tree: true };
+            }
+        }
+        const parent = this.boxes.get(id)?.parent;
+        return parent && this.boxes.has(parent) ? { id: parent, tree: false } : null;
+    }
+
+    treeChildren(id) {
+        const result = [];
+        for (const link of this.linksByBox.get(id) ?? []) {
+            if (link.tree && (link.source === id) && (link.target !== id) && this.boxes.has(link.target) && !result.includes(link.target)) {
+                result.push(link.target);
+            }
+        }
+        return result;
+    }
+
+    orderBoxes(ids, keep) {
+        const items = [];
+        for (const id of ids) {
+            const box = this.boxes.get(id);
+            if (box && (box.selectable || (id === keep))) {
+                items.push({ id, x: box.x + (box.w / 2), y: box.y + (box.h / 2) });
+            }
+        }
+        return readingOrder(items);
+    }
+
+    familyTarget(id, name) {
+        const parent = this.parentOf(id);
+        if (name === 'SelectParent') {
+            return parent && this.boxes.get(parent.id)?.selectable ? parent.id : null;
+        }
+        if (name === 'SelectFirstChild') {
+            const tree = this.orderBoxes(this.treeChildren(id));
+            return (tree.length > 0 ? tree : this.orderBoxes(this.children.get(id) ?? []))[0] ?? null;
+        }
+        let siblings;
+        if (parent?.tree) {
+            siblings = this.treeChildren(parent.id);
+        } else if (parent) {
+            siblings = this.children.get(parent.id) ?? [];
+        } else {
+            siblings = [...this.boxes.keys()].filter((box) => !this.parentOf(box));
+        }
+        const order = this.orderBoxes(siblings, id);
+        const index = order.indexOf(id);
+        const at = index + (name === 'SelectNextSibling' ? 1 : -1);
+        return (index >= 0) && (at >= 0) && (at < order.length) ? order[at] : null;
+    }
+
+    linkMiddle(link) {
+        const source = this.boxes.get(link.source);
+        const target = this.boxes.get(link.target);
+        return source && target ? { x: ((source.x + (source.w / 2)) + (target.x + (target.w / 2))) / 2, y: ((source.y + (source.h / 2)) + (target.y + (target.h / 2))) / 2 } : null;
+    }
+
+    tabOrder(keep) {
+        const items = new Map();
+        for (const box of this.boxes.values()) {
+            pushTo(items, box.parent && this.boxes.has(box.parent) ? box.parent : null, { id: box.id, x: box.x + (box.w / 2), y: box.y + (box.h / 2) });
+        }
+        for (const link of this.links.values()) {
+            const middle = link.selectable || (link.id === keep) ? this.linkMiddle(link) : null;
+            if (middle) {
+                const above = new Set(this.ancestors(link.source));
+                pushTo(items, this.ancestors(link.target).find((id) => above.has(id)) ?? null, { id: link.id, x: middle.x, y: middle.y });
+            }
+        }
+        const order = [];
+        const visit = (key) => {
+            for (const id of readingOrder(items.get(key) ?? [])) {
+                const box = this.boxes.get(id);
+                if (!box || box.selectable || (id === keep)) {
+                    order.push(id);
+                }
+                if (box) {
+                    visit(id);
+                }
+            }
+        };
+        visit(null);
+        return order;
+    }
+
+    neighborOf(selected, center, direction) {
+        const first = selected.find((id) => this.boxes.has(id));
+        const link = first ? null : selected.map((id) => this.links.get(id)).find(Boolean);
+        const ranks = new Map();
+        const excluded = new Set();
+        let from;
+        if (first) {
+            from = this.boxes.get(first);
+            excluded.add(first);
+            for (const id of [...this.ancestors(first), ...this.descendants(first)]) {
+                excluded.add(id);
+            }
+            for (const item of this.linksByBox.get(first) ?? []) {
+                if ((item.source === first) && (item.target !== first)) {
+                    ranks.set(item.target, 0);
+                } else if ((item.target === first) && (item.source !== first) && !ranks.has(item.source)) {
+                    ranks.set(item.source, 1);
+                }
+            }
+        } else if (link) {
+            const middle = this.linkMiddle(link);
+            if (!middle) {
+                return null;
+            }
+            from = { x: middle.x, y: middle.y, w: 0, h: 0 };
+            ranks.set(link.source, 2);
+            ranks.set(link.target, 2);
+        } else if (selected.length === 0) {
+            from = { x: center.x, y: center.y, w: 0, h: 0 };
+        } else {
+            return null;
+        }
+        const linked = [];
+        const all = [];
+        for (const box of this.boxes.values()) {
+            if (box.selectable && !excluded.has(box.id)) {
+                const candidate = { id: box.id, x: box.x, y: box.y, w: box.w, h: box.h, rank: ranks.get(box.id) ?? 2 };
+                all.push(candidate);
+                if (ranks.has(box.id)) {
+                    linked.push(candidate);
+                }
+            }
+        }
+        return neighborInDirection(from, linked, direction, true) ?? neighborInDirection(from, all, direction);
     }
 
     countOfType(type) {
@@ -2099,6 +2384,29 @@ function returnGhost(ghost, item, from) {
     animation.oncancel = remove;
 }
 
+function ghostOf(item) {
+    const ghost = document.createElement('div');
+    ghost.className = 'mussel-diagram-drag-ghost';
+    const source = item.querySelector('svg');
+    const icon = source?.cloneNode(true);
+    if (icon) {
+        const copies = icon.querySelectorAll('.mussel-diagram-palette-shape');
+        for (const [i, shape] of [...source.querySelectorAll('.mussel-diagram-palette-shape')].entries()) {
+            const style = getComputedStyle(shape);
+            copies[i].style.fill = style.fill;
+            copies[i].style.stroke = style.stroke;
+        }
+        ghost.append(icon);
+    }
+    document.body.append(ghost);
+    return ghost;
+}
+
+function viewAt(x, y) {
+    const root = document.elementFromPoint(x, y)?.closest('.mussel-diagram');
+    return root ? (controllers.get(root) ?? null) : null;
+}
+
 class DiagramController {
     constructor(root, dotnet, options, table, schema) {
         this.root = root;
@@ -2127,6 +2435,7 @@ class DiagramController {
         this.pan = null;
         this.press = null;
         this.drag = null;
+        this.nudge = null;
         this.hover = null;
         this.picker = null;
         this.marks = [];
@@ -2153,6 +2462,7 @@ class DiagramController {
         this.badges = this.badgeLayer ? new BadgeWriter(this.badgeLayer) : null;
         this.labels.onLinkLabel = (id) => this.badges?.writeFor(id);
         this.commandMap = new Map();
+        this.commandNames = new Map();
         this.editor = null;
         this.external = null;
         this.externalFrame = 0;
@@ -2174,11 +2484,20 @@ class DiagramController {
         this.keyMenu = null;
         this.listeners = [];
         this.pointerInput = false;
-        this.listen(window, 'pointerdown', () => {
+        this.touchInput = false;
+        this.typed = null;
+        this.compositionEnded = 0;
+        this.sinkPlaced = false;
+        this.sink = this.createSink();
+        root.prepend(this.sink);
+        this.listen(window, 'pointerdown', (e) => {
             this.pointerInput = true;
+            this.touchInput = e.pointerType === 'touch';
+            this.flushNudge();
         }, true);
         this.listen(window, 'keydown', () => {
             this.pointerInput = false;
+            this.showRing();
         }, true);
         this.listen(root, 'wheel', (e) => this.onWheel(e), { passive: false });
         this.listen(root, 'pointerdown', (e) => this.onPointerDown(e));
@@ -2198,11 +2517,24 @@ class DiagramController {
         });
         this.listen(root, 'keydown', (e) => this.onKeyDown(e));
         this.listen(root, 'keyup', (e) => this.onKeyUp(e));
-        this.listen(root, 'blur', () => this.setSpace(false));
+        this.listen(root, 'mousedown', (e) => {
+            if (!e.target?.closest?.(INPUT_SELECTOR) && !this.bar?.element.contains(e.target) && !this.picker?.element.contains(e.target)) {
+                e.preventDefault();
+            }
+        });
+        this.listen(root, 'focusout', (e) => {
+            if (!root.contains(e.relatedTarget)) {
+                this.setSpace(false);
+                this.flushNudge();
+            }
+        });
         this.listen(root, 'dblclick', (e) => this.onDoubleClick(e));
         this.listen(root, 'contextmenu', (e) => this.onContextMenu(e));
         this.versionObserver = new MutationObserver(() => {
             this.settlePending();
+            if (this.nudge?.live) {
+                this.placeMoved(this.nudge);
+            }
             this.barBounds = undefined;
             this.placeSelectionBar();
         });
@@ -2219,6 +2551,40 @@ class DiagramController {
         this.root.dataset.attached = '';
     }
 
+    createSink() {
+        const sink = document.createElement('textarea');
+        sink.className = 'mussel-diagram-sink mussel-diagram-nowheel';
+        sink.rows = 1;
+        sink.spellcheck = false;
+        sink.readOnly = true;
+        sink.setAttribute('autocomplete', 'off');
+        sink.setAttribute('autocorrect', 'off');
+        sink.setAttribute('autocapitalize', 'off');
+        sink.addEventListener('keydown', (e) => {
+            if (this.editor) {
+                this.onEditorKey(e);
+            }
+        });
+        sink.addEventListener('input', (e) => this.onSinkInput(e));
+        sink.addEventListener('compositionend', () => {
+            this.compositionEnded = performance.now();
+            if (!this.editor) {
+                sink.value = '';
+            }
+        });
+        sink.addEventListener('focus', () => {
+            this.syncSink();
+            this.showRing();
+        });
+        sink.addEventListener('blur', () => {
+            if (this.editor) {
+                this.finishEdit(true);
+            }
+            this.showRing();
+        });
+        return sink;
+    }
+
     listen(target, type, handler, options) {
         target.addEventListener(type, handler, options);
         this.listeners.push(() => target.removeEventListener(type, handler, options));
@@ -2233,6 +2599,7 @@ class DiagramController {
         const bounds = this.options.panBounds;
         this.options = options;
         this.connectBar();
+        this.syncSink();
         this.applyDetail();
         const zoom = this.view.zoom * (this.gesture?.k ?? 1);
         if ((zoom < options.minZoom) || (zoom > options.maxZoom)) {
@@ -2318,7 +2685,8 @@ class DiagramController {
     setTable(table, replaced) {
         if (replaced) {
             this.cancelDrag(true);
-            this.cancelExternal();
+            this.cancelNudge();
+            this.loseExternal();
             this.closePicker();
             if (this.editor) {
                 this.closeEditor();
@@ -2340,16 +2708,27 @@ class DiagramController {
     }
 
     afterTableChange() {
-        if (this.editor && !this.table.boxes.has(this.editor.id)) {
+        if (this.editor && !this.table.boxes.has(this.editor.id) && !this.table.links.has(this.editor.id)) {
             this.closeEditor();
         }
         this.placeEditor();
+        this.syncSink();
         const drag = this.drag;
         if (drag && this.dragLost(drag)) {
             if ((drag.kind === 'connect') || (drag.kind === 'reconnect')) {
                 this.cancelDrag(true);
             } else {
                 this.rebaseDrag(drag);
+            }
+        }
+        const nudge = this.nudge;
+        if (nudge) {
+            if (this.dragLost(nudge)) {
+                this.cancelNudge();
+            } else if (this.dragSetsChanged(nudge)) {
+                this.flushNudge();
+            } else {
+                this.rebaseNudge();
             }
         }
         if (this.awaitedSelection?.size) {
@@ -2935,7 +3314,7 @@ class DiagramController {
             return;
         }
         const target = event.target;
-        if (!this.options.contextMenu || !this.dotnet || this.bar?.element.contains(target) || this.picker?.element.contains(target) || target?.closest?.(INPUT_SELECTOR)) {
+        if (!this.options.contextMenu || !this.dotnet || this.bar?.element.contains(target) || this.picker?.element.contains(target) || (!this.isSurface(target) && target?.closest?.(INPUT_SELECTOR))) {
             return;
         }
         event.preventDefault();
@@ -3098,7 +3477,7 @@ class DiagramController {
             return;
         }
         const ready = (bar.width > 0) && (bar.height > 0) && (Number(bar.element.getAttribute('data-selection')) >= this.selectionMark);
-        const idle = !this.drag && !this.editor && !this.picker && !this.external;
+        const idle = !this.drag && !this.nudge && !this.editor && !this.picker && !this.external;
         const bounds = ready && idle && (this.selection.size > 0) ? this.selectionBounds() : null;
         const rect = bounds ? screenRect(bounds, this.view, this.gesture) : null;
         const shown = Boolean(rect) && (clipRect(rect, this.size) !== null);
@@ -3178,6 +3557,9 @@ class DiagramController {
         if (seen < this.selectionNumber) {
             return;
         }
+        if (changedSelection(ids, this.selection)) {
+            this.flushNudge();
+        }
         this.selectionMark = seen;
         const known = (id) => this.table.boxes.has(id) || this.table.links.has(id);
         this.selection = new Set(ids.filter(known));
@@ -3187,6 +3569,7 @@ class DiagramController {
             entry.sends = null;
         }
         this.drawSelection();
+        this.syncSink();
     }
 
     setSelection(ids) {
@@ -3196,6 +3579,7 @@ class DiagramController {
         if (!awaiting && (next.size === this.selection.size) && [...next].every((id) => this.selection.has(id))) {
             return;
         }
+        this.flushNudge();
         this.selection = next;
         this.drawSelection();
         if (this.dotnet) {
@@ -3203,6 +3587,7 @@ class DiagramController {
             this.selectionSends++;
             this.sendSelection([...next]);
         }
+        this.syncSink();
     }
 
     sendSelection(ids) {
@@ -3210,7 +3595,7 @@ class DiagramController {
         this.selectionMark = this.selectionNumber;
         this.track(this.answered(this.dotnet.invokeMethodAsync('OnSelectionChangedAsync', ids, this.selectionNumber)).catch(() => {
             this.sentSelection = null;
-        }), this.selectionsInFlight);
+        }), this.selectionsInFlight).then(() => this.afterAnswer());
     }
 
     pruneSelection() {
@@ -3248,6 +3633,8 @@ class DiagramController {
         const zoom = this.view.zoom;
         this.drawnZoom = zoom;
         const drag = this.drag;
+        const nudge = this.nudge;
+        const shifted = drag?.kind === 'move' ? drag : nudge;
         if (!drag) {
             this.markSelection();
         }
@@ -3258,28 +3645,28 @@ class DiagramController {
             const box = this.table.boxes.get(id);
             if (!box) {
                 const link = this.table.links.get(id);
-                if (link && !drag && link.connectable && this.options.connectEnabled && !this.panTool()) {
+                if (link && !drag && !nudge && link.connectable && this.options.connectEnabled && !this.panTool()) {
                     handles.push(...this.endHandles(link));
                 }
                 continue;
             }
             const overlay = box.kind === 'overlay';
-            const moved = (drag?.kind === 'move') && drag.live && (drag.moving.has(id) || (overlay && (box.members?.length > 0) && box.members.every((m) => drag.moving.has(m))));
+            const moved = shifted?.live && (shifted.moving.has(id) || (overlay && (box.members?.length > 0) && box.members.every((m) => shifted.moving.has(m))));
             frames.push(svg('rect', {
                 class: overlay ? 'mussel-diagram-selection mussel-diagram-selection-overlay' : 'mussel-diagram-selection',
-                x: (box.x + (moved ? drag.dx : 0)) - pad,
-                y: (box.y + (moved ? drag.dy : 0)) - pad,
+                x: (box.x + (moved ? shifted.dx : 0)) - pad,
+                y: (box.y + (moved ? shifted.dy : 0)) - pad,
                 width: box.w + (pad * 2),
                 height: box.h + (pad * 2),
             }));
-            if (!drag && box.resizable && this.options.resizeEnabled && !this.panTool()) {
+            if (!drag && !nudge && box.resizable && this.options.resizeEnabled && !this.panTool()) {
                 handles.push(...this.resizeHandles(box));
             }
         }
-        if ((drag?.kind === 'move') && !drag.live) {
-            const { bounds } = drag;
-            drag.frame = svg('rect', { class: 'mussel-diagram-drag-frame', x: bounds.x + drag.dx, y: bounds.y + drag.dy, width: bounds.w, height: bounds.h });
-            frames.push(drag.frame);
+        if (shifted && !shifted.live) {
+            const { bounds } = shifted;
+            shifted.frame = svg('rect', { class: 'mussel-diagram-drag-frame', x: bounds.x + shifted.dx, y: bounds.y + shifted.dy, width: bounds.w, height: bounds.h });
+            frames.push(shifted.frame);
         }
         this.layers.selection.replaceChildren(...frames);
         this.layers.handles.replaceChildren(...handles);
@@ -3404,7 +3791,7 @@ class DiagramController {
     }
 
     showArrows() {
-        if (!this.hover || this.drag || this.press) {
+        if (!this.hover || this.drag || this.nudge || this.press) {
             return;
         }
         this.hover.shown = true;
@@ -3743,24 +4130,28 @@ class DiagramController {
             paths: new Map(),
             target: undefined,
         };
+        this.collectMoved(this.drag);
+        return true;
+    }
+
+    collectMoved(state) {
         const elements = firstById(this.canvas.querySelectorAll('[data-id]'), 'id');
         const badgeSets = firstById(this.badgeLayer?.querySelectorAll(':scope > [data-for]') ?? [], 'for');
-        for (const id of moving) {
+        for (const id of state.moving) {
             const element = elements.get(id);
             if (element) {
-                this.drag.elements.set(id, element);
-                this.save(this.drag.saved, element, 'transform');
+                state.elements.set(id, element);
+                this.save(state.saved, element, 'transform');
             }
             const set = badgeSets.get(id);
             if (set) {
-                this.drag.badgeSets.set(id, set);
-                this.save(this.drag.saved, set, 'transform');
+                state.badgeSets.set(id, set);
+                this.save(state.saved, set, 'transform');
             }
         }
-        for (const link of links) {
-            this.drag.paths.set(link.id, this.linkPaths(this.drag.saved, elements.get(link.id) ?? null, badgeSets.get(link.id) ?? null));
+        for (const link of state.links) {
+            state.paths.set(link.id, this.linkPaths(state.saved, elements.get(link.id) ?? null, badgeSets.get(link.id) ?? null));
         }
-        return true;
     }
 
     moveBasis(roots, moving, pressedId) {
@@ -3785,6 +4176,7 @@ class DiagramController {
         return {
             bounds,
             anchor,
+            excluded,
             lines: this.snapLines(excluded),
             canReparent,
             attachable: (rootBoxes.length === 1) && (boxes.length === 1) && (rootBoxes[0].kind === 'node') && rootBoxes[0].registered && !!types[0]?.attachable,
@@ -3836,15 +4228,7 @@ class DiagramController {
         const snapY = fixed.y ? NO_SNAP : this.snapAxisOrGrid(drag.lines.y, [rect.y, rect.y + (rect.h / 2), rect.y + rect.h], drag.anchor.y + dy, drag.alt);
         dx += snapX.delta;
         dy += snapY.delta;
-        for (const { box, parent } of drag.stays) {
-            const padding = this.schema.types.get(parent.type)?.padding ?? [0, 0, 0, 0];
-            const minX = parent.x + padding[0] - box.x;
-            const maxX = parent.x + parent.w - padding[2] - box.x - box.w;
-            const minY = parent.y + padding[1] - box.y;
-            const maxY = parent.y + parent.h - padding[3] - box.y - box.h;
-            dx = Math.min(Math.max(dx, minX), Math.max(minX, maxX));
-            dy = Math.min(Math.max(dy, minY), Math.max(minY, maxY));
-        }
+        ({ dx, dy } = this.clampStays(drag.stays, dx, dy));
         drag.attach = drag.attachable && !drag.copy && !locked ? this.frameNear(drag.world, drag.rootTypes[0], drag.moving) : null;
         if (drag.attach) {
             const box = this.table.boxes.get(drag.roots[0]);
@@ -3867,6 +4251,21 @@ class DiagramController {
             drag.frame.setAttribute('x', drag.bounds.x + dx);
             drag.frame.setAttribute('y', drag.bounds.y + dy);
         }
+    }
+
+    clampStays(stays, x, y) {
+        let dx = x;
+        let dy = y;
+        for (const { box, parent } of stays) {
+            const padding = this.schema.types.get(parent.type)?.padding ?? [0, 0, 0, 0];
+            const minX = parent.x + padding[0] - box.x;
+            const maxX = parent.x + parent.w - padding[2] - box.x - box.w;
+            const minY = parent.y + padding[1] - box.y;
+            const maxY = parent.y + parent.h - padding[3] - box.y - box.h;
+            dx = Math.min(Math.max(dx, minX), Math.max(minX, maxX));
+            dy = Math.min(Math.max(dy, minY), Math.max(minY, maxY));
+        }
+        return { dx, dy };
     }
 
     updateSplit(drag) {
@@ -4054,6 +4453,178 @@ class DiagramController {
         const frame = svg('rect', { class: 'mussel-diagram-place-frame', x: drag.bounds.x + drag.dx, y: drag.bounds.y + drag.dy, width: drag.bounds.w, height: drag.bounds.h });
         this.layers.pending.append(frame);
         this.commit(drag, { saved: new Map(), previous: new Map(), overlays: [frame] }, (number) => this.dotnet.invokeMethodAsync('CommitDuplicateAsync', drag.roots, drag.dx, drag.dy, reparent, parentId, drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    keyMoveRoots() {
+        const movable = [...this.selection].filter((id) => {
+            const box = this.table.boxes.get(id);
+            return box?.movable && !this.arranged(box);
+        });
+        const outermost = this.table.outermost(movable, new Set(movable));
+        return outermost.length > 1 ? outermost.filter((id) => !this.table.boxes.get(id)?.attachment) : outermost;
+    }
+
+    arranged(box) {
+        const parent = box.parent ? this.table.boxes.get(box.parent) : null;
+        return Boolean(parent && this.schema.types.get(parent.type)?.arranged);
+    }
+
+    keyMoveAllowed(roots, move) {
+        if (roots.length === 0) {
+            return false;
+        }
+        const root = roots.length === 1 ? this.table.boxes.get(roots[0]) : null;
+        if (root?.attachment) {
+            return ((root.attachment.side === 'top') || (root.attachment.side === 'bottom')) === (move.x !== 0);
+        }
+        const lock = axisLock(this.table, this.schema, roots);
+        return move.x !== 0 ? !lock.x : !lock.y;
+    }
+
+    keyCommand(name) {
+        const move = KEY_MOVES.get(name);
+        if (!move || !this.options.moveEnabled || this.waiting || this.drag || this.press || this.pan || this.pinch || this.external || this.editor || this.picker) {
+            return false;
+        }
+        const roots = this.nudge?.roots ?? this.keyMoveRoots();
+        if (!this.keyMoveAllowed(roots, move) || (!this.nudge && !this.startNudge(roots))) {
+            return false;
+        }
+        this.stepNudge(move);
+        return true;
+    }
+
+    startNudge(roots) {
+        const moving = this.table.movingSet(roots, true);
+        const first = [...this.selection].find((id) => moving.has(id) && (this.table.boxes.get(id)?.kind !== 'overlay'));
+        const basis = this.moveBasis(roots, moving, first);
+        if (!basis) {
+            return false;
+        }
+        this.clearHover();
+        this.nudge = {
+            kind: 'move',
+            copy: false,
+            roots,
+            moving,
+            live: moving.size <= this.options.livePreviewLimit,
+            links: this.table.linksOf(moving),
+            first,
+            ...basis,
+            dx: 0,
+            dy: 0,
+            alt: false,
+            snappedX: true,
+            snappedY: true,
+            attach: null,
+            saved: new Map(),
+            written: new Map(),
+            startVersion: this.table.version,
+            elements: new Map(),
+            badgeSets: new Map(),
+            paths: new Map(),
+            timer: 0,
+        };
+        this.nudge.shown = elementBounds(this.table, [...this.selection].filter((id) => moving.has(id))) ?? { x: basis.bounds.x, y: basis.bounds.y, width: basis.bounds.w, height: basis.bounds.h };
+        this.collectMoved(this.nudge);
+        return true;
+    }
+
+    stepNudge(move) {
+        const nudge = this.nudge;
+        clearTimeout(nudge.timer);
+        const before = { ...nudge.shown, x: nudge.shown.x + nudge.dx, y: nudge.shown.y + nudge.dy };
+        const grid = this.options.snapToGrid && (this.options.gridSize > 0) ? this.options.gridSize : 0;
+        const root = nudge.roots.length === 1 ? this.table.boxes.get(nudge.roots[0]) : null;
+        const frame = root?.attachment ? this.table.boxes.get(root.parent) : null;
+        if (frame) {
+            const center = { x: root.x + (root.w / 2), y: root.y + (root.h / 2) };
+            const along = move.x !== 0;
+            const value = along ? center.x + nudge.dx : center.y + nudge.dy;
+            const next = value + keyStep(value, along ? move.x : move.y, move.size, grid);
+            const length = along ? frame.w : frame.h;
+            const ratio = length > 0 ? Math.min(Math.max((next - (along ? frame.x : frame.y)) / length, 0), 1) : 0.5;
+            const point = attachmentPoint(frame, root.attachment.side, ratio);
+            nudge.attach = { side: root.attachment.side, ratio };
+            nudge.dx = point.x - center.x;
+            nudge.dy = point.y - center.y;
+            nudge.alt = true;
+        } else {
+            const pixel = move.size === 'pixel';
+            const dx = nudge.dx + (move.x !== 0 ? keyStep(nudge.anchor.x + nudge.dx, move.x, move.size, grid) : 0);
+            const dy = nudge.dy + (move.y !== 0 ? keyStep(nudge.anchor.y + nudge.dy, move.y, move.size, grid) : 0);
+            Object.assign(nudge, this.clampStays(nudge.stays, dx, dy));
+            nudge.alt = pixel;
+            if (!pixel) {
+                nudge.lines = this.snapLines(nudge.excluded);
+            }
+        }
+        this.showNudge(nudge);
+        this.foldGesture();
+        this.shiftView(followShift(this.view, this.size.width, this.size.height, before, { ...nudge.shown, x: nudge.shown.x + nudge.dx, y: nudge.shown.y + nudge.dy }, REVEAL_MARGIN));
+        nudge.timer = setTimeout(() => this.flushNudge(), KEY_MOVE_DELAY);
+    }
+
+    showNudge(nudge) {
+        if (nudge.live) {
+            this.placeMoved(nudge);
+        }
+        this.drawGuides(nudge, { x: nudge.bounds.x + nudge.dx, y: nudge.bounds.y + nudge.dy, w: nudge.bounds.w, h: nudge.bounds.h });
+        this.drawSelection();
+    }
+
+    flushNudge() {
+        const nudge = this.nudge;
+        if (!nudge) {
+            return;
+        }
+        clearTimeout(nudge.timer);
+        this.nudge = null;
+        this.layers.guides.replaceChildren();
+        if ((nudge.dx === 0) && (nudge.dy === 0)) {
+            restore(nudge.saved, nudge.written);
+            this.settlePending();
+            this.drawSelection();
+            return;
+        }
+        this.placeMoved(nudge);
+        const previous = new Map();
+        for (const id of nudge.moving) {
+            const box = this.table.boxes.get(id);
+            if (box) {
+                previous.set(id, box);
+                const attachment = nudge.attach && (id === nudge.roots[0]) ? nudge.attach : box.attachment;
+                this.table.boxes.set(id, { ...box, x: box.x + nudge.dx, y: box.y + nudge.dy, attachment });
+            }
+        }
+        const { roots, dx, dy, bounds, attach, startVersion } = nudge;
+        const point = { x: ((bounds.x + dx + (bounds.w / 2)) * this.view.zoom) + this.view.x, y: ((bounds.y + dy + (bounds.h / 2)) * this.view.zoom) + this.view.y };
+        this.commit({ point }, { saved: nudge.saved, previous }, (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', roots, dx, dy, false, null, null, startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0));
+        this.drawSelection();
+    }
+
+    cancelNudge() {
+        const nudge = this.nudge;
+        if (!nudge) {
+            return;
+        }
+        clearTimeout(nudge.timer);
+        this.nudge = null;
+        restore(nudge.saved, nudge.written);
+        this.settlePending();
+        this.layers.guides.replaceChildren();
+        this.drawSelection();
+    }
+
+    rebaseNudge() {
+        const nudge = this.nudge;
+        const basis = nudge.roots.every((id) => this.table.boxes.has(id)) ? this.moveBasis(nudge.roots, nudge.moving, nudge.first) : null;
+        if (!basis) {
+            this.cancelNudge();
+            return;
+        }
+        Object.assign(nudge, basis);
+        this.showNudge(nudge);
     }
 
     startResize(press) {
@@ -4950,8 +5521,14 @@ class DiagramController {
                 overlay.setAttribute('data-pending', '');
             }
         }
-        this.commits = this.commits.then(() => this.send(entry, operation, call));
+        this.commits = this.commits.then(() => this.send(entry, operation, call)).then(() => this.afterAnswer());
         this.track(this.commits);
+        this.syncSink();
+    }
+
+    afterAnswer() {
+        this.syncSink();
+        this.flushTyped();
     }
 
     async send(entry, operation, call) {
@@ -5002,6 +5579,9 @@ class DiagramController {
             if (this.drag?.saved) {
                 revertSaved(this.drag.saved, item);
             }
+            if (this.nudge) {
+                revertSaved(this.nudge.saved, item);
+            }
             for (const [id, box] of item.previous) {
                 if (this.table.boxes.has(id) && (this.table.boxes.get(id) === item.boxes.get(id))) {
                     this.table.boxes.set(id, box);
@@ -5023,6 +5603,9 @@ class DiagramController {
         this.placeEditor();
         if (this.drag) {
             this.rebaseDrag(this.drag);
+        }
+        if (this.nudge) {
+            this.rebaseNudge();
         }
         this.drawSelection();
     }
@@ -5087,7 +5670,7 @@ class DiagramController {
             }
         }
         this.pending = kept;
-        settleWritten(kept, this.drag?.written);
+        settleWritten(kept, this.nudge ? new Map([...(this.drag?.written ?? []), ...this.nudge.written]) : this.drag?.written);
     }
 
     showReason(text, point, sticky) {
@@ -5121,22 +5704,38 @@ class DiagramController {
         if (this.picker?.element.contains(event.target) || this.bar?.element.contains(event.target)) {
             return;
         }
-        if (!event.isComposing && (event.keyCode !== 229) && (event.key !== 'Escape')) {
-            const key = keyName(event, this.mac);
-            const command = key ? this.commandMap.get(commandKey(key)) : undefined;
-            if (command && !this.isTyping(event, key)) {
-                if (this.drag || this.pan || this.pinch || this.external || (this.waiting && !command.local)) {
+        const key = !event.isComposing && (event.keyCode !== 229) ? keyName(event, this.mac) : null;
+        const command = key && (event.key !== 'Escape') ? this.commandMap.get(commandKey(key)) : undefined;
+        const move = Boolean(command) && KEY_MOVES.has(command.name);
+        if (key && !move) {
+            this.flushNudge();
+        }
+        if (command && !this.isTyping(event, key)) {
+            if (this.drag || this.pan || this.pinch || this.external || (this.waiting && !command.local) || (move && (this.waiting || this.press))) {
+                event.preventDefault();
+                return;
+            }
+            if (move && command.local) {
+                if (this.keyCommand(command.name)) {
                     event.preventDefault();
                     return;
                 }
-                if (command.enabled || (this.busy() && !command.local)) {
+            } else if (KEY_SELECTS.has(command.name) && command.local) {
+                if (this.selectCommand(command.name)) {
                     event.preventDefault();
-                    this.runCommand(command);
                     return;
                 }
+            } else if (command.enabled || (this.busy() && !command.local)) {
+                event.preventDefault();
+                this.runCommand(command);
+                return;
             }
         }
-        if (this.options.contextMenu && this.dotnet && !event.isComposing && isMenuKey(keyName(event, this.mac)) && !event.target?.closest?.(INPUT_SELECTOR)) {
+        if (key && this.historyKey(key) && (this.selection.size > 0) && this.isSurface(event.target)) {
+            event.preventDefault();
+            return;
+        }
+        if (this.options.contextMenu && this.dotnet && !event.isComposing && isMenuKey(keyName(event, this.mac)) && (this.isSurface(event.target) || !event.target?.closest?.(INPUT_SELECTOR))) {
             event.preventDefault();
             this.swallowKeyMenu();
             if (!this.drag && !this.pan && !this.pinch && !this.external && !this.press) {
@@ -5155,6 +5754,9 @@ class DiagramController {
             event.preventDefault();
             this.setSpace(true);
             return;
+        }
+        if (event.target === this.sink) {
+            this.onIdleKey(event);
         }
         if (event.key === 'Escape') {
             if (this.picker) {
@@ -5217,11 +5819,14 @@ class DiagramController {
 
     setCommands(commands) {
         this.commandMap = new Map();
+        this.commandNames = new Map();
         for (const command of commands) {
+            this.commandNames.set(command.name, command);
             for (const key of command.keys) {
                 this.commandMap.set(commandKey(key), command);
             }
         }
+        this.afterAnswer();
     }
 
     setPaletteTypes(names) {
@@ -5236,16 +5841,24 @@ class DiagramController {
         return type.palette && (!this.paletteTypes || this.paletteTypes.has(type.name));
     }
 
+    isSurface(target) {
+        return (target === this.root) || ((target === this.sink) && !this.editor);
+    }
+
     isTyping(event, key) {
         const target = event.target;
-        if ((target === this.root) || !target?.closest?.(INPUT_SELECTOR)) {
+        if (this.isSurface(target) || !target?.closest?.(INPUT_SELECTOR)) {
             return false;
         }
         if (/^F\d{1,2}$/.test(event.key ?? '')) {
             return false;
         }
         const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-        return plain || TYPING_KEYS.has(key);
+        return plain || TYPING_KEYS.has(key) || ARROW_KEYS.has(event.key);
+    }
+
+    historyKey(key) {
+        return this.mac ? ((key === 'Ctrl+ArrowLeft') || (key === 'Ctrl+ArrowRight')) : ((key === 'Alt+ArrowLeft') || (key === 'Alt+ArrowRight'));
     }
 
     runCommand(command, entry = null) {
@@ -5302,12 +5915,7 @@ class DiagramController {
     }
 
     commandFor(name) {
-        for (const command of this.commandMap.values()) {
-            if (command.name === name) {
-                return command;
-            }
-        }
-        return undefined;
+        return this.commandNames.get(name);
     }
 
     track(promise, set = this.inFlight) {
@@ -5332,6 +5940,69 @@ class DiagramController {
         while (this.inFlight.size > 0) {
             await Promise.allSettled([...this.inFlight]);
         }
+    }
+
+    selectCommand(name) {
+        const target = this.selectTarget(name);
+        if (target === null) {
+            this.setSelection([]);
+            return false;
+        }
+        if (target === undefined) {
+            return false;
+        }
+        this.setSelection([target]);
+        this.revealSelection();
+        return true;
+    }
+
+    selectAfter(name, entry) {
+        if (!entry) {
+            this.selectCommand(name);
+            return;
+        }
+        const run = this.commandChain.then(async () => {
+            await this.whenIdle();
+            if (entry.version === null) {
+                return;
+            }
+            const target = this.selectTarget(name);
+            if (typeof target === 'string') {
+                this.setSelection([target]);
+                this.revealSelection();
+            }
+        }).catch(() => {});
+        this.commandChain = run;
+        this.track(run, this.commandsInFlight);
+    }
+
+    selectTarget(name) {
+        if (!this.options.selectionEnabled || !KEY_SELECTS.has(name)) {
+            return undefined;
+        }
+        if ((name === 'SelectNext') || (name === 'SelectPrevious')) {
+            return this.tabTarget(name === 'SelectNext');
+        }
+        const direction = SELECT_DIRECTIONS.get(name);
+        if (direction) {
+            return this.table.neighborOf([...this.selection], this.toWorld(this.centerPoint()), direction) ?? undefined;
+        }
+        const first = [...this.selection].find((id) => this.table.boxes.has(id));
+        return first ? (this.table.familyTarget(first, name) ?? undefined) : undefined;
+    }
+
+    tabTarget(forward) {
+        const current = [...this.selection][0];
+        if (current === undefined) {
+            return undefined;
+        }
+        const order = this.table.tabOrder(current);
+        const at = order.indexOf(current);
+        if (at < 0) {
+            return order.length > 0 ? order[forward ? 0 : order.length - 1] : undefined;
+        }
+        const next = at + (forward ? 1 : -1);
+        return (next >= 0) && (next < order.length) ? order[next] : null;
     }
 
     selectAll() {
@@ -5400,6 +6071,23 @@ class DiagramController {
         }
     }
 
+    revealSelection() {
+        const bounds = this.boundsOf([...this.selection]);
+        if (bounds) {
+            this.foldGesture();
+            this.shiftView(revealShift(this.view, this.size.width, this.size.height, bounds, REVEAL_MARGIN, true));
+        }
+    }
+
+    shiftView(shift) {
+        if ((shift.x === 0) && (shift.y === 0)) {
+            return;
+        }
+        this.view = { ...this.view, x: this.view.x + shift.x, y: this.view.y + shift.y };
+        this.applyView();
+        this.notifyViewport();
+    }
+
     centerOn(id) {
         const bounds = this.boundsOf([id]);
         if (!bounds) {
@@ -5413,11 +6101,141 @@ class DiagramController {
     }
 
     focus() {
-        this.root.focus({ preventScroll: true });
+        (this.touchInput ? this.root : this.sink).focus({ preventScroll: true });
+        this.showRing();
     }
 
     focusRoot() {
-        this.root.focus({ preventScroll: true, focusVisible: !this.pointerInput });
+        if (this.editor && !this.touchInput && (document.activeElement === this.sink)) {
+            this.finishEdit(true);
+        }
+        (this.touchInput ? this.root : this.sink).focus({ preventScroll: true, focusVisible: !this.pointerInput });
+        this.showRing();
+    }
+
+    showRing() {
+        this.root.toggleAttribute('data-focus-ring', (document.activeElement === this.sink) && !this.editor && !this.pointerInput);
+    }
+
+    typingTarget() {
+        if (this.editor || (this.selection.size !== 1)) {
+            return null;
+        }
+        const state = typingState(this.commandNames.get('EditText'), this.selectionsInFlight.size > 0, this.waiting);
+        if (!state) {
+            return null;
+        }
+        const [id] = this.selection;
+        const slot = this.editableSlots(id)[0];
+        const label = slot ? this.slotElement(this.element(id), slot.name) : null;
+        if (!slot || (!label && !this.table.links.has(id))) {
+            return null;
+        }
+        return { id, slot: slot.name, label, waits: state === 'wait' };
+    }
+
+    syncSink() {
+        if (this.editor) {
+            return;
+        }
+        const target = this.typingTarget();
+        this.sink.readOnly = !target || target.waits;
+        if (document.activeElement === this.sink) {
+            this.placeSink(target);
+        } else {
+            this.sinkPlaced = false;
+        }
+    }
+
+    placeSink(target = this.typingTarget()) {
+        this.sinkPlaced = true;
+        if (target) {
+            this.placeInput({ id: target.id, slot: target.slot, label: target.label, input: this.sink, template: Boolean(this.table.boxes.get(target.id)?.texts) });
+        } else {
+            this.sink.removeAttribute('style');
+        }
+    }
+
+    queueTyped(id, slot, character) {
+        if ((this.typed?.id !== id) || (this.typed.slot !== slot)) {
+            this.typed = { id, slot, text: '' };
+        }
+        this.typed.text += character;
+    }
+
+    onIdleKey(event) {
+        if (event.defaultPrevented || event.isComposing || (event.keyCode === 229)) {
+            if ((event.keyCode === 229) && !this.sinkPlaced) {
+                this.placeSink();
+            }
+            return;
+        }
+        const character = typedCharacter(event, this.mac);
+        if (!this.sink.readOnly && (character === ' ') && !this.typed) {
+            event.preventDefault();
+            return;
+        }
+        if (character === null) {
+            return;
+        }
+        const target = this.typingTarget();
+        if (this.typed || target?.waits) {
+            event.preventDefault();
+            if (target) {
+                this.queueTyped(target.id, target.slot, character);
+            }
+            return;
+        }
+        if (!this.sinkPlaced) {
+            this.placeSink(target);
+        }
+    }
+
+    onSinkInput(event) {
+        if (this.editor) {
+            this.placeEditor();
+            return;
+        }
+        if (((event.inputType === 'insertText') || event.isComposing) && this.startTyping()) {
+            return;
+        }
+        if (!event.isComposing) {
+            this.sink.value = '';
+        }
+    }
+
+    startTyping() {
+        const target = this.typingTarget();
+        if (!target || target.waits || this.drag || this.pan || this.pinch || this.external || this.press || this.picker) {
+            return false;
+        }
+        this.openEditor(target.id, target.slot, true);
+        return true;
+    }
+
+    flushTyped() {
+        const typed = this.typed;
+        if (!typed || this.waiting || this.editor?.pending) {
+            return;
+        }
+        const editor = this.editor;
+        if (editor) {
+            this.typed = null;
+            if ((editor.id === typed.id) && (editor.slot === typed.slot)) {
+                editor.input.setRangeText(typed.text, editor.input.selectionStart, editor.input.selectionEnd, 'end');
+                this.placeEditor();
+            }
+            return;
+        }
+        const target = this.typingTarget();
+        if (target?.waits) {
+            return;
+        }
+        this.typed = null;
+        if ((target?.id === typed.id) && (target.slot === typed.slot) && (document.activeElement === this.sink) && this.startTyping()) {
+            this.sink.value = typed.text;
+            this.placeEditor();
+        }
     }
 
     quickAdd(x, y) {
@@ -5525,6 +6343,7 @@ class DiagramController {
     }
 
     editText(id, slot) {
+        this.flushNudge();
         if (this.waiting || this.drag || this.external) {
             return;
         }
@@ -5537,38 +6356,45 @@ class DiagramController {
         if (this.editor || this.waiting) {
             return;
         }
+        this.openEditor(id, slot, false);
+    }
+
+    openEditor(id, slot, typed) {
+        const definition = this.editableSlots(id).find((x) => x.name === slot);
+        const label = this.slotElement(this.element(id), slot);
         this.hideReason();
+        this.setSpace(false);
         const texts = this.table.boxes.get(id)?.texts;
         const isDefault = texts ? !texts[slot] : (label?.hasAttribute('data-default') ?? true);
         const text = this.currentText(id, slot, label);
-        const input = document.createElement('textarea');
-        input.className = 'mussel-diagram-text-editor mussel-diagram-nowheel';
-        input.value = text;
+        const input = this.sink;
+        if (!typed) {
+            input.value = text;
+        }
         input.placeholder = texts ? (definition.placeholder ?? '') : (isDefault ? (label?.getAttribute('data-label') ?? definition.placeholder ?? '') : '');
-        input.rows = 1;
-        input.spellcheck = false;
+        input.readOnly = false;
+        input.classList.add('mussel-diagram-text-editor');
         input.setAttribute('aria-label', slot);
-        this.root.append(input);
         this.editor = { id, slot, label, input, text, startVersion: this.table.version, maxLines: definition.maxLines, pending: false, template: !!texts };
         label?.setAttribute('data-editing', '');
-        input.addEventListener('keydown', (e) => this.onEditorKey(e));
-        input.addEventListener('input', () => this.placeEditor());
-        input.addEventListener('blur', () => {
-            if (this.editor?.input === input) {
-                this.finishEdit(true);
-            }
-        });
+        this.showRing();
         this.placeEditor();
         this.placeSelectionBar();
-        input.focus({ preventScroll: true });
-        input.select();
+        if (!typed) {
+            input.focus({ preventScroll: true });
+            input.select();
+        }
     }
 
     placeEditor() {
-        const editor = this.editor;
-        if (!editor) {
-            return;
+        if (this.editor) {
+            this.placeInput(this.editor);
+        } else {
+            this.sinkPlaced = false;
         }
+    }
+
+    placeInput(editor) {
         if (this.table.links.has(editor.id)) {
             this.placeLinkEditor(editor);
             return;
@@ -5666,6 +6492,20 @@ class DiagramController {
         if (!editor || event.isComposing || (event.keyCode === 229)) {
             return;
         }
+        if ((event.key === 'Enter') && ((performance.now() - this.compositionEnded) < COMPOSITION_ENTER_GUARD)) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (editor.pending) {
+            const character = typedCharacter(event, this.mac);
+            if ((character !== null) && ((character !== ' ') || this.typed)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.queueTyped(editor.id, editor.slot, character);
+                return;
+            }
+        }
         const key = (event.key === 'Escape') || (event.key === 'Enter') ? null : keyName(event, this.mac);
         const command = key ? this.commandMap.get(commandKey(key)) : undefined;
         if (command && ((key === 'Tab') || (key === 'Shift+Tab'))) {
@@ -5674,7 +6514,17 @@ class DiagramController {
                 event.stopPropagation();
                 return;
             }
-            if (command.enabled || (this.busy() && !command.local)) {
+            if (KEY_SELECTS.has(command.name) && command.local) {
+                const target = this.selectTarget(command.name);
+                if (target === null) {
+                    this.setSelection([]);
+                } else if (target !== undefined) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.selectAfter(command.name, this.finishEdit(true));
+                    return;
+                }
+            } else if (command.enabled || (this.busy() && !command.local)) {
                 event.preventDefault();
                 event.stopPropagation();
                 this.runCommand(command, this.finishEdit(true));
@@ -5685,6 +6535,10 @@ class DiagramController {
             return;
         }
         event.stopPropagation();
+        if (!this.mac && key && this.historyKey(key)) {
+            event.preventDefault();
+            return;
+        }
         if (event.key === 'Escape') {
             event.preventDefault();
             this.closeEditor();
@@ -5794,8 +6648,15 @@ class DiagramController {
         const focused = document.activeElement === editor.input;
         this.editor = null;
         editor.label?.removeAttribute('data-editing');
-        editor.input.remove();
+        const sink = this.sink;
+        sink.classList.remove('mussel-diagram-text-editor');
+        sink.removeAttribute('data-pending');
+        sink.removeAttribute('aria-label');
+        sink.removeAttribute('style');
+        sink.value = '';
+        sink.placeholder = '';
         this.placeSelectionBar();
+        this.syncSink();
         if (focused) {
             this.focusRoot();
         }
@@ -5822,56 +6683,39 @@ class DiagramController {
         }
     }
 
-    startExternal(typeName, value, item) {
-        const type = this.schema.types.get(typeName);
-        if (!this.options.dropEnabled || this.waiting || this.drag || !type || type.overlay) {
-            return null;
+    enterExternal(carry) {
+        const type = this.schema.types.get(carry.typeName);
+        if (!this.options.dropEnabled || this.waiting || this.drag || this.external || !type || type.overlay) {
+            return false;
         }
         this.finishEdit(true);
         if (this.editor || this.waiting) {
-            return null;
+            return false;
         }
         this.closePicker();
         if (type.icon) {
             this.wantIcons([type.icon]);
         }
-        const ghost = document.createElement('div');
-        ghost.className = 'mussel-diagram-drag-ghost';
-        const source = item?.querySelector('svg');
-        const icon = source?.cloneNode(true);
-        if (icon) {
-            const copies = icon.querySelectorAll('.mussel-diagram-palette-shape');
-            for (const [i, shape] of [...source.querySelectorAll('.mussel-diagram-palette-shape')].entries()) {
-                const style = getComputedStyle(shape);
-                copies[i].style.fill = style.fill;
-                copies[i].style.stroke = style.stroke;
-            }
-            ghost.append(icon);
-        }
-        document.body.append(ghost);
-        this.external = { type, value: value ?? null, ghost, item: item ?? null, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, panReady: false };
+        this.external = { carry, type, value: carry.value ?? null, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, panReady: false };
         this.root.classList.add('mussel-diagram-dropping');
         this.placeSelectionBar();
-        return this.external;
+        return true;
     }
 
     moveExternal(event) {
         const external = this.external;
         if (!external) {
-            return;
+            return false;
         }
         external.client = { x: event.clientX, y: event.clientY };
         external.alt = event.altKey;
-        external.ghost.style.left = `${event.clientX}px`;
-        external.ghost.style.top = `${event.clientY}px`;
         const rect = this.root.getBoundingClientRect();
         const under = document.elementFromPoint(event.clientX, event.clientY);
         external.inside = (event.clientX >= rect.left) && (event.clientX <= rect.right) && (event.clientY >= rect.top) && (event.clientY <= rect.bottom) && !!under && this.root.contains(under) && !this.picker?.element.contains(under);
-        external.ghost.hidden = external.inside;
         external.point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
         if (!external.inside) {
             this.clearExternalMarks();
-            return;
+            return false;
         }
         if (!external.panReady) {
             const speed = this.edgeSpeed(external.point);
@@ -5881,6 +6725,7 @@ class DiagramController {
         if (!this.externalFrame) {
             this.externalFrame = requestAnimationFrame(() => this.externalTick());
         }
+        return true;
     }
 
     externalTick() {
@@ -5970,21 +6815,20 @@ class DiagramController {
         }
     }
 
-    dropExternal(event) {
+    dropExternal() {
         const external = this.external;
         if (!external) {
-            return;
+            return false;
         }
-        this.moveExternal(event);
         const { inside, allowed, bounds, parent, type, value, attach, reason } = external;
         const splitLinkId = external.split?.linkId ?? null;
         const placed = inside && allowed && !!bounds;
-        this.cancelExternal(!placed);
+        this.leaveExternal();
         if (!placed) {
             if (inside && reason) {
                 this.showReason(this.reasonText(reason), external.point);
             }
-            return;
+            return false;
         }
         const frame = shapeElement(type, bounds, { class: 'mussel-diagram-place-frame' });
         this.layers.pending.append(frame);
@@ -5992,9 +6836,10 @@ class DiagramController {
         this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
             'CommitDropAsync', type.name, bounds.x, bounds.y, bounds.w, bounds.h, parent, value, splitLinkId, external.startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0));
         this.focusRoot();
+        return true;
     }
 
-    cancelExternal(back) {
+    leaveExternal() {
         const external = this.external;
         if (!external) {
             return;
@@ -6002,17 +6847,18 @@ class DiagramController {
         cancelAnimationFrame(this.externalFrame);
         this.externalFrame = 0;
         this.clearExternalMarks();
-        if (back) {
-            returnGhost(external.ghost, external.item, external.client);
-        } else {
-            external.ghost.remove();
-        }
         this.external = null;
         this.root.classList.remove('mussel-diagram-dropping');
         this.placeSelectionBar();
         if (external.panned) {
             this.notifyViewport();
         }
+    }
+
+    loseExternal() {
+        const carry = this.external?.carry;
+        this.leaveExternal();
+        carry?.source.lost(this);
     }
 
     async exportDiagram(options) {
@@ -6126,6 +6972,7 @@ class DiagramController {
 
     dispose() {
         clearTimeout(this.settleTimer);
+        clearTimeout(this.nudge?.timer);
         cancelAnimationFrame(this.frameRequest);
         this.clearHover();
         this.closePicker();
@@ -6140,7 +6987,8 @@ class DiagramController {
         this.labels.dispose();
         this.badges?.dispose();
         this.closeEditor();
-        this.cancelExternal();
+        this.sink.remove();
+        this.loseExternal();
         controllers.delete(this.root);
         this.stage.style.transform = '';
         this.cover.remove();
@@ -6151,7 +6999,9 @@ class DiagramController {
 class DragSource {
     constructor(element, viewRoot) {
         this.element = element;
-        this.viewRoot = viewRoot;
+        this.viewRoot = viewRoot ?? null;
+        this.carry = null;
+        this.stop = null;
         this.armed = false;
         this.onDown = (event) => this.down(event);
         this.onTouchMove = (event) => {
@@ -6169,8 +7019,7 @@ class DragSource {
             return;
         }
         const item = event.target.closest?.('[data-mussel-type]');
-        const controller = controllers.get(this.viewRoot);
-        if (!item || !this.element.contains(item) || item.hasAttribute('data-disabled') || !controller) {
+        if (!item || !this.element.contains(item) || item.hasAttribute('data-disabled') || (this.viewRoot && !controllers.has(this.viewRoot))) {
             return;
         }
         const touch = event.pointerType === 'touch';
@@ -6207,20 +7056,20 @@ class DragSource {
                 if (distance < (touch ? TOUCH_THRESHOLD : MOUSE_THRESHOLD)) {
                     return;
                 }
-                dragging = !!controller.startExternal(item.getAttribute('data-mussel-type'), item.getAttribute('data-mussel-value'), item);
+                dragging = this.lift(item);
                 if (!dragging) {
                     end();
                     return;
                 }
             }
-            controller.moveExternal(e);
+            this.move(e);
         };
         const up = (e) => {
             if (e.pointerId !== event.pointerId) {
                 return;
             }
             if (dragging) {
-                controller.dropExternal(e);
+                this.drop(e);
             }
             end();
         };
@@ -6229,7 +7078,7 @@ class DragSource {
                 return;
             }
             if (dragging) {
-                controller.cancelExternal(true);
+                this.cancel(true);
             }
             end();
         };
@@ -6248,6 +7097,9 @@ class DragSource {
             clearTimeout(timer);
             this.armed = false;
             item.removeAttribute('data-armed');
+            if (this.stop === end) {
+                this.stop = null;
+            }
             window.removeEventListener('pointerdown', second, true);
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', up);
@@ -6255,6 +7107,7 @@ class DragSource {
             window.removeEventListener('keydown', key, true);
             window.removeEventListener('contextmenu', block, true);
         };
+        this.stop = end;
         window.addEventListener('pointerdown', second, true);
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
@@ -6265,7 +7118,90 @@ class DragSource {
         }
     }
 
+    lift(item) {
+        const carry = { source: this, item, typeName: item.getAttribute('data-mussel-type'), value: item.getAttribute('data-mussel-value'), ghost: null, view: null, refused: null, client: null };
+        if (this.viewRoot) {
+            const view = controllers.get(this.viewRoot);
+            if (!view?.enterExternal(carry)) {
+                return false;
+            }
+            carry.view = view;
+        }
+        carry.ghost = ghostOf(item);
+        this.carry = carry;
+        return true;
+    }
+
+    move(event) {
+        const c = this.carry;
+        c.client = { x: event.clientX, y: event.clientY };
+        if (!this.viewRoot) {
+            const view = viewAt(event.clientX, event.clientY);
+            if (view !== (c.view ?? c.refused)) {
+                this.leave();
+                c.refused = view;
+            }
+            if (c.refused?.enterExternal(c)) {
+                c.view = c.refused;
+                c.refused = null;
+            }
+            c.refused?.setNotAllowed(true);
+        } else if (!c.view) {
+            const view = controllers.get(this.viewRoot);
+            if (view && (viewAt(event.clientX, event.clientY) === view) && view.enterExternal(c)) {
+                c.view = view;
+            }
+        }
+        const inside = c.view?.moveExternal(event) ?? false;
+        c.ghost.style.left = `${event.clientX}px`;
+        c.ghost.style.top = `${event.clientY}px`;
+        c.ghost.hidden = inside;
+    }
+
+    leave() {
+        const c = this.carry;
+        c.view?.leaveExternal();
+        c.refused?.setNotAllowed(false);
+        c.view = null;
+        c.refused = null;
+    }
+
+    drop(event) {
+        this.move(event);
+        const c = this.carry;
+        const placed = c.view?.dropExternal() ?? false;
+        c.view = null;
+        this.finish(placed);
+    }
+
+    cancel(back) {
+        if (this.carry) {
+            this.finish(!back);
+        }
+    }
+
+    finish(remove) {
+        const c = this.carry;
+        this.leave();
+        this.carry = null;
+        if (remove) {
+            c.ghost.remove();
+        } else {
+            returnGhost(c.ghost, c.item, c.client);
+        }
+    }
+
+    lost(view) {
+        const c = this.carry;
+        if (c?.view === view) {
+            c.view = null;
+            c.ghost.hidden = false;
+        }
+    }
+
     dispose() {
+        this.cancel(false);
+        this.stop?.();
         this.element.removeEventListener('pointerdown', this.onDown);
         this.element.removeEventListener('touchmove', this.onTouchMove);
         delete this.element.dataset.attached;

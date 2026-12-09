@@ -4,10 +4,7 @@
 
 <div class="diagram-page diagram-with-palette">
     <aside class="diagram-sidebar">
-        @if (view is not null)
-        {
-            <MusselDiagramPalette View="view" />
-        }
+        <MusselDiagramPalette View="view" />
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />

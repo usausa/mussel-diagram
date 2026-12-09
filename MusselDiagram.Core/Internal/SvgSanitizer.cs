@@ -304,7 +304,7 @@ internal static partial class SvgSanitizer
             var found = new List<Reference>();
             foreach (var attribute in element.Attributes())
             {
-                if (attribute.IsNamespaceDeclaration || (AttributeNameOf(attribute) is not { } name) || !AllowedAttributes.Contains(name) || name is "id" or "href")
+                if (attribute.IsNamespaceDeclaration || (AttributeNameOf(attribute) is not { } name) || !AllowedAttributes.Contains(name) || (name is "id" or "href"))
                 {
                     continue;
                 }

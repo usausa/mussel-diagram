@@ -46,9 +46,9 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 
 | Name | Arguments | Description |
 |---|---|---|
-| `SelectionChanged` | `IReadOnlyList<string>` | The selected element IDs |
+| `SelectionChanged` | `IReadOnlyList<string>` | The selected element IDs. Keys that select (Tab, Ctrl+arrows, Ctrl+Shift+arrows) raise it on each press |
 | `RecentTypesChanged` | `IReadOnlyList<string>` | The names of the recently used types, after the user placed a type that changes them |
-| `ViewportChanged` | `DiagramViewport` | `Zoom`, `Center` and `VisibleBounds`, when panning and zooming stop |
+| `ViewportChanged` | `DiagramViewport` | `Zoom`, `Center` and `VisibleBounds`, when panning and zooming stop, and after the view moves to show what a key selected or moved |
 | `ElementClicked`, `ElementDoubleClicked` | `DiagramElementPointerEventArgs` | `ElementId`, `Position`, `ShiftKey`, `CtrlKey`, `AltKey`, `MetaKey` |
 | `BackgroundClicked`, `BackgroundDoubleClicked` | `DiagramPointerEventArgs` | `Position` and the modifier keys |
 | `ContextMenuRequested` | `DiagramContextMenuEventArgs` | `ElementId`, `SelectedIds`, `Position`, `Anchor`, `Input` and `Version`; see Menus and selection buttons |
@@ -65,6 +65,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 
 The arguments of the before events (`…ing`) have `Cancel` and `Reason` (`string?`), and arrive after the declared rules and the app rules have passed. The arguments of the after events (`…ed`) have `Snapshot`, the snapshot after the change.  
 `DiagramOperation`: `Move`, `Resize`, `Connect`, `Reconnect`, `Drop`, `Delete`, `TextEdit`, `Paste`, `Command` or `LabelMove`.  
+Arrow keys show a move at once and commit it as one `Move` 400 ms after the last press, or earlier when another key, a pointer press or a selection change comes or the focus leaves the view. Until then, `Diagram` keeps the positions before the move, as during a drag. A command of the app run by its key, such as a save on Ctrl+S, runs after that commit is answered.  
 
 ### Members
 
@@ -115,16 +116,15 @@ Other attributes such as `class` and `id` go to the root element.
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `View` | `MusselDiagramView` | required | The view to place into |
+| `View` | `MusselDiagramView?` | `null` | The view to place into; nothing is drawn while it is `null` |
 | `Categories` | `IReadOnlyList<string>?` | `null` | Shows only these categories |
 
 ## 🖐️ MusselDiagramDragSource
 
-Wraps HTML of the app so that a drag into the view starts from it. Other attributes such as `class` and `id` go to the root element.  
+Wraps HTML of the app so that a drag into a view starts from it. It does not name a view: the view under the pointer takes it. A view that does not register the type, is read-only, has `DropEnabled` off or awaits an answer shows the not-allowed cursor instead. Other attributes such as `class` and `id` go to the root element.  
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `View` | `MusselDiagramView` | required | The view to place into |
 | `Type` | `string` | required | The type of the element to place |
 | `Value` | `string?` | `null` | Passed to `Dropping`, `Dropped` and `CreateContent` of the type |
 | `ChildContent` | `RenderFragment?` | `null` | The content to drag from |
@@ -137,16 +137,25 @@ Wraps HTML of the app so that a drag into the view starts from it. Other attribu
 |---|---|
 | `this[name]`, `TryGet(name, out command)`, `All` | The commands |
 | `Add(command)`, `Remove(name)` | Commands of the app |
-| `SetKeys(name, keys)` | Replaces the keys of a command; an empty list removes them |
+| `SetKeys(name, keys)` | Replaces the keys of a command and takes them away from the other commands; an empty list removes them |
 | `SetCanExecute(name, canExecute)` | Adds a check to a built-in command; both must allow it |
 | `SetExecute(name, execute)` | Replaces what a built-in command does |
 | `ExecuteAsync(name, argument)` | Runs a command with the current selection |
 | `Changed` | The enabled or checked state of a command changed; also after `Add`, `Remove`, `SetKeys` and `SetExecute`, and when the view gets another `Diagram` whose options differ |
 
 `DiagramCommand` has `Name`, `DisplayName`, `Keys`, `IsEnabled`, `IsChecked`, `CanExecute`, `GetIsChecked` and `Execute`. The functions receive `DiagramCommandContext`: `View`, `Diagram`, `SelectedIds` and `Argument`.  
-`DiagramCommands` holds the names of the built-in commands: `Undo`, `Redo`, `Delete`, `DeleteAndReconnect` (deletes and joins each link that entered the deleted elements to the ends reached through them, within the connection rules), `Cut`, `Copy`, `Paste`, `PasteInPlace`, `Duplicate`, `SelectAll`, `ClearSelection`, `EditText`, `QuickAdd`, `Group`, `Ungroup`, `CreateOverlayGroup`, `AddMembers`, `RemoveMembers`, `BringToFront`, `SendToBack`, `BringForward`, `SendBackward`, `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom`, `DistributeHorizontally`, `DistributeVertically`, `ToggleLock`, `ResetLabels`, `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit`, `ZoomToSelection`, `NextIssue` and `PreviousIssue`. The arguments are a type name for `Group` and `CreateOverlayGroup`, and a `DiagramPoint` for `QuickAdd`.  
+`DiagramCommands` holds the names of the built-in commands: `Undo`, `Redo`, `Delete`, `DeleteAndReconnect` (deletes and joins each link that entered the deleted elements to the ends reached through them, within the connection rules), `Cut`, `Copy`, `Paste`, `PasteInPlace`, `Duplicate`, `SelectAll`, `ClearSelection`, `EditText`, `QuickAdd`, `Group`, `Ungroup`, `CreateOverlayGroup`, `AddMembers`, `RemoveMembers`, `BringToFront`, `SendToBack`, `BringForward`, `SendBackward`, `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom`, `DistributeHorizontally`, `DistributeVertically`, `ToggleLock`, `ResetLabels`, `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit`, `ZoomToSelection`, `NextIssue`, `PreviousIssue`, `MoveLeft`, `MoveRight`, `MoveUp`, `MoveDown`, `MoveLeftLarge`, `MoveRightLarge`, `MoveUpLarge`, `MoveDownLarge`, `MoveLeftByPixel`, `MoveRightByPixel`, `MoveUpByPixel`, `MoveDownByPixel`, `SelectNext`, `SelectPrevious`, `SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`, `SelectParent`, `SelectFirstChild`, `SelectPreviousSibling` and `SelectNextSibling`. The arguments are a type name for `Group` and `CreateOverlayGroup`, and a `DiagramPoint` for `QuickAdd`.  
 Keys are strings such as `Ctrl+Shift+Z`, with the modifiers `Ctrl`, `Alt` and `Shift`. `Control`, `Meta` and `Cmd` are read as `Ctrl`, and a key with another modifier never matches. On Mac, `Ctrl` matches ⌘; a key pressed with the Control key of a Mac or with the Windows key matches no command. `DiagramCommand.Keys` returns the keys in the form the registry keeps: `Ctrl` for `Control`, `Meta` and `Cmd`, the modifiers in the order `Ctrl`, `Alt`, `Shift`, and the key in capitals or in the case of its name (`Enter` for `enter`, `F2` for `f2`).  
 The key is a letter, a digit, a symbol, `Plus`, `Minus`, `Space` or a name of `KeyboardEvent.key` such as `Enter`, `ArrowUp`, `F2` or `Pause`, in any case. `+` and `-` are read as `Plus` and `Minus`, and `=` and `_` with `Ctrl` as `Plus` and `Minus`. A key is compared in capitals one character at a time; a character whose capital is longer, such as ß, stays as it is, and the ı key is written as I. With Shift, a letter with capital and small forms keeps `Shift` (`Ctrl+Shift+Ä`); any other character, such as a digit, a symbol, kana, Hangul or an Arabic letter, is written as the character it types, without `Shift` (`Ctrl+!` on a US keyboard), and `Plus` and `Minus` are written without `Shift`. With Alt, a letter or a digit is the key pressed, and Shift is written (`Alt+1`, `Alt+Shift+1`).  
+A check added to `EditText` with `SetCanExecute` also decides whether typing starts editing.  
+To go to the neighbors with the plain arrows, as in a mind map, give the arrows to the select commands; the move commands lose them:  
+
+```csharp
+view.Commands.SetKeys(DiagramCommands.SelectLeft, ["ArrowLeft", "Ctrl+ArrowLeft"]);
+view.Commands.SetKeys(DiagramCommands.SelectRight, ["ArrowRight", "Ctrl+ArrowRight"]);
+view.Commands.SetKeys(DiagramCommands.SelectUp, ["ArrowUp", "Ctrl+ArrowUp"]);
+view.Commands.SetKeys(DiagramCommands.SelectDown, ["ArrowDown", "Ctrl+ArrowDown"]);
+```
 
 ## 🧱 Diagram
 
@@ -452,6 +461,8 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 |---|---|
 | `mussel-diagram`, `mussel-diagram-palette`, `mussel-diagram-drag-source` | The roots of the view, the palette and the drag source |
 | `data-attached` | Set on the root of the view when JS is attached and the first view calls are applied, and on the roots of the palette and the drag source. The content of the view is hidden until then |
+| `mussel-diagram-sink` | The transparent input in the view that has its focus (`document.activeElement`) and becomes the text editor when typing starts. The root of the view has `tabindex="-1"` and takes the focus only on touch |
+| `data-focus-ring` | Set on the root of the view while the keyboard focus ring shows |
 | `mussel-diagram-node`, `mussel-diagram-group`, `mussel-diagram-link`, `mussel-diagram-port`, and `data-type` | Elements and their type names |
 | `mussel-diagram-shape`, `mussel-diagram-link-line`, `mussel-diagram-icon`, `mussel-diagram-palette-icon` | The shape of a node or a group, the line of a link, and the icons in the view and in the palette |
 | `mussel-diagram-link-label` with `data-placement` (`source`, `middle` or `target`), `data-side` (`beside`) and `data-offset` (moved), and `mussel-diagram-link-label-background` | The labels of a link at one place, and the background behind them |
@@ -484,4 +495,4 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 
 ## 🚧 Not supported yet
 
-Editing waypoints, labels of nodes and groups that move on their own, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, keyboard navigation between elements, screen readers, hover-only ports, and page frames.
+Editing waypoints, labels of nodes and groups that move on their own, collapsing groups, rotation, the OS clipboard and copying between diagrams, PDF export, screen readers, hover-only ports, and page frames.

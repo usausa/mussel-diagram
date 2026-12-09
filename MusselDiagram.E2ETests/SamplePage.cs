@@ -10,6 +10,8 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public ILocator View => page.Locator(".mussel-diagram");
 
+    public ILocator Sink => page.Locator(".mussel-diagram-sink");
+
     public void Watch()
     {
         page.Console += (_, m) => events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} console {m.Type}: {m.Text}");

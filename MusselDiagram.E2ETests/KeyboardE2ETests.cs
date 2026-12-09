@@ -1,0 +1,1026 @@
+namespace MusselDiagram.E2ETests;
+
+using static Microsoft.Playwright.Assertions;
+
+public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
+{
+    private SamplePage? opened;
+
+    public static TheoryData<string> Modes => ["server", "wasm"];
+
+    public async ValueTask DisposeAsync()
+    {
+        if (opened is not null)
+        {
+            await opened.DisposeAsync().ConfigureAwait(true);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ArrowKeysStepAlongTheGridAndCommitOnceAfterTheLastPress(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var star = Node("star1");
+        await WatchAsync(false);
+        await ClickAsync(250, 170);
+        await Expect(star).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(236,146)");
+        await page.Keyboard.PressAsync("Shift+ArrowDown");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(236,196)");
+        await page.Keyboard.PressAsync("Alt+ArrowLeft");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(235,196)");
+        Assert.True(await PreventedAsync());
+        Assert.Equal("[]", await CommitsAsync());
+
+        await page.WaitForFunctionAsync("() => window.commits.length > 0");
+        await page.WaitForTimeoutAsync(600);
+        Assert.Equal("""[[["star1"],9,50,null,0]]""", await CommitsAsync());
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(235,196)");
+        await page.Keyboard.PressAsync("Control+Z");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(226,146)");
+    }
+
+    [Fact]
+    public async Task GuidesShowOnlyWhenAKeyMoveLinesUpExactlyAndNotWithAlt()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var star = Node("star1");
+        var guides = opened.View.Locator(".mussel-diagram-overlay line.mussel-diagram-guide");
+        await WatchAsync(false);
+        await ClickAsync(250, 170);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(236,146)");
+        Assert.Equal(0, await guides.CountAsync());
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(226,146)");
+        await Expect(guides.First).ToBeAttachedAsync();
+        await page.Keyboard.PressAsync("Alt+ArrowRight");
+        await page.Keyboard.PressAsync("Alt+ArrowLeft");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(226,146)");
+        Assert.Equal(0, await guides.CountAsync());
+
+        await page.WaitForTimeoutAsync(700);
+        Assert.Equal("[]", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task AKeyMoveTheAppRefusesGoesBackAndTellsWhy()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var pin = Node("pin");
+        await WatchAsync(false);
+        await ClickAsync(70, 180);
+        await Expect(pin).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        await opened.Page.Keyboard.PressAsync("ArrowDown");
+        await Expect(pin).ToHaveAttributeAsync("transform", "translate(46,166)");
+
+        await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveTextAsync("この例ではピンを動かせません");
+        await Expect(pin).ToHaveAttributeAsync("transform", "translate(46,156)");
+        Assert.Equal("""[[["pin"],0,10,null,0]]""", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task ANodeOnAFrameSlidesAlongItsSideAndStopsAtTheCorner()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var gate = Node("gate");
+        await WatchAsync(false);
+        await ClickAsync(460, 60);
+        await Expect(gate).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        await page.Keyboard.PressAsync("ArrowDown");
+        Assert.False(await PreventedAsync());
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(426,36)");
+        for (var i = 0; i < 7; i++)
+        {
+            await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        }
+
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(136,36)");
+        await page.WaitForFunctionAsync("() => window.commits.length > 0");
+        Assert.Equal("""[[["gate"],-300,0,"top",0]]""", await CommitsAsync());
+        await page.WaitForTimeoutAsync(300);
+        await Expect(gate).ToHaveAttributeAsync("transform", "translate(136,36)");
+    }
+
+    [Fact]
+    public async Task TreeChildrenFollowAKeyMove()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        await WatchAsync(false);
+        await ClickAsync(490, 474);
+        await Expect(Node("root")).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        await opened.Page.Keyboard.PressAsync("ArrowRight");
+        await Expect(Node("root")).ToHaveAttributeAsync("transform", "translate(460,458)");
+        await Expect(Node("child1")).ToHaveAttributeAsync("transform", "translate(410,540)");
+        await Expect(Node("child2")).ToHaveAttributeAsync("transform", "translate(510,540)");
+
+        await opened.Page.WaitForFunctionAsync("() => window.commits.length > 0");
+        Assert.Equal("""[[["root"],10,0,null,0]]""", await CommitsAsync());
+        await opened.Page.WaitForTimeoutAsync(300);
+        await Expect(Node("child2")).ToHaveAttributeAsync("transform", "translate(510,540)");
+    }
+
+    [Fact]
+    public async Task ArrowKeysAreNotStoppedWhenNothingCanMove()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var rect = Node("rect");
+        var link = opened.View.Locator("g.mussel-diagram-link[data-id='pin-star1']");
+        await WatchAsync(false);
+
+        await ClickAsync(800, 50);
+        await Expect(opened.Sink).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("ArrowRight");
+        Assert.False(await PreventedAsync());
+        await page.Keyboard.PressAsync("Alt+ArrowLeft");
+        Assert.False(await PreventedAsync());
+
+        await ClickAsync(200, 170);
+        await Expect(link).ToHaveAttributeAsync("data-selected", string.Empty);
+        await page.Keyboard.PressAsync("ArrowRight");
+        Assert.False(await PreventedAsync());
+
+        await ClickAsync(380, 190);
+        await page.Keyboard.PressAsync("Control+L");
+        await Expect(rect).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("mussel-diagram-locked"));
+        await Expect(opened.View.Locator(".mussel-diagram-handle[data-id='rect']")).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("ArrowRight");
+        Assert.False(await PreventedAsync());
+        await page.Keyboard.PressAsync("Alt+ArrowLeft");
+        Assert.True(await PreventedAsync());
+        await page.Keyboard.PressAsync("Alt+Shift+ArrowLeft");
+        Assert.False(await PreventedAsync());
+        await Expect(rect).ToHaveAttributeAsync("transform", "translate(330,160)");
+        await page.WaitForTimeoutAsync(500);
+        Assert.Equal("[]", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task ABusMovesOnlySideways()
+    {
+        opened = await app.OpenAsync("electric", "server");
+        var page = opened.Page;
+        var bus = Node("lv-bus1");
+        await WatchAsync(false);
+        var box = await bus.BoundingBoxAsync() ?? throw new InvalidOperationException("The bus is not shown.");
+        await page.Mouse.ClickAsync(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+        await Expect(bus).ToHaveAttributeAsync("data-selected", string.Empty);
+        var start = await bus.GetAttributeAsync("transform") ?? string.Empty;
+
+        await page.Keyboard.PressAsync("ArrowDown");
+        Assert.False(await PreventedAsync());
+        await Expect(bus).ToHaveAttributeAsync("transform", start);
+        await page.Keyboard.PressAsync("ArrowRight");
+        Assert.True(await PreventedAsync());
+        await Expect(bus).Not.ToHaveAttributeAsync("transform", start);
+    }
+
+    [Fact]
+    public async Task ALaneThatItsPoolArrangesDoesNotMoveByKeys()
+    {
+        opened = await app.OpenAsync("flow", "server");
+        var page = opened.Page;
+        var lane = opened.View.Locator("g.mussel-diagram-group[data-id='approver']");
+        await WatchAsync(false);
+        var box = await lane.BoundingBoxAsync() ?? throw new InvalidOperationException("The lane is not shown.");
+        await page.Mouse.ClickAsync(box.X + (box.Width / 2), box.Y + 12);
+        await Expect(lane).ToHaveAttributeAsync("data-selected", string.Empty);
+        var start = await lane.GetAttributeAsync("transform") ?? string.Empty;
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        Assert.False(await PreventedAsync());
+        await Expect(lane).ToHaveAttributeAsync("transform", start);
+    }
+
+    [Fact]
+    public async Task AStayingNodeStopsAtTheInsideEdgeOfItsParent()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const type of Array.isArray(item.types) ? item.types : []) { if (type.name === 'star') { type.stay = true; } } }");
+        var page = opened.Page;
+        var star = Node("star1");
+        await WatchAsync(false);
+        await ClickAsync(250, 170);
+
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(200,146)");
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await page.Keyboard.PressAsync("Shift+ArrowUp");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(200,140)");
+
+        await page.WaitForFunctionAsync("() => window.commits.length > 0");
+        Assert.Equal("""[[["star1"],-26,-6,null,0]]""", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task ArrowKeysWaitForTheAnswerInWaitMode()
+    {
+        opened = await app.OpenAsync("?wait=true", "server");
+        var page = opened.Page;
+        var star = Node("star1");
+        await WatchAsync(true);
+        await ClickAsync(250, 170);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await page.Keyboard.PressAsync("ArrowRight");
+        Assert.True(await PreventedAsync());
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(236,146)");
+
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(star).Not.ToHaveAttributeAsync("data-pending", string.Empty);
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(246,146)");
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(star).Not.ToHaveAttributeAsync("data-pending", string.Empty);
+        Assert.Equal("""[[["star1"],10,0,null,0],[["star1"],10,0,null,0]]""", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task AKeyMoveWhileTheLastOneAwaitsItsAnswerIsKept()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var star = Node("star1");
+        await WatchAsync(true);
+        await ClickAsync(250, 170);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(246,146)");
+        await page.WaitForTimeoutAsync(600);
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await page.EvaluateAsync("() => window.holds.shift()()");
+
+        await page.WaitForTimeoutAsync(500);
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(246,146)");
+        Assert.Equal(0, await opened.View.Locator(".mussel-diagram-reason").CountAsync());
+        Assert.Equal("""[[["star1"],10,0,null,0],[["star1"],10,0,null,0]]""", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task AnotherKeyCommitsTheKeyMoveFirst()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var star = Node("star1");
+        await WatchAsync(false);
+        await ClickAsync(250, 170);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync("Control+Z");
+
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(226,146)");
+        await page.WaitForTimeoutAsync(600);
+        await Expect(star).ToHaveAttributeAsync("transform", "translate(226,146)");
+        Assert.Equal("""[[["star1"],10,0,null,0]]""", await CommitsAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TabGoesThroughTheElementsInReadingOrderWhileSomethingIsSelected(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        await WatchAsync(false);
+        await ClickAsync(250, 170);
+        await ExpectSelectedAsync("star1");
+
+        await page.Keyboard.PressAsync("Tab");
+        await ExpectSelectedAsync("rect");
+        Assert.True(await PreventedAsync());
+        await page.Keyboard.PressAsync("Tab");
+        await ExpectSelectedAsync("star2");
+        await page.Keyboard.PressAsync("Tab");
+        await ExpectSelectedAsync("star2-triangle");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await ExpectSelectedAsync("star2");
+        Assert.True(await PreventedAsync());
+        await Expect(opened.Sink).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task CommandArrowsOnAMacGoToTheNeighborAndStopTheBackKeyAtTheEdge()
+    {
+        opened = await OpenOnAMacAsync();
+        await ClickAsync(250, 170);
+        await ExpectSelectedAsync("star1");
+
+        Assert.True(await PressAndSeeWhetherStoppedAsync("Meta+ArrowLeft"));
+        await ExpectSelectedAsync("pin");
+        Assert.True(await PressAndSeeWhetherStoppedAsync("Meta+ArrowLeft"));
+        await ExpectSelectedAsync("pin");
+        Assert.False(await PressAndSeeWhetherStoppedAsync("Control+ArrowLeft"));
+        await ExpectSelectedAsync("pin");
+        await Expect(Node("pin")).ToHaveAttributeAsync("transform", "translate(46,156)");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheBackKeyIsStoppedWhileEditingOnlyOnWindows(bool mac)
+    {
+        opened = mac ? await OpenOnAMacAsync() : await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(380, 190);
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeFocusedAsync();
+
+        Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowLeft" : "Alt+ArrowLeft"));
+        Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowRight" : "Alt+ArrowRight"));
+        await Expect(editor).ToBeFocusedAsync();
+        await Expect(editor).ToHaveValueAsync("四角");
+        await ExpectSelectedAsync("rect");
+    }
+
+    [Fact]
+    public async Task TabOnTheLastElementLetsTheFocusLeaveWithNothingSelected()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        await WatchAsync(false);
+        await ClickAsync(640, 630);
+        await ExpectSelectedAsync("card");
+
+        await page.Keyboard.PressAsync("Tab");
+        Assert.False(await PreventedAsync());
+        await Expect(Selected()).ToHaveCountAsync(0);
+        Assert.False(await FocusInViewAsync());
+
+        await ClickAsync(70, 180);
+        await ExpectSelectedAsync("pin");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowUp");
+        await ExpectSelectedAsync("frame");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        Assert.False(await PreventedAsync());
+        await Expect(Selected()).ToHaveCountAsync(0);
+        Assert.False(await FocusInViewAsync());
+
+        await ClickAsync(800, 50);
+        await Expect(opened.Sink).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        Assert.False(await PreventedAsync());
+        Assert.False(await FocusInViewAsync());
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Expect(opened.Sink).ToBeFocusedAsync();
+        await Expect(Selected()).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?wait=true")]
+    public async Task TabWhileEditingCommitsTheTextAndThenSelectsTheNextElement(string path)
+    {
+        opened = await app.OpenAsync(path, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(380, 190);
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.TypeAsync("Box");
+        await page.Keyboard.PressAsync("Tab");
+
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='rect'] > text.mussel-diagram-label[data-label='Box']")).ToHaveCountAsync(1);
+        await ExpectSelectedAsync("star2");
+        await Expect(opened.Sink).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task TabWhileEditingSelectsTheNextElementOnlyAfterTheAnswer()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(380, 190);
+        await page.EvaluateAsync(
+            """
+            () => {
+                const proto = DotNet.DotNetObject.prototype;
+                const invoke = proto.invokeMethodAsync;
+                window.holds = [];
+                proto.invokeMethodAsync = function (name, ...args) {
+                    return name === 'CommitTextAsync' ? new Promise((resolve) => window.holds.push(resolve)).then(() => invoke.call(this, name, ...args)) : invoke.call(this, name, ...args);
+                };
+            }
+            """);
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.TypeAsync("Box");
+        await page.Keyboard.PressAsync("Tab");
+
+        await page.WaitForFunctionAsync("() => window.holds.length > 0");
+        await page.WaitForTimeoutAsync(200);
+        await ExpectSelectedAsync("rect");
+        await page.EvaluateAsync("() => window.holds.forEach((resolve) => resolve())");
+        await ExpectSelectedAsync("star2");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='rect'] > text.mussel-diagram-label[data-label='Box']")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task TabWhileEditingSelectsNothingNewWhenTheTextIsRejected()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(380, 190);
+        await opened.RejectCallsAsync("CommitTextAsync");
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.TypeAsync("Box");
+        await page.Keyboard.PressAsync("Tab");
+
+        await page.WaitForFunctionAsync("() => window.rejected.length > 0");
+        await page.WaitForTimeoutAsync(300);
+        await ExpectSelectedAsync("rect");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='rect'] > text.mussel-diagram-label[data-label='四角']")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task TabWhileEditingTheLastElementCommitsTheTextAndLetsTheFocusLeave()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(640, 630);
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.TypeAsync("Last");
+        await page.Keyboard.PressAsync("Tab");
+
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(Selected()).ToHaveCountAsync(0);
+        Assert.False(await FocusInViewAsync());
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='card'] text[data-slot='title']")).ToHaveTextAsync("Last");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task CtrlArrowsGoToALinkedElementFirstAndThenByPosition(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        await WatchAsync(false);
+        await ClickAsync(250, 170);
+
+        await page.Keyboard.PressAsync("Control+ArrowRight");
+        await ExpectSelectedAsync("triangle");
+        Assert.True(await PreventedAsync());
+        await page.Keyboard.PressAsync("Control+ArrowLeft");
+        await ExpectSelectedAsync("star1");
+        await page.Keyboard.PressAsync("Control+ArrowDown");
+        await ExpectSelectedAsync("star2");
+
+        await ClickAsync(380, 190);
+        await page.Keyboard.PressAsync("Control+ArrowUp");
+        await ExpectSelectedAsync("gate");
+        await page.Keyboard.PressAsync("Control+ArrowUp");
+        Assert.False(await PreventedAsync());
+        await ExpectSelectedAsync("gate");
+
+        await ClickAsync(800, 50);
+        await Expect(Selected()).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("Control+ArrowLeft");
+        Assert.True(await PreventedAsync());
+        await ExpectSelectedAsync("star2");
+    }
+
+    [Fact]
+    public async Task CtrlShiftArrowsGoAlongTreeLinksAndThenGroups()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        await WatchAsync(false);
+        await ClickAsync(540, 556);
+        await ExpectSelectedAsync("child2");
+
+        await page.Keyboard.PressAsync("Control+Shift+ArrowUp");
+        await ExpectSelectedAsync("root");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowUp");
+        Assert.False(await PreventedAsync());
+        await page.Keyboard.PressAsync("Control+Shift+ArrowDown");
+        await ExpectSelectedAsync("child1");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowRight");
+        await ExpectSelectedAsync("child2");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowRight");
+        Assert.False(await PreventedAsync());
+        await ExpectSelectedAsync("child2");
+
+        await ClickAsync(250, 170);
+        await page.Keyboard.PressAsync("Control+Shift+ArrowUp");
+        await ExpectSelectedAsync("left");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowUp");
+        await ExpectSelectedAsync("group");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowDown");
+        await ExpectSelectedAsync("gate");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowRight");
+        await ExpectSelectedAsync("left");
+
+        await ClickAsync(200, 170);
+        await ExpectSelectedAsync("pin-star1");
+        await page.Keyboard.PressAsync("Control+Shift+ArrowUp");
+        Assert.False(await PreventedAsync());
+        await ExpectSelectedAsync("pin-star1");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task KeysBringTheSelectedElementIntoViewWithAMargin(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        await ClickAsync(600, 230);
+        await ExpectSelectedAsync("triangle");
+        await WheelAsync(400, 0, false, 1);
+        var start = await ViewAsync();
+        Assert.True((226 * start.Zoom) + start.X < 0);
+
+        await page.Keyboard.PressAsync("Control+ArrowLeft");
+        await ExpectSelectedAsync("star1");
+        var shown = await ViewAsync();
+        Assert.Equal(40, (226 * shown.Zoom) + shown.X, 3);
+        Assert.Equal(start.Y, shown.Y);
+        await page.Keyboard.PressAsync("Control+ArrowRight");
+        await ExpectSelectedAsync("triangle");
+        Assert.Equal(shown, await ViewAsync());
+    }
+
+    [Fact]
+    public async Task TabWhileEditingBringsTheNextElementIntoViewAfterTheAnswer()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        await WheelAsync(200, 0, false, 1);
+        var start = await ViewAsync();
+        await ClickAsync((float)((380 * start.Zoom) + start.X), 190);
+        await ExpectSelectedAsync("rect");
+        await page.Keyboard.PressAsync("F2");
+        await Expect(opened.View.Locator("textarea.mussel-diagram-text-editor")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.TypeAsync("Box");
+        await page.Keyboard.PressAsync("Tab");
+
+        await ExpectSelectedAsync("star2");
+        var shown = await ViewAsync();
+        Assert.Equal(40, (226 * shown.Zoom) + shown.X, 3);
+        Assert.Equal(start.Y, shown.Y);
+    }
+
+    [Fact]
+    public async Task AnElementLargerThanTheViewIsCenteredEvenWhileZooming()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        await ClickAsync(70, 180);
+        await ExpectSelectedAsync("pin");
+
+        await opened.View.EvaluateAsync(
+            """
+            (view) => {
+                const rect = view.getBoundingClientRect();
+                for (let i = 0; i < 6; i++) {
+                    view.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, ctrlKey: true, clientX: rect.left + 400, clientY: rect.top + 300, bubbles: true, cancelable: true }));
+                }
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', code: 'ArrowUp', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+            }
+            """);
+        await ExpectSelectedAsync("frame");
+        await page.WaitForTimeoutAsync(400);
+        var view = await ViewAsync();
+        Assert.True(760 * view.Zoom > view.Width);
+        Assert.True(420 * view.Zoom > view.Height);
+        Assert.Equal(view.Width / 2, (400 * view.Zoom) + view.X, 3);
+        Assert.Equal(view.Height / 2, (230 * view.Zoom) + view.Y, 3);
+    }
+
+    [Fact]
+    public async Task ArrowMovesKeepTheMovedElementInsideTheMargin()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var star = Node("star1");
+        await ClickAsync(250, 170);
+        await ExpectSelectedAsync("star1");
+        await WheelAsync(160, 0, false, 1);
+        var start = await ViewAsync();
+        var left = (226 * start.Zoom) + start.X;
+        Assert.InRange(left, 60, 70);
+
+        for (var i = 1; i <= 4; i++)
+        {
+            await page.Keyboard.PressAsync("ArrowLeft");
+            await Expect(star).ToHaveAttributeAsync("transform", $"translate({226 - (i * 10)},146)");
+            var view = await ViewAsync();
+            Assert.Equal(Math.Max(left - (i * 10), 40), ((226 - (i * 10)) * view.Zoom) + view.X, 3);
+            Assert.Equal(start.Y, view.Y);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TypingStartsEditingTheSelectedElementWithWhatWasTyped(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await Expect(opened.Sink).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", false);
+
+        await page.Keyboard.TypeAsync("Box 2");
+        await Expect(editor).ToHaveValueAsync("Box 2");
+        await Expect(editor).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='Box 2']")).ToHaveCountAsync(1);
+        await Expect(opened.Sink).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+
+        await ClickAsync(640, 630);
+        await ExpectSelectedAsync("card");
+        await page.Keyboard.TypeAsync("T");
+        await Expect(editor).ToHaveValueAsync("T");
+        await Expect(editor).ToHaveAttributeAsync("aria-label", "title");
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(Node("card").Locator("> text.mussel-diagram-label[data-label='T']")).ToHaveCountAsync(0);
+        await Expect(opened.Sink).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task TypingOnALinkEditsItsFirstLabel()
+    {
+        opened = await app.OpenAsync("er", "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var link = opened.View.Locator("g.mussel-diagram-link[data-id='items-order']");
+        var name = link.Locator("> g.mussel-diagram-link-label[data-placement='middle'] text.mussel-diagram-label");
+        var box = await name.BoundingBoxAsync() ?? throw new InvalidOperationException("The label is not shown.");
+        await page.Mouse.ClickAsync(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+        await Expect(link).ToHaveAttributeAsync("data-selected", string.Empty);
+
+        await page.Keyboard.TypeAsync("has");
+        await Expect(editor).ToHaveValueAsync("has");
+        await Expect(editor).ToHaveAttributeAsync("aria-label", "name");
+        await page.Keyboard.PressAsync("Enter");
+
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(name).ToHaveAttributeAsync("data-label", "has");
+    }
+
+    [Fact]
+    public async Task TypingDoesNotStartWhereF2CannotEdit()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(800, 50);
+        await Expect(opened.Sink).ToBeFocusedAsync();
+        await Expect(opened.View).ToHaveCSSAsync("outline-style", "none");
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await page.EvaluateAsync("() => { window.focusMoves = 0; document.addEventListener('focusin', () => window.focusMoves++); }");
+        await page.Keyboard.TypeAsync("ab");
+        await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+        await Expect(opened.View).ToHaveCSSAsync("outline-style", "solid");
+
+        await page.Keyboard.PressAsync("Control+A");
+        await Expect(Selected()).Not.ToHaveCountAsync(0);
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await page.Keyboard.TypeAsync("ab");
+        await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await page.Keyboard.PressAsync("Space");
+        await page.Keyboard.PressAsync("Shift+Space");
+        await page.Keyboard.PressAsync("Shift+Enter");
+        await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(opened.View).ToHaveCSSAsync("outline-style", "solid");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.focusMoves"));
+    }
+
+    [Fact]
+    public async Task SpaceDoesNotStartTypingEvenWithoutPanning()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { if (item && (item.panEnabled === true)) { item.panEnabled = false; } }");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+
+        await page.Keyboard.PressAsync("Space");
+        await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+        await Expect(editor).ToHaveCountAsync(0);
+        await page.Keyboard.TypeAsync("a b");
+        await Expect(editor).ToHaveValueAsync("a b");
+    }
+
+    [Fact]
+    public async Task TypingDoesNotStartInAReadOnlyView()
+    {
+        opened = await app.OpenAsync("lineage", "server");
+        var page = opened.Page;
+        await opened.View.ClickAsync(new() { Position = new() { X = 5, Y = 5 } });
+        await page.Keyboard.PressAsync("Control+ArrowRight");
+        await Expect(Selected()).ToHaveCountAsync(1);
+
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await page.Keyboard.TypeAsync("ab");
+        await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+        await Expect(opened.View.Locator("textarea.mussel-diagram-text-editor")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ACompositionStartsEditingWithItsFirstCharacterAtTheLabel()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var session = await page.Context.NewCDPSessionAsync(page);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+
+        await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await Expect(editor).ToHaveValueAsync("は");
+        var label = await Node("rect").BoundingBoxAsync() ?? throw new InvalidOperationException("The node is not shown.");
+        var box = await editor.BoundingBoxAsync() ?? throw new InvalidOperationException("The editor is not shown.");
+        Assert.InRange(box.X + (box.Width / 2), label.X, label.X + label.Width);
+        Assert.InRange(box.Y + (box.Height / 2), label.Y, label.Y + label.Height);
+        await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "はこ", ["selectionStart"] = 2, ["selectionEnd"] = 2 });
+        await session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "箱" });
+        await Expect(editor).ToHaveValueAsync("箱");
+        await page.WaitForTimeoutAsync(100);
+        await page.Keyboard.PressAsync("Enter");
+
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='箱']")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task KeysTypedWhileAWaitCommitAwaitsItsAnswerGoInAfterTheAnswer()
+    {
+        opened = await app.OpenAsync("?wait=true", "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var session = await page.Context.NewCDPSessionAsync(page);
+        await HoldAsync("CommitTextAsync");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+
+        await page.Keyboard.TypeAsync("Box");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(editor).ToHaveAttributeAsync("data-pending", string.Empty);
+        await page.Keyboard.TypeAsync("Cap");
+        await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await Expect(editor).ToHaveValueAsync("Box");
+        await page.EvaluateAsync("() => window.held.shift()()");
+
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='Box']")).ToHaveCountAsync(1);
+        await Expect(editor).ToHaveValueAsync("Cap");
+        await Expect(editor).Not.ToHaveAttributeAsync("data-pending", string.Empty);
+        await page.Keyboard.PressAsync("Enter");
+        await page.EvaluateAsync("() => window.held.shift()()");
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='Cap']")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TypingWaitsForTheSelectionWhenTheAppDecidesWhetherTextCanBeEdited(bool allowed)
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync($$"""(item) => { for (const command of Array.isArray(item) ? item : []) { if (command && (command.name === 'EditText')) { command.appCanExecute = true; command.enabled = command.enabled && {{(allowed ? "true" : "false")}}; } } }""");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await HoldAsync("OnSelectionChangedAsync");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await page.Keyboard.TypeAsync("Box");
+        await Expect(editor).ToHaveCountAsync(0);
+        await page.EvaluateAsync("() => window.held.splice(0).forEach((release) => release())");
+
+        if (allowed)
+        {
+            await Expect(editor).ToHaveValueAsync("Box");
+        }
+        else
+        {
+            await page.WaitForTimeoutAsync(300);
+            await Expect(editor).ToHaveCountAsync(0);
+            await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+            await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+        }
+    }
+
+    [Fact]
+    public async Task ACompositionWhileTheMouseIsDownLeavesNothingBehind()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var session = await page.Context.NewCDPSessionAsync(page);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        var box = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        await page.Mouse.MoveAsync(box.X + 380, box.Y + 190);
+        await page.Mouse.DownAsync();
+
+        await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "葉" });
+        await page.Mouse.UpAsync();
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(opened.Sink).ToHaveValueAsync(string.Empty);
+
+        await page.Keyboard.TypeAsync("x");
+        await Expect(editor).ToHaveValueAsync("x");
+    }
+
+    [Fact]
+    public async Task KeptKeysAreDroppedWhenAnotherElementIsSelectedBeforeTheAnswer()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const command of Array.isArray(item) ? item : []) { if (command && (command.name === 'EditText')) { command.appCanExecute = true; } } }");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await HoldAsync("OnSelectionChangedAsync");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await page.Keyboard.TypeAsync("Box");
+        await ClickAsync(250, 170);
+        await ExpectSelectedAsync("star1");
+        await page.EvaluateAsync("() => window.held.splice(0).forEach((release) => release())");
+
+        await page.WaitForTimeoutAsync(300);
+        await Expect(editor).ToHaveCountAsync(0);
+        await page.Keyboard.TypeAsync("S");
+        await Expect(editor).ToHaveValueAsync("S");
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='四角']")).ToHaveCountAsync(1);
+    }
+
+    private ILocator Node(string id) => opened!.View.Locator($"g.mussel-diagram-node[data-id='{id}']");
+
+    private async Task<ViewState> ViewAsync()
+    {
+        var values = await opened!.View.EvaluateAsync<double[]>(
+            """
+            (view) => {
+                const matrix = view.querySelector('svg.mussel-diagram-canvas > g.mussel-diagram-viewport').transform.baseVal.consolidate().matrix;
+                return [matrix.e, matrix.f, matrix.a, view.clientWidth, view.clientHeight];
+            }
+            """).ConfigureAwait(true);
+        return new ViewState(values[0], values[1], values[2], values[3], values[4]);
+    }
+
+    private async Task WheelAsync(double x, double y, bool ctrl, int times)
+    {
+        var viewport = opened!.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var before = await viewport.GetAttributeAsync("transform").ConfigureAwait(true);
+        await opened.View.EvaluateAsync(
+            """
+            (view, { x, y, ctrl, times }) => {
+                const rect = view.getBoundingClientRect();
+                for (let i = 0; i < times; i++) {
+                    view.dispatchEvent(new WheelEvent('wheel', { deltaX: x, deltaY: y, ctrlKey: ctrl, clientX: rect.left + 400, clientY: rect.top + 300, bubbles: true, cancelable: true }));
+                }
+            }
+            """,
+            new { x, y, ctrl, times }).ConfigureAwait(true);
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", before ?? string.Empty).ConfigureAwait(true);
+    }
+
+    private ILocator Selected() => opened!.View.Locator(".mussel-diagram-node[data-selected], .mussel-diagram-group[data-selected], .mussel-diagram-link[data-selected]");
+
+    private async Task ExpectSelectedAsync(string id)
+    {
+        await Expect(opened!.View.Locator($"[data-id='{id}'][data-selected]")).ToHaveCountAsync(1).ConfigureAwait(true);
+        await Expect(Selected()).ToHaveCountAsync(1).ConfigureAwait(true);
+    }
+
+    private Task<bool> FocusInViewAsync() => opened!.Page.EvaluateAsync<bool>("() => document.querySelector('.mussel-diagram').contains(document.activeElement)");
+
+    private async Task WatchAsync(bool hold) =>
+        await opened!.Page.EvaluateAsync(
+            """
+            hold => {
+                const proto = DotNet.DotNetObject.prototype;
+                const invoke = proto.invokeMethodAsync;
+                window.commits = [];
+                window.holds = [];
+                proto.invokeMethodAsync = function (name, ...args) {
+                    if (name !== 'CommitMoveAsync') {
+                        return invoke.call(this, name, ...args);
+                    }
+                    window.commits.push([args[0], args[1], args[2], args[10], args[11]]);
+                    return hold ? new Promise((resolve) => window.holds.push(resolve)).then(() => invoke.call(this, name, ...args)) : invoke.call(this, name, ...args);
+                };
+                window.lastKey = null;
+                window.addEventListener('keydown', (e) => { window.lastKey = { key: e.key, prevented: e.defaultPrevented }; });
+            }
+            """,
+            hold).ConfigureAwait(true);
+
+    private async Task HoldAsync(string method) =>
+        await opened!.Page.EvaluateAsync(
+            """
+            method => {
+                const proto = DotNet.DotNetObject.prototype;
+                const invoke = proto.invokeMethodAsync;
+                window.held = [];
+                proto.invokeMethodAsync = function (name, ...args) {
+                    const call = () => invoke.call(this, name, ...args);
+                    return name === method ? new Promise((resolve) => window.held.push(() => resolve(call()))) : call();
+                };
+            }
+            """,
+            method).ConfigureAwait(true);
+
+    private Task<string> CommitsAsync() => opened!.Page.EvaluateAsync<string>("() => JSON.stringify(window.commits)");
+
+    private Task<bool> PreventedAsync() => opened!.Page.EvaluateAsync<bool>("() => window.lastKey.prevented");
+
+    private async Task ClickAsync(float x, float y)
+    {
+        var box = await opened!.View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
+        await opened.Page.Mouse.ClickAsync(box.X + x, box.Y + y).ConfigureAwait(true);
+    }
+
+    private async Task<bool> PressAndSeeWhetherStoppedAsync(string key)
+    {
+        var page = opened!.Page;
+        await page.EvaluateAsync(
+            """
+            () => {
+                window.seenKey = null;
+                if (!window.watchingKeys) {
+                    window.watchingKeys = true;
+                    window.addEventListener('keydown', (e) => {
+                        if (e.key.startsWith('Arrow')) {
+                            setTimeout(() => { window.seenKey = e.defaultPrevented; });
+                        }
+                    }, true);
+                }
+            }
+            """).ConfigureAwait(true);
+        await page.Keyboard.PressAsync(key).ConfigureAwait(true);
+        await page.WaitForFunctionAsync("() => window.seenKey !== null").ConfigureAwait(true);
+        return await page.EvaluateAsync<bool>("() => window.seenKey").ConfigureAwait(true);
+    }
+
+    private async Task<SamplePage> OpenOnAMacAsync()
+    {
+        var page = await app.OpenBlankAsync().ConfigureAwait(true);
+        await page.Page.AddInitScriptAsync("Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' });").ConfigureAwait(true);
+        await page.Page.GotoAsync($"{app.BaseAddress}render-mode/server?redirect=%2F").ConfigureAwait(true);
+        await page.WaitForDiagramAsync().ConfigureAwait(true);
+        return page;
+    }
+
+    private async Task<SamplePage> OpenWithScriptArgumentsChangedAsync(string change)
+    {
+        var page = await app.OpenBlankAsync().ConfigureAwait(true);
+        await page.Page.AddInitScriptAsync(
+            $$"""
+            (() => {
+                const change = {{change}};
+                const parse = JSON.parse;
+                JSON.parse = function (text, reviver) {
+                    const value = parse.call(this, text, reviver);
+                    for (const item of Array.isArray(value) ? value : []) {
+                        if (item && (typeof item === 'object')) {
+                            change(item);
+                        }
+                    }
+                    return value;
+                };
+            })();
+            """).ConfigureAwait(true);
+        await page.Page.GotoAsync($"{app.BaseAddress}render-mode/server?redirect=%2F").ConfigureAwait(true);
+        await page.WaitForDiagramAsync().ConfigureAwait(true);
+        return page;
+    }
+
+    private readonly record struct ViewState(double X, double Y, double Zoom, double Width, double Height);
+}

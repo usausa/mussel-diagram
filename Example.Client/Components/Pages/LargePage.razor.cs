@@ -42,9 +42,8 @@ public sealed partial class LargePage
 
     private string CountText => matches.Count > 0 ? String.Create(CultureInfo.InvariantCulture, $"{current + 1} / {matches.Count}") : (String.IsNullOrWhiteSpace(query) ? string.Empty : "0");
 
-    private void OnQuery(ChangeEventArgs e)
+    private void Search()
     {
-        query = e.Value as string ?? string.Empty;
         var text = query.Trim();
         var snapshot = diagram.Snapshot;
         matches = text.Length == 0

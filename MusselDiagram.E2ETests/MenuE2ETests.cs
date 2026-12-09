@@ -38,7 +38,7 @@ public sealed class MenuE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         Assert.InRange(box.Y, y - 8, y + 8);
         await Menu.Locator("[data-command='Delete']").ClickAsync();
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1']")).ToHaveCountAsync(0);
-        await Expect(opened.View).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -80,7 +80,7 @@ public sealed class MenuE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await page.Keyboard.PressAsync("Escape");
         await Expect(Menu).ToHaveCountAsync(0);
         await Expect(rect).ToHaveCountAsync(1);
-        await Expect(opened.View).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
 
         await page.Keyboard.PressAsync("ContextMenu");
         await Expect(Menu.Locator("[data-command='Cut']")).ToBeFocusedAsync();

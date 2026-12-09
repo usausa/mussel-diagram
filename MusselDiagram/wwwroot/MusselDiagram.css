@@ -76,7 +76,8 @@
     outline: none;
 }
 
-.mussel-diagram:focus-visible {
+.mussel-diagram:focus-visible,
+.mussel-diagram[data-focus-ring] {
     outline: 2px solid var(--mussel-diagram-selection-color);
     outline-offset: -2px;
 }
@@ -643,6 +644,27 @@
     visibility: hidden;
 }
 
+.mussel-diagram-sink {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    box-sizing: content-box;
+    margin: 0;
+    padding: 0 2px;
+    overflow: hidden;
+    resize: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+    line-height: 1.2;
+    white-space: pre-wrap;
+    outline: none;
+    pointer-events: none;
+}
+
 .mussel-diagram-text-editor {
     position: absolute;
     z-index: 3;
@@ -654,9 +676,11 @@
     border: 1px solid var(--mussel-diagram-selection-color);
     background-color: var(--mussel-tooltip-background, #ffffff);
     color: var(--mussel-tooltip-text, #1f2328);
+    caret-color: auto;
     line-height: 1.2;
     white-space: pre-wrap;
     outline: none;
+    pointer-events: auto;
     user-select: text;
 }
 

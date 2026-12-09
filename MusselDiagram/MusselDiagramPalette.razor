@@ -1,50 +1,53 @@
 @using Microsoft.AspNetCore.Components.Web.Virtualization
 
-<div @ref="root" @attributes="AdditionalAttributes" class="@RootClass">
-    <input class="mussel-diagram-palette-search" type="search" placeholder="@View.Options.SearchPlaceholder" aria-label="@View.Options.SearchPlaceholder" value="@query" @oninput="OnSearch" />
-    <div class="mussel-diagram-palette-list" role="listbox">
-        @if (rows.Count == 0)
-        {
-            <div class="mussel-diagram-palette-empty">@View.Options.NoMatches</div>
-        }
-        else
-        {
-            <Virtualize Items="rows" ItemSize="RowHeight" Context="row">
-                @if (row.Type is null)
-                {
-                    <button type="button" class="mussel-diagram-palette-header" aria-expanded="@(row.Open ? "true" : "false")" @onclick="() => Toggle(row.Category)">@row.Label</button>
-                }
-                else
-                {
-                    <div class="mussel-diagram-palette-item" role="option" title="@TitleOf(row)" data-mussel-type="@row.Type.Name" data-disabled="@(Disabled ? string.Empty : null)">
-                        <svg class="mussel-diagram-palette-icon" viewBox="0 0 24 24" aria-hidden="true">
-                            @if (row.Icon is not null)
-                            {
-                                @PaletteIconOf(row.Icon)
-                            }
-                            else
-                            {
-                                switch (row.Shape)
+@if (View is { } view)
+{
+    <div @ref="root" @attributes="AdditionalAttributes" class="@RootClass">
+        <input class="mussel-diagram-palette-search" type="search" placeholder="@view.Options.SearchPlaceholder" aria-label="@view.Options.SearchPlaceholder" @bind="query" @bind:event="oninput" @bind:after="Build" />
+        <div class="mussel-diagram-palette-list" role="listbox">
+            @if (rows.Count == 0)
+            {
+                <div class="mussel-diagram-palette-empty">@view.Options.NoMatches</div>
+            }
+            else
+            {
+                <Virtualize Items="rows" ItemSize="RowHeight" Context="row">
+                    @if (row.Type is null)
+                    {
+                        <button type="button" class="mussel-diagram-palette-header" aria-expanded="@(row.Open ? "true" : "false")" @onclick="() => Toggle(row.Category)">@row.Label</button>
+                    }
+                    else
+                    {
+                        <div class="mussel-diagram-palette-item" role="option" title="@TitleOf(row)" data-mussel-type="@row.Type.Name" data-disabled="@(Disabled ? string.Empty : null)">
+                            <svg class="mussel-diagram-palette-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                @if (row.Icon is not null)
                                 {
-                                    case DiagramShape.Ellipse:
-                                        <ellipse class="mussel-diagram-palette-shape" style="@row.Style" cx="12" cy="12" rx="@Number(row.Box.Width / 2)" ry="@Number(row.Box.Height / 2)" />
-                                        break;
-                                    case DiagramShape.Diamond:
-                                        <polygon class="mussel-diagram-palette-shape" style="@row.Style" points="@DiamondPoints(row.Box)" />
-                                        break;
-                                    case DiagramShape.Path when row.Path is not null:
-                                        <path class="mussel-diagram-palette-shape mussel-diagram-shape-path" style="@row.Style" d="@row.Path" transform="@PathTransform(row.Box)" />
-                                        break;
-                                    default:
-                                        <rect class="mussel-diagram-palette-shape" style="@row.Style" x="@Number(row.Box.X)" y="@Number(row.Box.Y)" width="@Number(row.Box.Width)" height="@Number(row.Box.Height)" />
-                                        break;
+                                    @PaletteIconOf(view, row.Icon)
                                 }
-                            }
-                        </svg>
-                        <span class="mussel-diagram-palette-name">@row.Label</span>
-                    </div>
-                }
-            </Virtualize>
-        }
+                                else
+                                {
+                                    switch (row.Shape)
+                                    {
+                                        case DiagramShape.Ellipse:
+                                            <ellipse class="mussel-diagram-palette-shape" style="@row.Style" cx="12" cy="12" rx="@Number(row.Box.Width / 2)" ry="@Number(row.Box.Height / 2)" />
+                                            break;
+                                        case DiagramShape.Diamond:
+                                            <polygon class="mussel-diagram-palette-shape" style="@row.Style" points="@DiamondPoints(row.Box)" />
+                                            break;
+                                        case DiagramShape.Path when row.Path is not null:
+                                            <path class="mussel-diagram-palette-shape mussel-diagram-shape-path" style="@row.Style" d="@row.Path" transform="@PathTransform(row.Box)" />
+                                            break;
+                                        default:
+                                            <rect class="mussel-diagram-palette-shape" style="@row.Style" x="@Number(row.Box.X)" y="@Number(row.Box.Y)" width="@Number(row.Box.Width)" height="@Number(row.Box.Height)" />
+                                            break;
+                                    }
+                                }
+                            </svg>
+                            <span class="mussel-diagram-palette-name">@row.Label</span>
+                        </div>
+                    }
+                </Virtualize>
+            }
+        </div>
     </div>
-</div>
+}

@@ -201,6 +201,7 @@ internal static class ScriptTables
             Group = isGroup,
             Overlay = group?.Kind == DiagramGroupKind.Overlay,
             Content = group?.Sizing == DiagramGroupSizing.Content,
+            Arranged = group?.Arrangement is not null,
             Padding = group is null ? null : [group.Padding.Left, group.Padding.Top, group.Padding.Right, group.Padding.Bottom],
             W = type.Size.Width,
             H = type.Size.Height,

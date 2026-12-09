@@ -11,6 +11,8 @@ public sealed class ParityTests
 {
     private static readonly double[] Grids = [0, 10, 15];
 
+    private static readonly string[] SelectNames = ["parent", "child", "previous", "next", "left", "right", "up", "down"];
+
     private static readonly (DiagramLinkLabelPlacement Placement, double Distance)[] LabelPlaces =
     [
         (DiagramLinkLabelPlacement.Source, 12),
@@ -150,6 +152,7 @@ public sealed class ParityTests
         }
 
         var moves = Moves();
+        var selects = Selects();
         var data = new JsonObject
         {
             ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, index)).GetRawText()),
@@ -159,7 +162,8 @@ public sealed class ParityTests
             ["numbers"] = numbers,
             ["searches"] = searches,
             ["previews"] = previews,
-            ["moves"] = moves
+            ["moves"] = moves,
+            ["selects"] = selects
         };
         var file = Path.Combine(Path.GetTempPath(), $"mussel-diagram-parity-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(file, data.ToJsonString(), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -179,6 +183,9 @@ public sealed class ParityTests
             Assert.Contains(rules, x => (string?)x?["expected"] == "cycle");
             Assert.Contains(searches, x => x?["expected"]?.AsArray().Count == 2);
             Assert.Contains(moves["cases"]!.AsArray(), x => x?["expected"]?.AsArray().Count == 6);
+            var values = selects["cases"]!.AsArray().SelectMany(static x => x!["expected"]!.AsObject()).Select(static x => $"{x.Key}={x.Value!.GetValue<bool>()}").ToHashSet(StringComparer.Ordinal);
+            Assert.Equal(SelectNames.Select(static x => $"{x}=True").Concat(SelectNames.Select(static x => $"{x}=False")).Order(StringComparer.Ordinal), values.Order(StringComparer.Ordinal));
+            Assert.Contains(selects["readings"]!.AsArray(), x => x!["swapped"]!.GetValue<bool>());
         }
         finally
         {
@@ -227,6 +234,112 @@ public sealed class ParityTests
             ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, diagram.Index)).GetRawText()),
             ["cases"] = cases
         };
+    }
+
+    private static JsonObject Selects()
+    {
+        var schema = new DiagramSchema
+        {
+            NodeTypes = [new DiagramNodeType { Name = "topic" }, new DiagramNodeType { Name = "gate", Size = new DiagramSize(40, 40), Attachable = true }],
+            GroupTypes = [new DiagramGroupType { Name = "area" }],
+            LinkTypes = [new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "arrow" }]
+        };
+        var diagram = new Diagram(schema);
+        diagram.Add(new DiagramGroup { Id = "area", Type = "area", Bounds = new DiagramRect(600, 0, 400, 300) });
+        diagram.Add(new DiagramGroup { Id = "inner", Type = "area", Bounds = new DiagramRect(820, 140, 160, 140), ParentId = "area" });
+        foreach (var (id, x, y, parent) in new[] { ("a", 0d, 0d, null), ("b", 200d, 0d, null), ("c", 400d, 30d, null), ("d", 0d, 300d, null), ("e", 0d, 600d, null), ("lock", 200d, 600d, null), ("in1", 640d, 40d, "area"), ("in2", 800d, 40d, "area"), ("in3", 640d, 180d, "area"), ("deep", 850d, 180d, "inner"), ("out", 1100d, 100d, "area"), ("far", 1400d, 500d, null) })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = "topic", Bounds = new DiagramRect(x, y, 100, 50), ParentId = parent, Locked = id == "lock" });
+        }
+
+        diagram.Add(new DiagramNode { Id = "ghost", Type = "topic", Bounds = new DiagramRect(-1000, 300, 100, 50), Permissions = DiagramPermissions.None });
+        diagram.Add(new DiagramNode { Id = "gw", Type = "gate", Bounds = new DiagramRect(0, 0, 40, 40), ParentId = "area", Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
+        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("ac", "branch", "a", "c"), ("bin2", "branch", "b", "in2"), ("ad", "arrow", "a", "d"), ("de", "arrow", "d", "e"), ("cfar", "arrow", "c", "far"), ("dghost", "branch", "d", "ghost") })
+        {
+            diagram.Connect(new DiagramLink { Id = id, Type = type, Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) });
+        }
+
+        var snapshot = diagram.Snapshot;
+        var index = diagram.Index;
+        var selections = snapshot.Groups.Concat<DiagramElement>(snapshot.Nodes).Concat(snapshot.Links).Select(static x => new[] { x.Id }).ToList();
+        selections.AddRange([["ab", "c"], ["d", "a"], ["ghost"], ["missing"]]);
+        var cases = new JsonArray();
+        foreach (var selection in selections)
+        {
+            AddSelect(cases, snapshot, index, selection, default);
+        }
+
+        foreach (var center in new[] { new DiagramPoint(-100, -100), new DiagramPoint(50, 25), new DiagramPoint(700, 400), new DiagramPoint(2000, 1000), new DiagramPoint(1450, 525) })
+        {
+            AddSelect(cases, snapshot, index, [], center);
+        }
+
+        var readings = new JsonArray();
+        var seed = 12345u;
+        for (var set = 0; set < 60; set++)
+        {
+            var items = new List<(string Id, DiagramPoint Center)>();
+            for (var i = 0; i < 8; i++)
+            {
+                seed = (seed * 1103515245u) + 12345u;
+                var x = (seed >> 8) % 400;
+                seed = (seed * 1103515245u) + 12345u;
+                var y = (seed >> 8) % 300;
+                items.Add(($"n{i}", new DiagramPoint(x, y)));
+            }
+
+            var order = KeySelection.ReadingOrder(items);
+            readings.Add(new JsonObject
+            {
+                ["items"] = new JsonArray([.. items.Select(static x => new JsonObject { ["id"] = x.Id, ["x"] = x.Center.X, ["y"] = x.Center.Y })]),
+                ["expected"] = new JsonArray([.. order.Select(static x => JsonValue.Create(x))]),
+                ["swapped"] = Swapped(order, items)
+            });
+        }
+
+        return new JsonObject
+        {
+            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, index)).GetRawText()),
+            ["cases"] = cases,
+            ["readings"] = readings
+        };
+    }
+
+    private static void AddSelect(JsonArray cases, DiagramSnapshot snapshot, SchemaIndex index, string[] selection, DiagramPoint center)
+    {
+        var (previous, next) = KeySelection.Siblings(snapshot, index, selection);
+        cases.Add(new JsonObject
+        {
+            ["selection"] = new JsonArray([.. selection.Select(static x => JsonValue.Create(x))]),
+            ["center"] = new JsonObject { ["x"] = center.X, ["y"] = center.Y },
+            ["expected"] = new JsonObject
+            {
+                ["parent"] = KeySelection.CanSelectParent(snapshot, index, selection),
+                ["child"] = KeySelection.CanSelectFirstChild(snapshot, index, selection),
+                ["previous"] = previous,
+                ["next"] = next,
+                ["left"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Left),
+                ["right"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Right),
+                ["up"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Top),
+                ["down"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Bottom)
+            }
+        });
+    }
+
+    private static bool Swapped(List<string> order, IEnumerable<(string Id, DiagramPoint Center)> items)
+    {
+        var centers = items.ToDictionary(static x => x.Id, static x => x.Center, StringComparer.Ordinal);
+        for (var i = 1; i < order.Count; i++)
+        {
+            var before = centers[order[i - 1]];
+            var current = centers[order[i]];
+            if ((Math.Abs(current.Y - before.Y) < 100) && (current.X < before.X))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static JsonObject Route(DiagramSnapshot snapshot, SchemaIndex index, DiagramLinkEnd source, DiagramLinkEnd target, DiagramLinkType type, double grid)

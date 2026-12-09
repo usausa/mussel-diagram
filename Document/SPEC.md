@@ -35,7 +35,7 @@ The behaviour of the diagram. Parameters, types, theme variables and limits are 
 | Pressed | Pressed, but not moved past the threshold. Neither the model nor the display changes | Pressing an element, a port, the background or a palette item |
 | Dragging | The browser moves a preview: a move, a resize, a connection, a drop from the palette, a box selection, a pan or a pinch | Moving past the threshold |
 | Awaiting commit | The commit is sent and the view waits for C#. Only with `Wait`; with `Optimistic` the view returns to idle at once | Release |
-| Text editing | A label is edited in place | Double-click, F2, Enter |
+| Text editing | A label is edited in place | Double-click, F2, Enter, typing |
 
 Esc or a lost pointer capture during a drag returns to idle without changing the model.
 
@@ -53,12 +53,12 @@ With `MusselDiagram.Core` alone, a server, a worker or a command-line tool can c
 | `MusselDiagramView` | The view. It draws the diagram and handles selection, moving, connecting, panning and zooming |
 | `MusselDiagramPalette` | The palette. It lists the types that can be placed and drags them onto the view |
 | `DiagramCommandRegistry` | The command registry. Not a visual component. It holds the named operations and whether each is enabled |
-| `MusselDiagramDragSource` | Wraps an HTML element of the app so that a drag into the view can start from it (Palette) |
+| `MusselDiagramDragSource` | Wraps an HTML element of the app so that a drag into the view under the pointer can start from it (Palette) |
 
 Each is used on its own.
 
 - A view works alone. Without a palette, the app adds elements through the API
-- A palette places into the one view passed as its parameter. It can be anywhere on the page, and drags start outside the view
+- A palette places into the one view passed as its parameter. A drag source takes no view and places into the view under the pointer. Both can be anywhere on the page, and drags start outside the view
 - Each view has a command registry. The keys of the view and the toolbar and menus of the app run the same commands. There are no toolbar, menu or property panel components; the view reports a menu that is asked for and places a template of the app beside the selection (Selection and moving)
 - A `ReadOnly` view takes no editing operations (move, resize, connect, delete, drop, text editing). Panning, zooming, selection, hover and tooltips stay. All but hover can be turned off with their `…Enabled`
 
@@ -580,9 +580,35 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 
 ### Keys
 
-- The view takes keys only when it has the focus. Pressing the view gives it the focus
+- The view takes keys only when it has the focus. The focus of the view is in a transparent input inside it (the resident input), and the root has `tabindex="-1"`. The input is the only stop of the view in the Tab order of the page, at the place of the root. Pressing the view gives the input the focus. On touch, the root takes the focus instead, so that selecting does not open the on-screen keyboard
+- The resident input lies at the first editable slot of the selected element, and becomes the text editor when typing starts (Commands and keys)
+- While the diagram has the focus, keys it does not use (arrows toward where nothing can move or with nothing selected, PageUp, PageDown, Home, End and Space) are not stopped and reach the app, but the page does not scroll
+- With a selection, the back and forward keys of the browser (Alt+Left and Alt+Right on Windows, ⌘+Left and ⌘+Right on Mac) are stopped, even when their commands are disabled. In the text editor, only Alt+Left and Alt+Right on Windows are stopped (⌘+Left and ⌘+Right on Mac go to the start and the end of the line)
 - During text editing, and when an input in a template has the focus, the keys used for typing go to the input and are not commands (Commands and keys)
 - Which key runs which command is in Commands and keys
+
+### Moving with keys
+
+- The arrow keys move the selected elements in their direction, Shift+arrows by a large step, and Alt+arrows by 1 px whatever the grid
+- With `SnapToGrid` on and `GridSize` above 0, an arrow moves to the next grid line in its direction (one cell from a line, or onto the line from off it), and Shift+arrow to the fifth line. The point put on the grid is that of a drag: the center of a node, or the top left of a group, of the first moving element in the order of selection. Without a grid, the steps are 1 px and 10 px. The same offset moves the whole selection, nothing snaps to other elements, and guides show only for an exact match (never with Alt)
+- Each press moves the elements at once, and 400 ms after the last press the sum is committed as one move (one `Moving` and `Moved`, one undo step). Another key, a pointer press, a selection change or the focus leaving the view commits it first. A rejection moves everything back. With `Wait`, the arrows are stopped until the answer
+- With more moving elements than `LivePreviewLimit`, only the frame of their bounds moves, as in a drag
+- A direction in which nothing can move disables its commands, and the keys are not stopped. Elements that cannot move (lock, permissions) stay, and when no selected element can move, the commands are disabled. With an element of a type with `MoveAxis` in the selection, the arrows off its axis are disabled. An element that stays inside its parent stops at the inner edge, without a rejection. The children of a group with `Arrangement`, a selection of links only, a read-only view, `MoveEnabled` off and an empty selection disable them
+- The parent never changes: there is no nesting into groups, no splicing into links and no drop target look, and `ParentChanged` is always false. Elements that follow along tree links move as in a drag
+- A node on a frame that is the only selected element slides along its side (only the arrows along that side) and stops at the corners. Selected with others, it moves only with its parent
+- When a move pushes the bounds of the selection out of a 40 px margin inside the edges of the view, the view follows by the amount pushed out. What was already outside the margin, and moves inward, do not move the view
+
+### Selecting with keys
+
+- The selection is the focus. A key that selects changes the selection and raises `SelectionChanged`, and the selection frame shows where the focus is. The selected element can then be moved, edited and deleted at once
+- Elements that cannot be selected (without the `Select` permission) are skipped, and locked elements are not. With `SelectionEnabled` off, all of these are disabled
+- Tab and Shift+Tab select the next and the previous element, only while something is selected. With nothing selected they are disabled and the key goes to the browser, so tabbing through the view selects nothing. Tab on the last element (Shift+Tab on the first) clears the selection and moves the focus out of the view
+- The Tab order is the reading order among siblings (rows by vertical position, left to right in a row, by ID at the same position), and goes into groups: a group, its children, then its next sibling. A link is placed by its middle (the midpoint of the centers of its end elements), inside the nearest group common to both ends. The inside of a group that cannot be selected is still visited
+- Ctrl+arrows select the neighbor in that direction. First the elements linked directly (any link type and direction) within 45° (the side offset, with sizes taken into account, at most the forward distance) are looked at, otherwise all nodes and groups. Either way, only elements whose center is beyond the edge of the current element count, and the smallest forward distance + (1.5 × side offset)² ÷ forward distance wins. It is measured between centers; when the sizes differ, the larger element is measured as if it had the size of the smaller one, at its side toward the other. Within 10% (at least 1), linked elements prefer the targets of outgoing links, then the sources of incoming links, then the one nearer the center line (within 1 px counts the same), then the reading order; all elements prefer the one nearer the center line, then the reading order. Ancestors and descendants of the current element are never chosen
+- With nothing selected, Ctrl+arrows look among all nodes and groups from the middle of the view, as a point of size 0. With several elements selected, they start from the first selected node or group. With only links selected, they start from the middle of the first selected link, and its two ends count as the linked elements. With no candidate in that direction, the command is disabled
+- Ctrl+Shift+Up selects the parent, Ctrl+Shift+Down the first child, and Ctrl+Shift+Left and Right the previous and the next sibling. The parent is the source of the incoming tree link (the first in the order of links when there are several), otherwise the containing group. The child comes from the targets of tree links when one of them can be selected, otherwise from the children of the group, nodes on its frame included. Siblings are the children of the same parent, and elements without a parent are siblings at the top level. Children and siblings follow the reading order of Tab. At the ends the commands are disabled; they do not wrap. With several elements selected, they start from the first selected node or group. With only links selected, they are disabled
+- When a key selects an element (also when the command runs from C#) that is not inside a 40 px margin from the edges of the view, the view moves just enough to bring it in, and centers it along an axis where it does not fit with the margin. A node or a group is measured by its frame, and a link by the bounds of its end elements, without labels. Then `ViewportChanged` is raised
+- During text editing, Tab and Shift+Tab commit the text and, once the commit is answered, select the next or the previous element without editing it. On the last element (the first for Shift+Tab), the focus leaves the view and the text is committed
 
 ### Inputs in templates
 
@@ -785,7 +811,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 
 ### List and categories
 
-- The items come from the schema of the diagram of the view passed as a parameter (`View`), and are built again when the schema changes
+- The items come from the schema of the diagram of the view passed as a parameter (`View`), and are built again when the schema changes. Nothing is drawn while `View` is null
 - There is one item per type, for node and tree group types. Which types appear is in Palette filtering (Types and rules). Link types are chosen with the `LinkType` of the view, and shared item types never appear
 - An item shows the icon of the type (otherwise a small version of its shape, with the proportions of the default size of the type in an 18 × 12 box, at least 2 px thick) and the display name. A display name that does not fit is shortened, with the full text in `title`
 - When the type has a description (`Description`, plain text), `title` has it on the line after the display name. An empty description, or one of only spaces, counts as none
@@ -821,7 +847,8 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - Adding is one change, which includes splicing into a link. `Dropping` and `Dropped` report the type, the position, the parent, the value and the link spliced into, before and after. Before, `Cancel` stops it and a reason can be returned (Commit and validation)
 - A placed group does not take the elements under it as children
 - Auto-scrolling at the edges, Esc and a second finger work as for moving (Selection and moving), and after Esc and a second finger the icon moves back as well. Auto-scrolling starts once the pointer has been inside the view away from its edges
-- With reduced motion (Accessibility), when the item is no longer shown, when the diagram is replaced and when the view goes away, the icon goes away at once without moving back
+- With reduced motion (Accessibility), when the item is no longer shown and when the palette or the drag source goes away, the icon goes away at once without moving back
+- When the diagram is replaced during a drag, the view lets the drag go, the icon keeps following the pointer, and the view takes the drag again at the next move. When the view goes away, it lets the drag go in the same way
 - Placing by click, placing repeatedly, and dropping files, images and text from the OS are planned for the next version
 
 ### Parent and where an element can be placed
@@ -877,9 +904,11 @@ A small list that opens over the view to find and choose a type. It has a search
 
 ### External drag sources
 
-- Wrapping an HTML element of the app in `MusselDiagramDragSource` lets a drag start from it, as from a palette item. Its parameters are the view, the type and a value (a string)
+- Wrapping an HTML element of the app in `MusselDiagramDragSource` lets a drag start from it, as from a palette item. Its parameters are the type and a value (a string); it takes no view
+- The view under the pointer takes the drag, again each time the pointer enters it, so one drag source places into any view. A view that does not register the type, is read-only, has `DropEnabled` off or awaits an answer does not take it: over it, the not-allowed cursor shows, the icon stays, and a release adds nothing and sends the icon back. A view that awaited an answer takes the drag at a move after the answer
+- When a view takes the drag, it commits its text editing and closes its type picker
 - The value goes to `Dropping`, `Dropped` and the function that makes the label and data of the placed element (Placing), for example to make an element from a row of a table of the app
-- Palette items work the same way
+- Palette items work the same way, and only the view of the palette takes them. When that view does not take the drag, it does not start
 
 ### Importing icon sets
 
@@ -1059,12 +1088,12 @@ A command is a named operation in the command registry of a view (`DiagramComman
 - A key is written as modifiers (Ctrl, Alt, Shift) and a key joined with `+` (`Ctrl+Shift+Z`). On Mac, Ctrl means ⌘ and Alt means Option. A key pressed with the Control key of a Mac or with the Windows key matches no command
 - A key belongs to one command only. The last assignment wins
 - JS matches the keys, and stops (`preventDefault`) and runs only the keys of enabled commands. The keys of disabled commands go to the browser
-- While a command, a commit or a click on a badge is still on its way to C#, the keys of registered commands are held. They run in order once C# has answered, or after 60 seconds without an answer, if the command is enabled then. A selection change on its way (for up to 60 seconds, as for commits) does not hold them: the keys go to C# at once, and C# runs the command if it is enabled for that selection. During a drag, the keys of all commands are stopped and do not run, and so are the keys of the commands other than the view and selection commands while a `Wait` commit awaits its answer
-- Commands that only change the view or the selection (zoom, fit, select all, clear selection) run in JS at once when a key starts them, unless the app changed what they do or when they are enabled. For the others, JS sends the name and the selection of that moment to C#
+- While a command, a commit or a click on a badge is still on its way to C#, the keys of registered commands are held. They run in order once C# has answered, or after 60 seconds without an answer, if the command is enabled then. A selection change on its way (for up to 60 seconds, as for commits) does not hold them: the keys go to C# at once, and C# runs the command if it is enabled for that selection. During a drag, the keys of all commands are stopped and do not run, and so are the keys of the commands other than the view and selection commands while a `Wait` commit awaits its answer. While pressing, and while a `Wait` commit awaits its answer, the keys of the move commands are stopped too
+- Commands that only change the view or the selection (zoom, fit, select all, clear selection and the commands that select with keys), and the commands that move with keys, run in JS at once when a key starts them, unless the app changed what they do or when they are enabled. For the others, JS sends the name and the selection of that moment to C#
 - During text editing, and when an input in a template has the focus, the keys used for typing (no modifier, Shift only, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V) go to the input, and the text editor keeps Enter with any modifier. F1 to F12, with or without modifiers, are not treated as typing keys (when they are command keys, they run the command). During IME composition, no key is a command
 - In the text editor, Tab and Shift+Tab that are keys of a command are command keys when the command is enabled, or when the key is held or sent to C# (as above): the text is committed first, the focus stays in the view, and the command runs once the commit is answered. It does not run when the commit is rejected. Otherwise Tab and Shift+Tab move the focus and commit, as without a command (Editing text in place)
 - Esc cancels the operation and clears the selection, and cannot be changed (Selection and moving). An Esc that something else already handled (`defaultPrevented`) keeps the selection
-- Moving elements with the arrow keys, and moving between elements with Tab, are planned for the next version
+- Moving and selecting with keys are in Selection and moving. An app that goes to the neighbors with the plain arrows, such as a mind map, gives the arrows to the commands that select the neighbors with `SetKeys`, and the keys leave the move commands
 
 ### Built-in commands
 
@@ -1088,6 +1117,12 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Zoom in, zoom out, 100% | `ZoomIn`, `ZoomOut`, `ResetZoom` | Ctrl+Plus, Ctrl+Minus, Ctrl+0 |
 | Fit all, fit selection | `ZoomToFit`, `ZoomToSelection` | Ctrl+Shift+H; — |
 | Next issue, previous issue (Commit and validation) | `NextIssue`, `PreviousIssue` | F8, Shift+F8 |
+| Move (Selection and moving) | `MoveLeft`, `MoveRight`, `MoveUp`, `MoveDown` | `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown` |
+| Move by a large step | `MoveLeftLarge`, `MoveRightLarge`, `MoveUpLarge`, `MoveDownLarge` | Shift+arrows |
+| Move by 1 px | `MoveLeftByPixel`, `MoveRightByPixel`, `MoveUpByPixel`, `MoveDownByPixel` | Alt+arrows |
+| Select next, select previous (Selection and moving) | `SelectNext`, `SelectPrevious` | Tab, Shift+Tab |
+| Select the neighbor | `SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown` | Ctrl+arrows |
+| Select the parent, the first child, the previous sibling, the next sibling | `SelectParent`, `SelectFirstChild`, `SelectPreviousSibling`, `SelectNextSibling` | Ctrl+Shift+Up, Down, Left, Right |
 
 - Toggle lock locks all the selected elements when any of them is unlocked, and otherwise unlocks them all
 - Zooming by keys and commands keeps the center of the view still. 100% sets the zoom to 1 and keeps the center
@@ -1136,11 +1171,15 @@ A command is a named operation in the command registry of a view (`DiagramComman
 
 ### Editing text in place
 
-- Starting: a double-click on an editable slot edits that slot. F2 and Enter edit the first editable slot of the only selected element. Right after a change, such as adding the element, `EditText` waits until the change is drawn
+- Starting: a double-click on an editable slot edits that slot. F2, Enter and typing (below) edit the first editable slot of the only selected element. Right after a change, such as adding the element, `EditText` waits until the change is drawn
 - Links are edited in place only when their type declares slots. For a slot without a label yet, the input lies at the place of the slot on the route. A link type without slots keeps its double-click for `ElementDoubleClicked`
 - A slot is editable unless it is declared not editable (`Editable` is true by default, also for the label of a type without slots), and while the text editing permission (view, element, type) does not stop it
 - An HTML input lies over the SVG at the position and width of the slot, with a text size that follows the zoom. It grows with the lines. An empty slot shows the default text faintly, without filling it in
 - In a node drawn by a template, the elements with `data-slot` set to a slot name are its slots, and the input lies over the element. Without them, the text of the template is not edited in place
+- Typing: while `EditText` is enabled, typing a character or starting an IME composition in the resident input starts editing the slot of F2, and the typed text replaces the text of the slot (as typing after F2 does). The resident input becomes the editor, so the composition and the candidate window of the IME show at the slot
+- Typing does not start editing with nothing selected, several elements selected, no editable slot, text editing not allowed (a read-only view and so on), or while an answer is awaited. Then the resident input is read-only and the IME does not start. Nor do characters typed with Ctrl or ⌘, or with Alt on Windows (characters from AltGr and from Option on Mac do start it), the keys of enabled commands and Space start it. Input that is not a character, such as a line break or a paste, is dropped
+- Characters typed while an answer is awaited (the answer to a `Wait` commit, or the answer to a check that the app added to `EditText` with `SetCanExecute`) are kept and typed after the answer. In an editor kept open by a rejection, they go to the caret; when another element is selected by the answer, they are dropped
+- When the app replaces what `EditText` does with `SetExecute`, typing still starts editing in the view (only whether it is enabled counts). There is no event for the start
 
 | Key | Behaviour |
 |---|---|
@@ -1148,12 +1187,11 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Shift+Enter, Alt+Enter | Adds a line (not in a slot with a maximum of 1 line) |
 | Esc | Gives up |
 
-- During IME composition, Enter and Esc belong to the composition, and neither commit nor give up
-- Losing the focus (pressing outside the view, Tab and so on) commits. Tab and Shift+Tab that are keys of a command can commit and run the command instead (Keys)
+- During IME composition, Enter and Esc belong to the composition, and neither commit nor give up. An Enter within 30 ms after the composition ends is dropped as part of it (Safari sends the Enter that ends a composition after the composition ends)
+- Pressing inside the view, or losing the focus (pressing outside the view, Tab and so on), commits. Tab and Shift+Tab that are keys of a command can commit and run the command instead (Keys)
 - When the editor closes while its input has the focus (Enter, Esc, an accepted `Wait` commit, a Tab that runs a command), the view takes the focus. When the focus has moved elsewhere (another input, Tab), it stays there
 - The commit is `TextCommitting` and `TextCommitted` (Commit and validation). Unchanged text writes nothing. An emptied slot shows the default text
 - Panning and zooming work while editing, and the input follows the element. When the element is deleted, editing stops
-- Starting to edit by typing is planned for the next version
 
 ## 💾 Saving and export
 
@@ -1293,7 +1331,7 @@ The app can draw states over elements without changing the model (run states, ch
 ### Export and screen readers
 
 - Whether export includes them is in Saving and export (not by default)
-- Reading badges with screen readers is planned for the next version
+- Badges are not read by screen readers (screen reader support is not planned for now)
 
 ## ☁️ AWS architecture diagrams
 
@@ -1379,11 +1417,11 @@ The code of the core, the components and JS knows no language. Texts are in lang
 
 ## ♿ Accessibility
 
-The first version has no screen reader support and no keyboard movement between elements.
+There is no screen reader support.
 
-- In the first version: the command keys (Commands and keys), the type picker to search and place by keys (Palette), the tooltips of elements, ports and badges (`<title>`), and labels as SVG text
-- A visible focus: when the view gets the focus from the keyboard, a 2 px ring in the selection color (`--mussel-diagram-selection-color`) is drawn inside its edge. Pressing the view does not show it. When the view takes the focus back (closing the text editor or the type picker, placing from the palette and so on), the ring is shown after a key and not after a press. The search boxes of the palette and the type picker show their border in the selection color while they have the focus
+- Available: the command keys (Commands and keys), moving and selecting elements with keys (Selection and moving), starting to edit by typing (Commands and keys), the type picker to search and place by keys (Palette), the tooltips of elements, ports and badges (`<title>`), and labels as SVG text
+- A visible focus: from when the view gets the focus from the keyboard, or a key is pressed while it has the focus, a 2 px ring in the selection color (`--mussel-diagram-selection-color`) is drawn inside its edge (`data-focus-ring` on the root). Pressing the view does not show it, and pressing does not hide it once shown (as `:focus-visible` of a focused `div`). When the view takes the focus back (closing the text editor or the type picker, placing from the palette and so on), the ring is shown after a key and not after a press. The search boxes of the palette and the type picker show their border in the selection color while they have the focus
 - High contrast: with forced colors (`forced-colors: active`), the view and the palette use system colors: Canvas for the background and fills, CanvasText for strokes, text, link ends and badges, GrayText for the grid, and Highlight for the selection, handles, connection candidates, guides and drop targets. The colors of types, elements and render overrides are replaced too, and fills and strokes that are `none` or `transparent` stay undrawn (unless a render override gives a color). Icons and the inside of templates keep their colors. Instead of colors, errors have a solid stroke of width 3, warnings a dashed stroke of width 3, and places that are not allowed a dashed stroke. The chosen item of the type picker and the hovered item of the palette are drawn in Highlight with HighlightText. Exports use the colors on screen
 - Reduced motion: the view has no animations. Panning, zooming, fitting and centering move at once, and the icon of an item that was not placed goes away without moving back (Palette). Auto-panning at the edges while dragging stays, as part of the drag
-- Planned: moving between and selecting elements with keys, ARIA and screen readers
-- Later, when needed: moving, connecting and creating elements with keys, and other keyboard and reading features
+- Not planned for now: ARIA and screen readers
+- Later, when needed: connecting and creating elements with keys, and other keyboard and reading features

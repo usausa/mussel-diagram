@@ -199,6 +199,8 @@ internal sealed record ScriptCommand
     public required bool Enabled { get; init; }
 
     public required bool Local { get; init; }
+
+    public required bool AppCanExecute { get; init; }
 }
 
 internal sealed record ScriptLink
@@ -257,6 +259,8 @@ internal sealed record ScriptType
     public bool Overlay { get; init; }
 
     public bool Content { get; init; }
+
+    public bool Arranged { get; init; }
 
     public IReadOnlyList<double>? Padding { get; init; }
 

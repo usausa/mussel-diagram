@@ -13,15 +13,7 @@ public sealed partial class MusselDiagramDragSource : IAsyncDisposable
 
     private IJSObjectReference? source;
 
-    private ElementReference? attachedRoot;
-
-    private bool attaching;
-
     private bool disposed;
-
-    [Parameter]
-    [EditorRequired]
-    public MusselDiagramView View { get; set; } = default!;
 
     [Parameter]
     [EditorRequired]
@@ -41,8 +33,6 @@ public sealed partial class MusselDiagramDragSource : IAsyncDisposable
 
     private string RootClass => AdditionalAttributes?.GetValueOrDefault("class") is { } extra ? $"mussel-diagram-drag-source {extra}" : "mussel-diagram-drag-source";
 
-    private bool Attached => (attachedRoot is { } attached) && String.Equals(attached.Id, View.Root.Id, StringComparison.Ordinal);
-
     public async ValueTask DisposeAsync()
     {
         disposed = true;
@@ -51,25 +41,21 @@ public sealed partial class MusselDiagramDragSource : IAsyncDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (disposed || attaching || ((module is null) && !firstRender) || Attached)
+        if (!firstRender)
         {
             return;
         }
 
-        attaching = true;
         try
         {
-            module ??= await Runtime.InvokeAsync<IJSObjectReference>("import", MusselDiagramView.ModulePath).ConfigureAwait(true);
-            while (!disposed && !Attached)
+            module = await Runtime.InvokeAsync<IJSObjectReference>("import", MusselDiagramView.ModulePath).ConfigureAwait(true);
+            if (disposed)
             {
-                var viewRoot = View.Root;
-                var previous = source;
-                source = null;
-                attachedRoot = viewRoot;
-                await ScriptCalls.ReleaseAsync(previous, null).ConfigureAwait(true);
-                source = await module.InvokeAsync<IJSObjectReference>("attachSource", root, viewRoot).ConfigureAwait(true);
+                await ReleaseAsync().ConfigureAwait(true);
+                return;
             }
 
+            source = await module.InvokeAsync<IJSObjectReference>("attachSource", root).ConfigureAwait(true);
             if (disposed)
             {
                 await ReleaseAsync().ConfigureAwait(true);
@@ -77,10 +63,6 @@ public sealed partial class MusselDiagramDragSource : IAsyncDisposable
         }
         catch (JSDisconnectedException)
         {
-        }
-        finally
-        {
-            attaching = false;
         }
     }
 

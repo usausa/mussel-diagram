@@ -43,8 +43,9 @@ public sealed partial class StyleSheetTests
         var rules = Rule().Matches(css[..css.IndexOf(ForcedMedia, StringComparison.Ordinal)]).ToList();
         string Body(string selector) => rules.Single(x => x.Groups["selector"].Value.Trim() == selector).Groups["body"].Value;
 
-        Assert.Contains("outline: 2px solid var(--mussel-diagram-selection-color);", Body(".mussel-diagram:focus-visible"), StringComparison.Ordinal);
-        Assert.Contains("outline-offset: -2px;", Body(".mussel-diagram:focus-visible"), StringComparison.Ordinal);
+        var ring = rules.Single(static x => TopLevelComma().Split(x.Groups["selector"].Value).Select(static s => s.Trim()).SequenceEqual([".mussel-diagram:focus-visible", ".mussel-diagram[data-focus-ring]"])).Groups["body"].Value;
+        Assert.Contains("outline: 2px solid var(--mussel-diagram-selection-color);", ring, StringComparison.Ordinal);
+        Assert.Contains("outline-offset: -2px;", ring, StringComparison.Ordinal);
         Assert.Contains("border-color: var(--mussel-diagram-selection-color);", Body(".mussel-diagram-picker-search:focus-visible"), StringComparison.Ordinal);
         Assert.Contains("border-color: var(--mussel-diagram-selection-color);", Body(".mussel-diagram-palette-search:focus-visible"), StringComparison.Ordinal);
         Assert.Contains("--mussel-diagram-selection-color: #1a73e8;", Body(":where(.mussel-diagram-palette)"), StringComparison.Ordinal);

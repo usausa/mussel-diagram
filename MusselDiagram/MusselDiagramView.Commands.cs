@@ -16,6 +16,10 @@ public sealed partial class MusselDiagramView
 
     private DiagramCommandRegistry? commands;
 
+    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, bool Horizontal, bool Vertical) keyMoves;
+
+    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, DiagramPoint Center, bool[] Ahead, bool Parent, bool Child, bool Previous, bool Next) keySelection;
+
     public DiagramCommandRegistry Commands => commands ??= CreateCommands();
 
     private bool Editable => !ReadOnly;
@@ -120,6 +124,20 @@ public sealed partial class MusselDiagramView
         Register(DiagramCommands.ZoomToSelection, [], c => c.SelectedIds.Count > 0, _ => ZoomToSelectionAsync().AsTask(), true);
         Register(DiagramCommands.NextIssue, ["F8"], _ => SelectionEnabled && HasIssues(), _ => ShowIssueAsync(true));
         Register(DiagramCommands.PreviousIssue, ["Shift+F8"], _ => SelectionEnabled && HasIssues(), _ => ShowIssueAsync(false));
+        RegisterMoves(DiagramCommands.MoveLeft, DiagramCommands.MoveLeftLarge, DiagramCommands.MoveLeftByPixel, "ArrowLeft", true);
+        RegisterMoves(DiagramCommands.MoveRight, DiagramCommands.MoveRightLarge, DiagramCommands.MoveRightByPixel, "ArrowRight", true);
+        RegisterMoves(DiagramCommands.MoveUp, DiagramCommands.MoveUpLarge, DiagramCommands.MoveUpByPixel, "ArrowUp", false);
+        RegisterMoves(DiagramCommands.MoveDown, DiagramCommands.MoveDownLarge, DiagramCommands.MoveDownByPixel, "ArrowDown", false);
+        RegisterSelect(DiagramCommands.SelectNext, "Tab", static c => c.SelectedIds.Count > 0);
+        RegisterSelect(DiagramCommands.SelectPrevious, "Shift+Tab", static c => c.SelectedIds.Count > 0);
+        RegisterSelect(DiagramCommands.SelectLeft, "Ctrl+ArrowLeft", c => KeySelectionOf(c.SelectedIds).Ahead[0]);
+        RegisterSelect(DiagramCommands.SelectRight, "Ctrl+ArrowRight", c => KeySelectionOf(c.SelectedIds).Ahead[1]);
+        RegisterSelect(DiagramCommands.SelectUp, "Ctrl+ArrowUp", c => KeySelectionOf(c.SelectedIds).Ahead[2]);
+        RegisterSelect(DiagramCommands.SelectDown, "Ctrl+ArrowDown", c => KeySelectionOf(c.SelectedIds).Ahead[3]);
+        RegisterSelect(DiagramCommands.SelectParent, "Ctrl+Shift+ArrowUp", c => KeySelectionOf(c.SelectedIds).Parent);
+        RegisterSelect(DiagramCommands.SelectFirstChild, "Ctrl+Shift+ArrowDown", c => KeySelectionOf(c.SelectedIds).Child);
+        RegisterSelect(DiagramCommands.SelectPreviousSibling, "Ctrl+Shift+ArrowLeft", c => KeySelectionOf(c.SelectedIds).Previous);
+        RegisterSelect(DiagramCommands.SelectNextSibling, "Ctrl+Shift+ArrowRight", c => KeySelectionOf(c.SelectedIds).Next);
         commands.Refresh();
         return commands;
     }
@@ -131,6 +149,69 @@ public sealed partial class MusselDiagramView
 
     private void RegisterAlign(string name, AlignEdge edge) =>
         Register(name, [], c => CanArrange(c.SelectedIds, 2), c => ArrangeAsync(() => Arrangement.Align(Snapshot, Diagram.Index, c.SelectedIds, edge)));
+
+    private void RegisterMoves(string name, string large, string byPixel, string key, bool horizontal)
+    {
+        Register(name, [key], c => CanKeyMove(c.SelectedIds, horizontal), _ => KeyMoveAsync(name), true);
+        Register(large, ["Shift+" + key], c => CanKeyMove(c.SelectedIds, horizontal), _ => KeyMoveAsync(large), true);
+        Register(byPixel, ["Alt+" + key], c => CanKeyMove(c.SelectedIds, horizontal), _ => KeyMoveAsync(byPixel), true);
+    }
+
+    private bool CanKeyMove(IReadOnlyList<string> selection, bool horizontal)
+    {
+        if (!Editable || !MoveEnabled)
+        {
+            return false;
+        }
+
+        if (!ReferenceEquals(keyMoves.Snapshot, Snapshot) || !ReferenceEquals(keyMoves.Index, Diagram.Index) || !ReferenceEquals(keyMoves.Selection, selection))
+        {
+            var (across, upright) = KeyMoves.Directions(Snapshot, Diagram.Index, selection);
+            keyMoves = (Snapshot, Diagram.Index, selection, across, upright);
+        }
+
+        return horizontal ? keyMoves.Horizontal : keyMoves.Vertical;
+    }
+
+    private void RegisterSelect(string name, string key, Func<DiagramCommandContext, bool> canExecute) =>
+        Register(name, [key], c => SelectionEnabled && canExecute(c), _ => KeySelectAsync(name), true);
+
+    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, DiagramPoint Center, bool[] Ahead, bool Parent, bool Child, bool Previous, bool Next) KeySelectionOf(IReadOnlyList<string> selection)
+    {
+        var center = Center;
+        if (!ReferenceEquals(keySelection.Snapshot, Snapshot) || !ReferenceEquals(keySelection.Index, Diagram.Index) || !ReferenceEquals(keySelection.Selection, selection) || ((selection.Count == 0) && !keySelection.Center.Equals(center)))
+        {
+            var snapshot = Snapshot;
+            var index = Diagram.Index;
+            bool[] ahead = [.. new[] { DiagramSide.Left, DiagramSide.Right, DiagramSide.Top, DiagramSide.Bottom }.Select(x => KeySelection.HasNeighbor(snapshot, index, selection, center, x))];
+            var (previous, next) = KeySelection.Siblings(snapshot, index, selection);
+            keySelection = (snapshot, index, selection, center, ahead, KeySelection.CanSelectParent(snapshot, index, selection), KeySelection.CanSelectFirstChild(snapshot, index, selection), previous, next);
+        }
+
+        return keySelection;
+    }
+
+    private async Task KeySelectAsync(string name)
+    {
+        await WhenScriptSyncedAsync().ConfigureAwait(true);
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        await RunViewAsync("selectCommand", name).ConfigureAwait(true);
+    }
+
+    private async Task KeyMoveAsync(string name)
+    {
+        await WhenScriptSyncedAsync().ConfigureAwait(true);
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        await RunViewAsync("keyCommand", name).ConfigureAwait(true);
+    }
 
     private bool CanArrange(IEnumerable<string> selection, int minimum) =>
         Editable && MoveEnabled && Arrangement.CanAlign(Snapshot, Diagram.Index, selection, minimum);
@@ -183,7 +264,7 @@ public sealed partial class MusselDiagramView
 
         Commands.Refresh();
         var map = JsonSerializer.Serialize(
-            Commands.All.Where(static x => x.Keys.Count > 0).Select(static x => new ScriptCommand { Name = x.Name, Keys = [.. x.Keys], Enabled = x.IsEnabled, Local = x.RunsLocally }).ToList(),
+            Commands.All.Where(static x => (x.Keys.Count > 0) || String.Equals(x.Name, DiagramCommands.EditText, StringComparison.Ordinal)).Select(static x => new ScriptCommand { Name = x.Name, Keys = [.. x.Keys], Enabled = x.IsEnabled, Local = x.RunsLocally, AppCanExecute = x.HasAppCanExecute }).ToList(),
             ScriptJsonContext.Default.ListScriptCommand);
         try
         {

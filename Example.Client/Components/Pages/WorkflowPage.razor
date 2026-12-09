@@ -7,10 +7,7 @@
         <div class="diagram-actions">
             <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(run is { Running: true })" OnClick="@(() => RunAsync(null))" data-action="run">実行</MudButton>
         </div>
-        @if (view is not null)
-        {
-            <MusselDiagramPalette View="view" />
-        }
+        <MusselDiagramPalette View="view" />
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />

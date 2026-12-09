@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { routeLink, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong, previewBox } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
+import { routeLink, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong, previewBox, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const table = new DiagramTable(data.table);
@@ -61,5 +61,23 @@ if (data.moves) {
         }
     }
 }
-console.log(JSON.stringify({ routes: data.routes.length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
+if (data.selects) {
+    const selectTable = new DiagramTable(data.selects.table);
+    for (const item of data.selects.cases) {
+        const first = item.selection.find((id) => selectTable.boxes.has(id));
+        const family = (name) => Boolean(first) && (selectTable.familyTarget(first, name) !== null);
+        const ahead = (direction) => selectTable.neighborOf(item.selection, item.center, direction) !== null;
+        const actual = { parent: family('SelectParent'), child: family('SelectFirstChild'), previous: family('SelectPreviousSibling'), next: family('SelectNextSibling'), left: ahead('left'), right: ahead('right'), up: ahead('up'), down: ahead('down') };
+        if (JSON.stringify(actual) !== JSON.stringify(item.expected)) {
+            mismatches.push({ kind: 'select', item, actual });
+        }
+    }
+    for (const item of data.selects.readings) {
+        const actual = readingOrder(item.items);
+        if (JSON.stringify(actual) !== JSON.stringify(item.expected)) {
+            mismatches.push({ kind: 'reading', item, actual });
+        }
+    }
+}
+console.log(JSON.stringify({ routes: data.routes.length, selects: (data.selects?.cases ?? []).length, readings: (data.selects?.readings ?? []).length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
 process.exit(mismatches.length === 0 ? 0 : 1);

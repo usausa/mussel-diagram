@@ -19,9 +19,13 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
 
     private IJSObjectReference? source;
 
+    private ElementReference? attachedSelf;
+
     private ElementReference? attachedRoot;
 
     private bool attaching;
+
+    private bool importStarted;
 
     private Diagram? subscribed;
 
@@ -35,7 +39,7 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
 
     [Parameter]
     [EditorRequired]
-    public MusselDiagramView View { get; set; } = default!;
+    public MusselDiagramView? View { get; set; }
 
     [Parameter]
     public IReadOnlyList<string>? Categories { get; set; }
@@ -46,11 +50,13 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
     [Inject]
     private IJSRuntime Runtime { get; set; } = default!;
 
-    private bool Disabled => View.ReadOnly || !View.DropEnabled;
+    private bool Disabled => View is not { ReadOnly: false, DropEnabled: true };
 
     private string RootClass => AdditionalAttributes?.GetValueOrDefault("class") is { } extra ? $"mussel-diagram-palette {extra}" : "mussel-diagram-palette";
 
-    private bool Attached => (attachedRoot is { } attached) && String.Equals(attached.Id, View.Root.Id, StringComparison.Ordinal);
+    private bool Attached => View is { } view
+        ? (attachedSelf is { } self) && (attachedRoot is { } attached) && String.Equals(self.Id, root.Id, StringComparison.Ordinal) && String.Equals(attached.Id, view.Root.Id, StringComparison.Ordinal)
+        : attachedRoot is null;
 
     public async ValueTask DisposeAsync()
     {
@@ -63,29 +69,35 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
     protected override void OnParametersSet()
     {
         Follow(View);
-        Subscribe(View.Diagram);
+        Subscribe(View?.Diagram);
         Build();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (disposed || attaching || ((module is null) && !firstRender) || Attached)
+        if (disposed || attaching || ((module is null) && importStarted) || Attached)
         {
             return;
         }
 
         attaching = true;
+        importStarted = true;
         try
         {
             module ??= await Runtime.InvokeAsync<IJSObjectReference>("import", MusselDiagramView.ModulePath).ConfigureAwait(true);
             while (!disposed && !Attached)
             {
-                var viewRoot = View.Root;
+                var self = root;
+                var viewRoot = View?.Root;
                 var previous = source;
                 source = null;
+                attachedSelf = self;
                 attachedRoot = viewRoot;
                 await ScriptCalls.ReleaseAsync(previous, null).ConfigureAwait(true);
-                source = await module.InvokeAsync<IJSObjectReference>("attachSource", root, viewRoot).ConfigureAwait(true);
+                if (viewRoot is { } target)
+                {
+                    source = await module.InvokeAsync<IJSObjectReference>("attachSource", self, target).ConfigureAwait(true);
+                }
             }
 
             if (disposed)
@@ -111,10 +123,10 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         return ScriptCalls.ReleaseAsync(attached, loaded);
     }
 
-    private RenderFragment PaletteIconOf(string icon) => builder =>
+    private static RenderFragment PaletteIconOf(MusselDiagramView view, string icon) => builder =>
     {
         builder.OpenComponent<PaletteIcon>(0);
-        builder.AddComponentParameter(1, nameof(PaletteIcon.View), View);
+        builder.AddComponentParameter(1, nameof(PaletteIcon.View), view);
         builder.AddComponentParameter(2, nameof(PaletteIcon.Icon), icon);
         builder.CloseComponent();
     };
@@ -176,16 +188,10 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
                 return;
             }
 
-            Subscribe(View.Diagram);
+            Subscribe(View?.Diagram);
             Build();
             StateHasChanged();
         });
-
-    private void OnSearch(ChangeEventArgs e)
-    {
-        query = e.Value as string ?? string.Empty;
-        Build();
-    }
 
     private void Toggle(string? category)
     {
@@ -203,13 +209,19 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
 
     private void Build()
     {
-        var diagram = View.Diagram;
+        if (View is not { } view)
+        {
+            rows = [];
+            return;
+        }
+
+        var diagram = view.Diagram;
         var index = diagram.Index;
         var types = TypeSearch.PaletteTypes(diagram.Snapshot, index)
             .Where(x => (Categories is null) || ((x.Category is not null) && Categories.Contains(x.Category, StringComparer.Ordinal)))
             .ToList();
         var searching = query.Trim().Length > 0;
-        var shown = searching ? TypeSearch.Search(types, query, index, View.SearchNormalizer) : types;
+        var shown = searching ? TypeSearch.Search(types, query, index, view.SearchNormalizer) : types;
         var result = new List<PaletteRow>();
         foreach (var type in shown.Where(static x => x.Category is null))
         {
@@ -219,10 +231,10 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         var categories = TypeSearch.OrderCategories(shown, index);
         if (!searching && (categories.Count > 0))
         {
-            var recent = View.Recent.Select(name => types.Find(x => String.Equals(x.Name, name, StringComparison.Ordinal))).OfType<DiagramBoxType>().ToList();
+            var recent = view.Recent.Select(name => types.Find(x => String.Equals(x.Name, name, StringComparison.Ordinal))).OfType<DiagramBoxType>().ToList();
             if (recent.Count > 0)
             {
-                result.Add(new PaletteRow(null, null, View.Options.RecentTypes, null, !recentClosed, DiagramShape.Rectangle, null, null, default));
+                result.Add(new PaletteRow(null, null, view.Options.RecentTypes, null, !recentClosed, DiagramShape.Rectangle, null, null, default));
                 if (!recentClosed)
                 {
                     result.AddRange(recent.Select(Item));
@@ -245,8 +257,8 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
 
         PaletteRow Item(DiagramBoxType type)
         {
-            var look = View.RenderContext.Index.LookOf(type);
-            var icon = (look.Icon is { } reference) && (View.RenderContext.FindIconId(reference) is not null) ? reference : null;
+            var look = view.RenderContext.Index.LookOf(type);
+            var icon = (look.Icon is { } reference) && (view.RenderContext.FindIconId(reference) is not null) ? reference : null;
             return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.ShapeStyle(look), Svg.PreviewBox(type.Size));
         }
     }

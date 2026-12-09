@@ -81,6 +81,50 @@ public static class DiagramCommands
     public const string NextIssue = nameof(NextIssue);
 
     public const string PreviousIssue = nameof(PreviousIssue);
+
+    public const string MoveLeft = nameof(MoveLeft);
+
+    public const string MoveRight = nameof(MoveRight);
+
+    public const string MoveUp = nameof(MoveUp);
+
+    public const string MoveDown = nameof(MoveDown);
+
+    public const string MoveLeftLarge = nameof(MoveLeftLarge);
+
+    public const string MoveRightLarge = nameof(MoveRightLarge);
+
+    public const string MoveUpLarge = nameof(MoveUpLarge);
+
+    public const string MoveDownLarge = nameof(MoveDownLarge);
+
+    public const string MoveLeftByPixel = nameof(MoveLeftByPixel);
+
+    public const string MoveRightByPixel = nameof(MoveRightByPixel);
+
+    public const string MoveUpByPixel = nameof(MoveUpByPixel);
+
+    public const string MoveDownByPixel = nameof(MoveDownByPixel);
+
+    public const string SelectNext = nameof(SelectNext);
+
+    public const string SelectPrevious = nameof(SelectPrevious);
+
+    public const string SelectLeft = nameof(SelectLeft);
+
+    public const string SelectRight = nameof(SelectRight);
+
+    public const string SelectUp = nameof(SelectUp);
+
+    public const string SelectDown = nameof(SelectDown);
+
+    public const string SelectParent = nameof(SelectParent);
+
+    public const string SelectFirstChild = nameof(SelectFirstChild);
+
+    public const string SelectPreviousSibling = nameof(SelectPreviousSibling);
+
+    public const string SelectNextSibling = nameof(SelectNextSibling);
 }
 
 public sealed class DiagramCommandContext
@@ -130,6 +174,8 @@ public sealed class DiagramCommand
     internal Func<DiagramCommandContext, Task>? Replacement { get; set; }
 
     internal bool RunsLocally => Local && (Replacement is null) && (appCanExecute is null);
+
+    internal bool HasAppCanExecute => appCanExecute is not null;
 
     internal void ReplaceKeys(IReadOnlyList<string> value) => keys = value;
 

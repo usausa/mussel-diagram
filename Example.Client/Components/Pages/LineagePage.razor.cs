@@ -4,6 +4,14 @@ using Microsoft.AspNetCore.Components;
 
 public sealed partial class LineagePage
 {
+    private static readonly (string Name, string Key)[] NeighborKeys =
+    [
+        (DiagramCommands.SelectLeft, "ArrowLeft"),
+        (DiagramCommands.SelectRight, "ArrowRight"),
+        (DiagramCommands.SelectUp, "ArrowUp"),
+        (DiagramCommands.SelectDown, "ArrowDown")
+    ];
+
     private readonly Diagram diagram = LineageDiagrams.Create();
 
     private MusselDiagramView? view;
@@ -32,6 +40,11 @@ public sealed partial class LineagePage
     {
         if (firstRender && (view is not null))
         {
+            foreach (var (name, key) in NeighborKeys)
+            {
+                view.Commands.SetKeys(name, [key, .. view.Commands[name].Keys]);
+            }
+
             StateHasChanged();
             await view.ZoomToFitAsync();
         }

@@ -597,6 +597,33 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(count).ToHaveTextAsync(string.Empty);
     }
 
+    [Fact]
+    public async Task TheLargeDiagramSearchKeepsTheLaterTextWhenTheServerAnswersTheEarlierOne()
+    {
+        opened = await app.OpenAsync("large", "server");
+        var page = opened.Page;
+        var search = page.Locator("[data-action='search']");
+        const string type =
+            """
+            (input, texts) => {
+                const property = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+                const written = [];
+                Object.defineProperty(input, 'value', { configurable: true, get() { return property.get.call(this); }, set(value) { written.push(value); property.set.call(this, value); } });
+                for (const text of texts.split('|')) {
+                    property.set.call(input, text);
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                window.searchWrites = written;
+            }
+            """;
+
+        await search.EvaluateAsync(type, "りんたー 0|りんたー 00");
+
+        await Expect(page.Locator("[data-action='search-count']")).ToHaveTextAsync("0 / 2");
+        await Expect(search).ToHaveValueAsync("りんたー 00");
+        Assert.DoesNotContain("りんたー 0", await page.EvaluateAsync<string[]>("() => window.searchWrites"));
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task DeletingAStepAndReconnectingJoinsTheStepsAroundIt(string mode)
@@ -1338,6 +1365,104 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await sample.Page.Locator(".mode-switch").GetByText("Server").ClickAsync();
         await Expect(active).ToHaveTextAsync("Server");
         Assert.EndsWith("/er", sample.Page.Url, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OnANarrowScreenThePageButtonsTakeTheSecondRowOfTheTopBar()
+    {
+        var sample = opened = await app.OpenAsync(string.Empty, "server");
+        var page = sample.Page;
+        var bar = page.Locator(".layout-bar");
+        var title = page.Locator(".layout-title");
+        var pages = page.Locator(".page-switch");
+        var mode = page.Locator(".mode-switch");
+
+        await page.SetViewportSizeAsync(601, 860);
+        var wideTitle = await title.BoundingBoxAsync() ?? throw new InvalidOperationException("The title is not shown.");
+        var widePages = await pages.BoundingBoxAsync() ?? throw new InvalidOperationException("The pages are not shown.");
+        Assert.True(widePages.Y < wideTitle.Y + wideTitle.Height);
+        Assert.True(await pages.EvaluateAsync<bool>("(element) => element.scrollWidth > element.clientWidth"));
+
+        foreach (var width in new[] { 600, 412, 404 })
+        {
+            await page.SetViewportSizeAsync(width, 860);
+            Assert.True(await bar.EvaluateAsync<bool>("(element) => element.scrollWidth <= element.clientWidth"));
+            var heights = await page.Locator(".layout-bar .page, .layout-bar .mode").EvaluateAllAsync<double[]>("(elements) => elements.map((element) => Math.round(element.getBoundingClientRect().height))");
+            Assert.Single(heights.Distinct());
+            var narrowTitle = await title.BoundingBoxAsync() ?? throw new InvalidOperationException("The title is not shown.");
+            var narrowPages = await pages.BoundingBoxAsync() ?? throw new InvalidOperationException("The pages are not shown.");
+            var narrowMode = await mode.BoundingBoxAsync() ?? throw new InvalidOperationException("The switch is not shown.");
+            var box = await bar.BoundingBoxAsync() ?? throw new InvalidOperationException("The bar is not shown.");
+            Assert.True(narrowMode.Y < narrowTitle.Y + narrowTitle.Height);
+            Assert.InRange(narrowMode.X + narrowMode.Width, box.X + box.Width - 17, box.X + box.Width - 15);
+            Assert.InRange(narrowPages.Y - (narrowMode.Y + narrowMode.Height), 5, 7);
+            Assert.True(narrowPages.Width > box.Width / 2);
+        }
+
+        Assert.True(await pages.EvaluateAsync<bool>("(element) => element.scrollWidth > element.clientWidth"));
+    }
+
+    [Fact]
+    public async Task WhenTheFirstRowOfTheTopBarIsFullTheModeSwitchTakesTheRightOfTheSecondRow()
+    {
+        var sample = opened = await app.OpenAsync(string.Empty, "server");
+        var page = sample.Page;
+        var bar = page.Locator(".layout-bar");
+
+        await page.SetViewportSizeAsync(360, 860);
+        Assert.True(await bar.EvaluateAsync<bool>("(element) => element.scrollWidth <= element.clientWidth"));
+        var title = await page.Locator(".layout-title").BoundingBoxAsync() ?? throw new InvalidOperationException("The title is not shown.");
+        var pages = await page.Locator(".page-switch").BoundingBoxAsync() ?? throw new InvalidOperationException("The pages are not shown.");
+        var mode = await page.Locator(".mode-switch").BoundingBoxAsync() ?? throw new InvalidOperationException("The switch is not shown.");
+        var box = await bar.BoundingBoxAsync() ?? throw new InvalidOperationException("The bar is not shown.");
+        Assert.True(mode.Y >= title.Y + title.Height);
+        Assert.InRange(mode.X + mode.Width, box.X + box.Width - 17, box.X + box.Width - 15);
+        Assert.InRange(pages.Y - (mode.Y + mode.Height), 5, 7);
+    }
+
+    [Fact]
+    public async Task OnANarrowScreenThePaletteTheDiagramAndThePanelAreStacked()
+    {
+        var sample = opened = await app.OpenAsync("workflow", "server");
+        var page = sample.Page;
+        var sidebar = page.Locator(".diagram-sidebar");
+        var panel = page.Locator("[data-panel='settings']");
+        var name = panel.Locator("input").First;
+
+        await page.SetViewportSizeAsync(901, 800);
+        var wideSidebar = await sidebar.BoundingBoxAsync() ?? throw new InvalidOperationException("The palette is not shown.");
+        var wideView = await sample.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The diagram is not shown.");
+        var widePanel = await panel.BoundingBoxAsync() ?? throw new InvalidOperationException("The panel is not shown.");
+        Assert.True(wideView.X >= wideSidebar.X + wideSidebar.Width);
+        Assert.True(widePanel.X >= wideView.X + wideView.Width);
+
+        foreach (var width in new[] { 900, 412 })
+        {
+            await page.SetViewportSizeAsync(width, 800);
+            Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+            await Expect(panel).ToBeHiddenAsync();
+            var side = await sidebar.BoundingBoxAsync() ?? throw new InvalidOperationException("The palette is not shown.");
+            var view = await sample.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The diagram is not shown.");
+            Assert.InRange(side.Width, width - 1, width);
+            Assert.InRange(view.Width, width - 1, width);
+            Assert.True(view.Y >= side.Y + side.Height);
+            Assert.True(view.Height > 400);
+        }
+
+        var zoom = page.Locator("[data-action='zoom-menu'] button").First;
+        var wideZoom = (await zoom.TextContentAsync())?.Trim() ?? string.Empty;
+        await page.Locator("[data-action='zoom-fit']").ClickAsync();
+        await Expect(zoom).Not.ToHaveTextAsync(wideZoom);
+        await ClickAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape");
+        await Expect(name).ToHaveValueAsync("受注を取る");
+        var shown = await panel.BoundingBoxAsync() ?? throw new InvalidOperationException("The panel is not shown.");
+        var canvas = await sample.View.Locator("svg.mussel-diagram-canvas").BoundingBoxAsync() ?? throw new InvalidOperationException("The canvas is not shown.");
+        Assert.InRange(shown.Width, 411, 412);
+        Assert.True(shown.Y >= canvas.Y + canvas.Height - 1);
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollHeight <= document.documentElement.clientHeight"));
+
+        await ClickAsync("g.mussel-diagram-node[data-id='start'] > .mussel-diagram-shape");
+        await Expect(name).ToHaveValueAsync("毎朝の受注チェック");
     }
 
     [Theory]

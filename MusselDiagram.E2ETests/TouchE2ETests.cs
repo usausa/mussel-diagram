@@ -38,6 +38,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await TouchAsync("touchStart", (250, 170 - 90));
         await TouchAsync("touchEnd");
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
+        await Expect(opened.View).ToBeFocusedAsync();
     }
 
     [Theory]

@@ -567,7 +567,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(editor).ToHaveCountAsync(0);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='Star T']")).ToHaveCountAsync(1);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='Star T']")).ToHaveCountAsync(1);
-        await Expect(opened.View).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
     }
 
     [Fact]
@@ -633,14 +633,14 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await Expect(editor).ToHaveCountAsync(0);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='Star T']")).ToHaveCountAsync(1);
-        await Expect(opened.View).Not.ToBeFocusedAsync();
+        await Expect(opened.Sink).Not.ToBeFocusedAsync();
         await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(13);
     }
 
     [Fact]
     public async Task ATabOfACommandIsLeftToCSharpWhileTheSelectionIsUnanswered()
     {
-        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const command of Array.isArray(item) ? item : []) { if (command && (command.name === 'Duplicate')) { command.keys = ['Tab']; command.enabled = false; } } }");
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const command of Array.isArray(item) ? item : []) { if (command && (command.name === 'Duplicate')) { command.keys = ['Tab']; command.enabled = false; } else if (command && Array.isArray(command.keys)) { command.keys = command.keys.filter((x) => x !== 'Tab'); } } }");
         var page = opened.Page;
         await page.EvaluateAsync(
             """
@@ -665,7 +665,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(14);
         await Expect(editor).ToHaveCountAsync(0);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='Star T']")).ToHaveCountAsync(1);
-        await Expect(opened.View).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
     }
 
     [Fact]
@@ -709,7 +709,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         Assert.Empty(await page.EvaluateAsync<string[]>("() => window.commands"));
         await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(13);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='Star T']")).ToHaveCountAsync(1);
-        await Expect(opened.View).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToBeFocusedAsync();
     }
 
     [Fact]
@@ -845,7 +845,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
     }
 
     private static string KeyGivenTo(string command, string key) =>
-        $$"""(item) => { for (const command of Array.isArray(item) ? item : []) { if (command && (command.name === '{{command}}')) { command.keys = ['{{key}}']; } } }""";
+        $$"""(item) => { for (const command of Array.isArray(item) ? item : []) { if (command && (command.name === '{{command}}')) { command.keys = ['{{key}}']; } else if (command && Array.isArray(command.keys)) { command.keys = command.keys.filter((x) => x !== '{{key}}'); } } }""";
 
     private async Task<(double X, double Y)> OriginAsync()
     {
@@ -1650,6 +1650,84 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(opened.View.Locator("[data-editing]")).ToHaveCountAsync(0);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] > text.mussel-diagram-label[data-label='星 1']")).ToHaveCountAsync(1);
         Assert.Equal(0, await page.EvaluateAsync<int>("() => window.texts"));
+    }
+
+    [Fact]
+    public async Task AnotherDiagramLetsTheDragSourceComeInAgain()
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty);
+        var page = opened.Page;
+        var preview = opened.View.Locator(".mussel-diagram-drop-preview");
+        await page.EvaluateAsync("() => { const table = window.diagramController.table; window.rawTable = { version: table.version, boxes: [...table.boxes.values()], links: [...table.links.values()] }; }");
+        var source = await page.Locator(".mussel-diagram-drag-source").BoundingBoxAsync() ?? throw new InvalidOperationException("The source is not shown.");
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync(source.X + (source.Width / 2), source.Y + (source.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 300, (float)top + 500, new() { Steps = 12 });
+        await Expect(preview).ToHaveCountAsync(1);
+
+        await page.EvaluateAsync("() => window.diagramController.setTable(window.rawTable, true)");
+        await Expect(preview).ToHaveCountAsync(0);
+        await Expect(page.Locator(".mussel-diagram-drag-ghost")).ToHaveJSPropertyAsync("hidden", false);
+        await page.Mouse.MoveAsync((float)left + 304, (float)top + 500, new() { Steps = 2 });
+        await Expect(preview).ToHaveCountAsync(1);
+        await page.Mouse.UpAsync();
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task AnotherDiagramLetsThePaletteDragComeInAgain()
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty);
+        var page = opened.Page;
+        var preview = opened.View.Locator(".mussel-diagram-drop-preview");
+        await page.EvaluateAsync("() => { const table = window.diagramController.table; window.rawTable = { version: table.version, boxes: [...table.boxes.values()], links: [...table.links.values()] }; }");
+        var item = await page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").BoundingBoxAsync() ?? throw new InvalidOperationException("The star is not in the palette.");
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync(item.X + (item.Width / 2), item.Y + (item.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 300, (float)top + 500, new() { Steps = 12 });
+        await Expect(preview).ToHaveCountAsync(1);
+
+        await page.EvaluateAsync("() => window.diagramController.setTable(window.rawTable, true)");
+        await Expect(preview).ToHaveCountAsync(0);
+        await Expect(page.Locator(".mussel-diagram-drag-ghost")).ToHaveJSPropertyAsync("hidden", false);
+        await page.Mouse.MoveAsync((float)left + 304, (float)top + 500, new() { Steps = 2 });
+        await Expect(preview).ToHaveCountAsync(1);
+        await page.Mouse.UpAsync();
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='星 3']")).ToHaveCountAsync(1);
+        await Expect(page.Locator(".mussel-diagram-drag-ghost")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ALinkLabelEditorStaysOpenWhileTheDiagramChanges()
+    {
+        opened = await OpenWithTheControllerAsync("er");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var customers = opened.View.Locator("g.mussel-diagram-node[data-id='customers']");
+        var start = await customers.GetAttributeAsync("transform");
+        var label = await opened.View.Locator("g.mussel-diagram-link[data-id='items-order'] > g.mussel-diagram-link-label[data-placement='middle'] text").BoundingBoxAsync() ?? throw new InvalidOperationException("The label is not shown.");
+        await page.Mouse.DblClickAsync(label.X + (label.Width / 2), label.Y + (label.Height / 2));
+        await Expect(editor).ToHaveValueAsync("注文");
+        await page.Keyboard.PressAsync("End");
+        await page.Keyboard.TypeAsync("票");
+        var version = await page.EvaluateAsync<long>("() => window.diagramController.table.version");
+
+        await page.EvaluateAsync("() => { const c = window.diagramController; return c.dotnet.invokeMethodAsync('CommitMoveAsync', ['customers'], 40, 0, false, null, null, c.table.version, c.rejections, null, c.selectionNumber, null, 0); }");
+        await Expect(customers).Not.ToHaveAttributeAsync("transform", start ?? string.Empty);
+        await page.WaitForFunctionAsync($"() => window.diagramController.table.version > {version}");
+
+        await Expect(editor).ToHaveValueAsync("注文票");
+        await Expect(editor).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Backspace");
+        await page.Keyboard.TypeAsync("書");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(opened.View.Locator("g.mussel-diagram-link[data-id='items-order'] > g.mussel-diagram-link-label[data-placement='middle'] text.mussel-diagram-label")).ToHaveAttributeAsync("data-label", "注文書");
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(3);
     }
 
     [Fact]

@@ -8,7 +8,7 @@ body {
 .layout {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100dvh;
 }
 
 .layout-body {
@@ -37,6 +37,22 @@ body {
 
 .layout-spacer {
     flex: 1 1 auto;
+}
+
+@media (max-width: 600px) {
+    .layout-bar {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .layout-bar .page-switch {
+        order: 1;
+        flex-basis: 100%;
+    }
+
+    .layout-bar .mode-switch {
+        margin-left: auto;
+    }
 }
 
 /* Render mode switch */
@@ -299,6 +315,34 @@ body {
 
 .diagram-panel > * {
     flex: none;
+}
+
+@media (max-width: 900px) {
+    .diagram-with-palette {
+        flex-direction: column;
+    }
+
+    .diagram-sidebar {
+        width: auto;
+        height: 160px;
+        border-right: none;
+        border-bottom: 1px solid var(--mussel-tooltip-border, #d0d7de);
+    }
+
+    .diagram-area {
+        min-height: 0;
+    }
+
+    .diagram-panel {
+        width: auto;
+        max-height: 30%;
+        border-top: 1px solid var(--mussel-tooltip-border, #d0d7de);
+        border-left: none;
+    }
+
+    .diagram-panel:empty {
+        display: none;
+    }
 }
 
 .example-workflow .mussel-diagram-port[data-kind="ai-model"],
