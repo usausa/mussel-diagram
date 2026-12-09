@@ -81,6 +81,33 @@ public sealed class AttachmentViewTests : BunitContext
         Assert.Equal(["dark", "light"], reads.Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("faulted")]
+    [InlineData("thrown")]
+    [InlineData("invalid")]
+    public async Task TheLightFormStandsInForADarkFormThatCannotBeRead(string failure)
+    {
+        Func<CancellationToken, Task<string?>>? load = failure switch
+        {
+            "missing" => static _ => Task.FromResult<string?>(null),
+            "faulted" => static _ => Task.FromException<string?>(new IOException("faulted")),
+            "thrown" => static _ => throw new IOException("thrown"),
+            _ => null
+        };
+        var icon = new DiagramIcon { Id = "cloud", Body = Light, DarkLoad = load, DarkBody = load is null ? "<rect" : null };
+        var schema = Schema with { IconSets = [new DiagramIconSet { Prefix = "test", Icons = [icon] }] };
+        var diagram = new Diagram(schema);
+        diagram.Add(new DiagramNode { Id = "gw", Type = "gateway", Bounds = new DiagramRect(0, 0, 40, 40) });
+
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var id = cut.Instance.RenderContext.FindIconId("test:cloud");
+
+        await cut.WaitForAssertionAsync(() => Assert.NotNull(cut.Find($"defs > symbol[id='{id}-dark'] rect")));
+        Assert.NotNull(cut.Find($"defs > symbol[id='{id}'] rect"));
+        Assert.Equal([("mussel-diagram-icon mussel-diagram-icon-light", $"#{id}"), ("mussel-diagram-icon mussel-diagram-icon-dark", $"#{id}-dark")], Uses(cut.FindAll("g.mussel-diagram-node[data-id='gw'] use")));
+    }
+
     [Fact]
     public async Task MovesCanAttachAndDetach()
     {

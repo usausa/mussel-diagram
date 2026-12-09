@@ -470,17 +470,44 @@ internal sealed class SnapshotEditor
 
     public void Move(IEnumerable<string> ids, DiagramPoint offset)
     {
-        if (!Double.IsFinite(offset.X) || !Double.IsFinite(offset.Y))
-        {
-            throw new DiagramException("The offset is not a pair of finite numbers.");
-        }
-
+        CheckOffset(offset);
         if (offset == default)
         {
             return;
         }
 
-        var moving = Collect(ids, ChildrenMap(), Branches(), Changes.Targets);
+        Move(Collect(ids, ChildrenMap(), Branches(), Changes.Targets), offset);
+    }
+
+    public void MoveEach(IEnumerable<(string Id, DiagramPoint Offset)> moves)
+    {
+        var children = ChildrenMap();
+        var branches = Branches();
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (id, offset) in moves)
+        {
+            CheckOffset(offset);
+            if (offset == default)
+            {
+                continue;
+            }
+
+            var moving = Collect([id], children, branches, Changes.Targets, done);
+            done.UnionWith(moving);
+            Move(moving, offset);
+        }
+    }
+
+    private static void CheckOffset(DiagramPoint offset)
+    {
+        if (!Double.IsFinite(offset.X) || !Double.IsFinite(offset.Y))
+        {
+            throw new DiagramException("The offset is not a pair of finite numbers.");
+        }
+    }
+
+    private void Move(HashSet<string> moving, DiagramPoint offset)
+    {
         if (moving.Count == 0)
         {
             return;
@@ -516,16 +543,44 @@ internal sealed class SnapshotEditor
 
     public HashSet<string> Moving(IEnumerable<string> ids) => Collect(ids, ChildrenMap(), Branches(), null);
 
-    public List<HashSet<string>> MovingEach(IEnumerable<string> ids)
+    public bool[] Carried(IReadOnlyList<string> ids)
     {
         var children = ChildrenMap();
         var branches = Branches();
-        return [.. ids.Select(x => Collect([x], children, branches, null))];
+        var carried = new bool[ids.Count];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var roots = new List<int>();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            if (seen.Contains(ids[i]))
+            {
+                carried[i] = true;
+                continue;
+            }
+
+            roots.Add(i);
+            seen.UnionWith(Collect([ids[i]], children, branches, null, seen));
+        }
+
+        seen.Clear();
+        for (var k = roots.Count - 1; k >= 0; k--)
+        {
+            var i = roots[k];
+            if (seen.Contains(ids[i]))
+            {
+                carried[i] = true;
+                continue;
+            }
+
+            seen.UnionWith(Collect([ids[i]], children, branches, null, seen));
+        }
+
+        return carried;
     }
 
     private static bool IsAttached(DiagramElement? element) => element is DiagramNode { Attachment: not null };
 
-    private HashSet<string> Collect(IEnumerable<string> ids, Dictionary<string, List<string>> children, Dictionary<string, List<string>>? branches, HashSet<string>? targets)
+    private HashSet<string> Collect(IEnumerable<string> ids, Dictionary<string, List<string>> children, Dictionary<string, List<string>>? branches, HashSet<string>? targets, HashSet<string>? skip = null)
     {
         var moving = new HashSet<string>(StringComparer.Ordinal);
         var stack = new Stack<string>();
@@ -556,7 +611,7 @@ internal sealed class SnapshotEditor
             while (stack.Count > 0)
             {
                 var current = stack.Pop();
-                if ((elements.GetValueOrDefault(current) is not DiagramBox element) || !moving.Add(current))
+                if ((elements.GetValueOrDefault(current) is not DiagramBox element) || ((skip is not null) && skip.Contains(current)) || !moving.Add(current))
                 {
                     continue;
                 }

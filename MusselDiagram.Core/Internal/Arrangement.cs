@@ -64,10 +64,10 @@ internal static class Arrangement
         return result;
     }
 
-    public static bool CanAlign(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, int minimum)
+    public static int Arrangeable(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
     {
         var targets = Targets(snapshot, index, selection);
-        return (targets.Count >= minimum) && targets.Any(x => ElementPermissions.Allows(x, index, DiagramPermissions.Move));
+        return targets.Any(x => ElementPermissions.Allows(x, index, DiagramPermissions.Move)) ? targets.Count : 0;
     }
 
     private static List<DiagramBox> Targets(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
@@ -110,30 +110,8 @@ internal static class Arrangement
 
     private static List<DiagramBox> Uncarried(DiagramSnapshot snapshot, SchemaIndex index, List<DiagramBox> targets)
     {
-        var reach = new SnapshotEditor(snapshot, index).MovingEach(targets.Select(static x => x.Id));
-        List<DiagramBox> result = [];
-        for (var i = 0; i < targets.Count; i++)
-        {
-            if (!Carried(i))
-            {
-                result.Add(targets[i]);
-            }
-        }
-
-        return result;
-
-        bool Carried(int i)
-        {
-            for (var j = 0; j < targets.Count; j++)
-            {
-                if ((j != i) && reach[j].Contains(targets[i].Id) && ((j < i) || !reach[i].Contains(targets[j].Id)))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
+        var carried = new SnapshotEditor(snapshot, index).Carried([.. targets.Select(static x => x.Id)]);
+        return [.. targets.Where((_, i) => !carried[i])];
     }
 
     private static double Center(DiagramBox box, bool horizontal) => horizontal ? box.Bounds.Center.X : box.Bounds.Center.Y;

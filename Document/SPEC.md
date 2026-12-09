@@ -141,7 +141,7 @@ Changing parents:
 - Only node types with `Attachable` can be on a frame, and only on the frame of the parent tree group (Nesting rules). An unknown side or a ratio outside 0 to 1 throws
 - Elements on a frame are left out of the size of their group. A manually sized group does not grow for them, and a group sized to its contents does not count them
 - Moving the group moves them, and resizing it keeps their side and ratio
-- `Move` puts the node on the nearest point of the frame of its parent. `SetParent` to another tree group keeps the side and the ratio, and `SetParent` to the top level takes it off the frame
+- `Move` puts the node on the nearest point of the frame of its parent. `SetParent` to another tree group keeps the side and the ratio, and `SetParent` to the top level takes it off the frame. Group and ungroup take it off the frame where it is (Commands and keys)
 - Moving them in the view is in Selection and moving, and pasting in Commands and keys
 
 ### Stacking order
@@ -355,6 +355,8 @@ From back to front:
 | Layer | Contents |
 |---|---|
 | Background | The background color and the grid |
+| App background | The SVG given in `Background` |
+| Page frames | The dashed frames of the pages of `PageSize` |
 | Tree groups | Frame, fill, header, ports |
 | Overlay groups | Frame, header, ports |
 | Links | Line, end markers, a wide transparent line for hit testing |
@@ -380,7 +382,7 @@ From back to front:
 - Below `DetailZoom` (default 0, never), the view sets `mussel-diagram-low-detail` on `.mussel-diagram-stage` and hides the labels of nodes, groups and links, ports and badges. Shapes, lines, end markers, icons and templates stay, and the CSS of the app can use the same class. Exports draw everything
 - The API of the view reads the zoom and the center (`Zoom`, `Center`) and sets them (`SetViewportAsync`), fits the whole diagram or the selected elements, and centers an element. When panning and zooming stop, `ViewportChanged` reports it
 - The position and zoom of the view are not in the diagram. To keep them, the app saves the values of `ViewportChanged`
-- The view has no edges. With `PageSize`, dashed page frames are drawn under the elements: pages laid out from the origin (0, 0) that cover the nodes and groups, at least the first page. They are only a display: exports, fitting and snapping ignore them, and they grow when a change is committed, not while dragging
+- The view has no edges. With `PageSize`, dashed page frames are drawn under the elements: pages laid out from the origin (0, 0) that cover the nodes and groups, at least the first page. They are only a display: exports, fitting and snapping ignore them, and they grow when a change is committed, not while dragging. As with the grid, only the frames in view are drawn, and when a page is under 4 px on screen, only the outer frame of the pages is drawn
 - `Background` draws SVG of the app, such as a floor plan or a map, in diagram coordinates above the grid and under the page frames and groups. The pointer does not hit it (a press there acts on the background), fitting ignores it, and exports include it
 - With `PanBounds`, the visible area stays inside the rectangle: panning, wheel and pinch zoom, fitting, centering and `SetViewportAsync` are moved back to it, also while a wheel or pinch zoom goes on, and `ViewportChanged` reports the moved values. Along an axis where the rectangle is smaller than the view, it is centered. The zoom limits stay `MinZoom` and `MaxZoom`
 
@@ -404,7 +406,7 @@ From back to front:
 - Templates are for node types. A template renders again only when its node changes. The view still draws the ports and the tooltip
 - In a template, an element with the class `mussel-diagram-shape` gets the built-in looks of states, issues and render overrides, and an element with `data-slot` set to a slot name is edited in place (Commands and keys)
 - Icons are `<symbol>` elements drawn with `<use>`. When the `Icon` of an element is an image URL, it is drawn with `<image>`
-- An icon with a form for dark backgrounds is drawn with two `<use>`, and only the one for the theme shows (`.mussel-dark`). The palette and badges do the same, and an export has the one that shows
+- An icon with a form for dark backgrounds is drawn with two `<use>`, and only the one for the theme shows (`.mussel-dark`). The palette and badges do the same, and an export has the one that shows. When the form for dark backgrounds cannot be read, the light form shows in its place
 - A group draws its frame, fill and header (icon and name). The fill is not hit-tested; the frame, the header and the ports are (the type can make the fill hit-tested too)
 - Group headers and presets for AWS are in AWS architecture diagrams
 
@@ -536,7 +538,7 @@ These are commands (Commands and keys), each one change.
 | Bring to front, send to back | Moves to the end of the order in the layer. Bring forward and send backward exist too. Tree groups move among their siblings |
 | Lock, unlock | Switches `Locked` of the selected elements |
 
-Align and distribute do not move elements that cannot move. The descendants of groups move with them, and parents do not change. What the tree links of an element reach moves with it, and a selected element that another selected element carries along tree links is left out (of two that carry each other, the one earlier in the selection stays).
+Align and distribute do not move elements that cannot move. The descendants of groups move with them, and parents do not change. What the tree links of an element reach moves with it, and a selected element that another selected element carries along tree links is left out (of two that carry each other, the one earlier in the selection stays). An element that two of them reach moves once, with the one that comes first (in the selection for align, along the axis for distribute).
 
 ### Pointer and touch
 
@@ -1155,8 +1157,8 @@ A command is a named operation in the command registry of a view (`DiagramComman
 
 - Group makes the selected nodes and tree groups the children of a new tree group. The type is the argument, otherwise the default group type of the schema. Without either, the command is disabled
 - It works only when all the selected elements have the same parent. Links and overlay groups are left out
-- The group gets the bounds of the children plus the padding of its type, and becomes a child of the previous parent of the children. When the nesting rules do not allow it, it is rejected with the reason
-- Ungroup deletes the selected tree groups and moves their children to the parent of the group (the positions do not change). The links attached to the group are deleted. For an overlay group, only the group is deleted
+- The group gets the bounds of the children plus the padding of its type, and becomes a child of the previous parent of the children. Selected nodes on a frame come off it where they are and count in the bounds. When the nesting rules do not allow it, it is rejected with the reason
+- Ungroup deletes the selected tree groups and moves their children to the parent of the group (the positions do not change, and nodes on the frame of the group come off it). The links attached to the group are deleted. For an overlay group, only the group is deleted
 - The new group, or the children after ungrouping, are selected
 
 ### Members of overlay groups

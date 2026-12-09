@@ -276,6 +276,37 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ThePaletteDragShowsTheDarkFormOnADarkBackground(string mode)
+    {
+        app.ProvideAwsIcons(PackageFiles());
+        try
+        {
+            opened = await app.OpenAsync("aws", mode);
+            var page = opened.Page;
+            await page.Locator("button[aria-label='暗い配色']").ClickAsync();
+            var item = page.Locator(".mussel-diagram-palette-item:has(use.mussel-diagram-icon-dark)").First;
+            await item.ScrollIntoViewIfNeededAsync();
+            await Expect(item.Locator("use.mussel-diagram-icon-dark")).ToHaveCSSAsync("display", "inline");
+            var (fromX, fromY) = await CenterAsync(item);
+
+            await page.Mouse.MoveAsync(fromX, fromY);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync(fromX + 20, fromY + 5, new() { Steps = 4 });
+
+            var ghost = page.Locator(".mussel-diagram-drag-ghost");
+            await Expect(ghost.Locator("use.mussel-diagram-icon-light")).ToHaveCSSAsync("display", "none");
+            await Expect(ghost.Locator("use.mussel-diagram-icon-dark")).ToHaveCSSAsync("display", "inline");
+            await page.Keyboard.PressAsync("Escape");
+            await page.Mouse.UpAsync();
+        }
+        finally
+        {
+            app.RemoveAwsIcons();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task ResourcesArePlacedOnTheFrameOfAGroupWithTheBackgroundBehind(string mode)
     {
         app.ProvideAwsIcons(PackageFiles());

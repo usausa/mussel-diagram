@@ -46,13 +46,33 @@ public sealed class DeepTreeTests
                 var all = Enumerable.Range(0, Depth).Select(static i => $"g{Depth - 1 - i}").ToList();
 
                 var deletable = Deletion.Deletable(snapshot, diagram.Index, all);
-                var alignable = Arrangement.CanAlign(snapshot, diagram.Index, all, 2);
+                var arrangeable = Arrangement.Arrangeable(snapshot, diagram.Index, all);
                 var (pasted, reason) = Clipboard.Paste(snapshot, diagram.Index, Clipboard.Copy(snapshot, diagram.Index, all)!, new DiagramPoint(20, 20));
 
                 Assert.Equal(Depth, deletable.Count);
-                Assert.False(alignable);
+                Assert.Equal(1, arrangeable);
                 Assert.Null(reason);
                 Assert.Equal(Depth, pasted!.Elements.Length);
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public Task PastingAtAPointInsideADeepChainRunsQuickly()
+    {
+        return Task.Run(
+            static () =>
+            {
+                var diagram = new Diagram(Schema);
+                diagram.LoadJson(Chain(1));
+                var snapshot = diagram.Snapshot;
+                var inner = ((DiagramBox)snapshot.Find($"g{Depth - 1}")!).Bounds;
+                var point = new DiagramPoint(inner.X + (inner.Width / 2), inner.Y + (inner.Height / 2));
+
+                var (pasted, reason) = Clipboard.Paste(snapshot, diagram.Index, Clipboard.Copy(snapshot, diagram.Index, ["n0"])!, new DiagramPoint(20, 20), parent: PasteParent.Under(point));
+
+                Assert.Null(reason);
+                Assert.Equal($"g{Depth - 1}", ((DiagramBox)Assert.Single(pasted!.Elements)).ParentId);
             },
             TestContext.Current.CancellationToken);
     }
@@ -192,6 +212,46 @@ public sealed class DeepTreeTests
 
                 Assert.Equal("g1", diagram.Snapshot.GetParent("g2")!.Id);
                 Assert.All(tops, x => Assert.Equal($"g{Depth - 1}", diagram.Snapshot.GetParent(x)!.Id));
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public Task ArrangingADeepChainOfGroupsRunsQuickly()
+    {
+        return Task.Run(
+            static async () =>
+            {
+                var diagram = new Diagram(Schema);
+                diagram.LoadJson(Chain(0));
+
+                var result = await diagram.ArrangeAsync(cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.Equal(DiagramArrangeOutcome.Arranged, result.Outcome);
+                var outer = ((DiagramBox)diagram.Snapshot.Find("g0")!).Bounds;
+                var inner = ((DiagramBox)diagram.Snapshot.Find($"g{Depth - 1}")!).Bounds;
+                Assert.True((inner.X > outer.X) && (inner.Right < outer.Right) && (inner.Y > outer.Y) && (inner.Bottom < outer.Bottom));
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public Task ArrangingADeepChainOfTreeLinksRunsQuickly()
+    {
+        return Task.Run(
+            static async () =>
+            {
+                var request = new DiagramLayoutRequest
+                {
+                    Nodes = [.. Enumerable.Range(0, Depth).Select(static i => new DiagramLayoutNode { Id = $"n{i}", Bounds = new DiagramRect(0, 0, 100, 50) })],
+                    Links = [.. Enumerable.Range(1, Depth - 1).Select(static i => new DiagramLayoutLink { Id = $"l{i}", Source = $"n{i - 1}", Target = $"n{i}" })]
+                };
+
+                var result = await new DiagramTreeLayout().ArrangeAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.Null(result.Error);
+                Assert.Equal(result.Positions["n0"].X, result.Positions[$"n{Depth - 1}"].X);
+                Assert.Equal((Depth - 1) * 110d, result.Positions[$"n{Depth - 1}"].Y - result.Positions["n0"].Y);
             },
             TestContext.Current.CancellationToken);
     }

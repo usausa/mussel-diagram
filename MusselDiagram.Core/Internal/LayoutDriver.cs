@@ -11,7 +11,7 @@ internal static class LayoutDriver
         var run = new Run(request, new LayoutBudget(Slice));
         if (!request.Nodes.IsDefaultOrEmpty)
         {
-            await run.ArrangeAsync(request.Nodes, null, layout, cancellationToken).ConfigureAwait(true);
+            await run.ArrangeAsync(request.Nodes, layout, cancellationToken).ConfigureAwait(true);
         }
 
         return run.Error is { } error ? new DiagramLayoutResult { Error = error } : run.ToResult();
@@ -35,33 +35,49 @@ internal static class LayoutDriver
         {
             this.request = request;
             this.budget = budget;
-            Register(request.Nodes, null);
+            Register(request.Nodes);
         }
 
         public string? Error { get; private set; }
 
         public DiagramLayoutResult ToResult() => new() { Positions = positions.ToImmutable(), Sizes = resized.ToImmutable() };
 
-        public async ValueTask<DiagramSize> ArrangeAsync(ImmutableArray<DiagramLayoutNode> children, DiagramLayoutNode? parent, IDiagramLayout layout, CancellationToken cancellationToken)
+        public async ValueTask ArrangeAsync(ImmutableArray<DiagramLayoutNode> nodes, IDiagramLayout layout, CancellationToken cancellationToken)
         {
-            foreach (var child in children)
+            var stack = new Stack<Level>();
+            stack.Push(new Level(nodes, null, layout));
+            while (stack.Count > 0)
             {
-                if (child.Children.IsDefaultOrEmpty)
+                var level = stack.Peek();
+                if (level.Next < level.Children.Length)
                 {
+                    var child = level.Children[level.Next++];
+                    if (!child.Children.IsDefaultOrEmpty)
+                    {
+                        stack.Push(new Level(child.Children, child, child.Layout ?? level.Layout));
+                    }
+
                     continue;
                 }
 
-                var content = await ArrangeAsync(child.Children, child, child.Layout ?? layout, cancellationToken).ConfigureAwait(true);
+                stack.Pop();
+                var content = await ArrangeLevelAsync(level.Children, level.Parent, level.Layout, cancellationToken).ConfigureAwait(true);
                 if (Error is not null)
                 {
-                    return default;
+                    return;
                 }
 
-                var size = new DiagramSize(Math.Max(content.Width, child.MinSize?.Width ?? 0), Math.Max(content.Height, child.MinSize?.Height ?? 0));
-                sizes[child.Id] = size;
-                resized[child.Id] = size;
+                if (level.Parent is { } parent)
+                {
+                    var size = new DiagramSize(Math.Max(content.Width, parent.MinSize?.Width ?? 0), Math.Max(content.Height, parent.MinSize?.Height ?? 0));
+                    sizes[parent.Id] = size;
+                    resized[parent.Id] = size;
+                }
             }
+        }
 
+        private async ValueTask<DiagramSize> ArrangeLevelAsync(ImmutableArray<DiagramLayoutNode> children, DiagramLayoutNode? parent, IDiagramLayout layout, CancellationToken cancellationToken)
+        {
             var (level, links) = CreateLevel(children, parent?.Id);
             LevelPlacement placement;
             if (layout is ILevelLayout builtIn)
@@ -81,22 +97,33 @@ internal static class LayoutDriver
             return Place(children, parent, placement);
         }
 
-        private void Register(ImmutableArray<DiagramLayoutNode> nodes, string? parent)
+        private void Register(ImmutableArray<DiagramLayoutNode> nodes)
         {
-            if (nodes.IsDefaultOrEmpty)
+            var stack = new Stack<(DiagramLayoutNode Node, string? Parent)>();
+            Push(nodes, null);
+            while (stack.Count > 0)
             {
-                return;
-            }
-
-            foreach (var node in nodes)
-            {
+                var (node, parent) = stack.Pop();
                 if (!parents.TryAdd(node.Id, parent))
                 {
                     continue;
                 }
 
                 sizes[node.Id] = new DiagramSize(node.Bounds.Width, node.Bounds.Height);
-                Register(node.Children, node.Id);
+                Push(node.Children, node.Id);
+            }
+
+            void Push(ImmutableArray<DiagramLayoutNode> children, string? parent)
+            {
+                if (children.IsDefaultOrEmpty)
+                {
+                    return;
+                }
+
+                for (var i = children.Length - 1; i >= 0; i--)
+                {
+                    stack.Push((children[i], parent));
+                }
             }
         }
 
@@ -239,6 +266,11 @@ internal static class LayoutDriver
             }
 
             return new DiagramSize(right + padding.Right, bottom + padding.Bottom);
+        }
+
+        private sealed record Level(ImmutableArray<DiagramLayoutNode> Children, DiagramLayoutNode? Parent, IDiagramLayout Layout)
+        {
+            public int Next { get; set; }
         }
     }
 }

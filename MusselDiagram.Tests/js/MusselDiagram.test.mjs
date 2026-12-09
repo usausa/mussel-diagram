@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, limitView, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
-    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, typedCharacter, typingState, gridMiddle, gridTile, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
+    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside,
@@ -416,6 +416,33 @@ test('grid tiles draw a major line every interval lines, away from the cut edges
         offset: -5,
         shapes: [{ tag: 'path', class: 'mussel-diagram-grid-minor', d: 'M5,0V10M0,5H10', 'stroke-width': 1 }],
     });
+});
+
+test('pages start at the origin and cover the boxes', () => {
+    const page = { width: 100, height: 50 };
+    const all = { x: -1000, y: -1000, w: 3000, h: 3000 };
+    const empty = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    assert.equal(pagePath(empty, page, all, 1, 10), 'M0,0V50M100,0V50M0,0H100M0,50H100');
+    assert.equal(pagePath({ left: -30, top: 10, right: 250, bottom: 120 }, page, all, 1, 10), 'M-100,0V150M0,0V150M100,0V150M200,0V150M300,0V150M-100,0H300M-100,50H300M-100,100H300M-100,150H300');
+    assert.equal(pagePath({ left: -150, top: -60, right: 250, bottom: 120 }, page, all, 1, 10), 'M-200,-100V150M-100,-100V150M0,-100V150M100,-100V150M200,-100V150M300,-100V150M-200,-100H300M-200,-50H300M-200,0H300M-200,50H300M-200,100H300M-200,150H300');
+});
+
+test('pages draw only the lines in view and keep the dashes where the lines start', () => {
+    const page = { width: 800, height: 600 };
+    assert.equal(pagePath({ left: 0, top: 0, right: 1e12, bottom: 40 }, page, { x: 0, y: 0, w: 1600, h: 900 }, 1, 10), 'M0,0V600M800,0V600M1600,0V600M0,0H1600M0,600H1600');
+    assert.equal(pagePath({ left: 0, top: 0, right: 10000, bottom: 40 }, page, { x: 1234.5, y: -10, w: 1000, h: 700 }, 2, 10), 'M1600,0V600M1230,0H2234.5M1230,600H2234.5');
+    assert.equal(pagePath({ left: 0, top: 0, right: 10000, bottom: 40 }, page, { x: 1234.5, y: -10, w: 1000, h: 700 }, 2, 0), 'M1600,0V600M1234.5,0H2234.5M1234.5,600H2234.5');
+});
+
+test('pages too small on screen keep only the outer frame', () => {
+    assert.equal(pagePath({ left: 0, top: 0, right: 4000, bottom: 3000 }, { width: 800, height: 600 }, { x: -100, y: -100, w: 100000, h: 100000 }, 0.001, 10), 'M0,0V3000M4000,0V3000M0,0H4000M0,3000H4000');
+    assert.equal(pagePath({ left: -1e12, top: -1e12, right: 1e12, bottom: 1e12 }, { width: 1e-9, height: 1e-9 }, { x: 0, y: 0, w: 1000, h: 1000 }, 1, 10), '');
+});
+
+test('the dash period sums the dash list and repeats a list of odd length', () => {
+    assert.equal(dashPeriod('6px, 4px'), 10);
+    assert.equal(dashPeriod('5px'), 10);
+    assert.equal(dashPeriod('none'), 0);
 });
 
 test('grid tiles of dots mark one major dot every interval', () => {
@@ -933,6 +960,14 @@ test('a route comes back from the path of a link, and a dragged label finds its 
     assert.equal(labelAlong('source', 120, 150), 120);
     assert.equal(labelAlong('target', 120, 150), 30);
     assert.deepEqual(pointAlong(route, 'middle', 0, 0.8), { x: 100, y: 20, tx: 0, ty: 1 });
+});
+
+test('a rounded route comes back as points on the line before rounding', () => {
+    const route = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }];
+    const points = routePoints(toPath(route, 'orthogonal', 0, 0, 8));
+    assert.deepEqual(points, [{ x: 0, y: 0 }, { x: 92, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 8 }, { x: 100, y: 50 }]);
+    assert.deepEqual(nearestAlong(points, 90, 20), nearestAlong(route, 90, 20));
+    assert.deepEqual(pointAlong(points, 'middle', 0, 0.8), pointAlong(route, 'middle', 0, 0.8));
 });
 
 test('the menu keys are the context menu key and shift f10', () => {

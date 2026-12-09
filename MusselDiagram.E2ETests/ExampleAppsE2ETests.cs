@@ -514,8 +514,13 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(pages).ToHaveCSSAsync("pointer-events", "none");
         var path = await pages.GetAttributeAsync("d") ?? string.Empty;
 
-        Assert.Contains("1123", path, StringComparison.Ordinal);
+        Assert.Contains(",794H", path, StringComparison.Ordinal);
         Assert.DoesNotContain(path, Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg")), StringComparison.Ordinal);
+
+        await opened.View.FocusAsync();
+        await opened.Page.Keyboard.PressAsync("Control+Minus");
+        await opened.Page.Keyboard.PressAsync("Control+Minus");
+        await Expect(pages).ToHaveAttributeAsync("d", new Regex("M1123,"));
     }
 
     [Fact]
@@ -1340,6 +1345,27 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(line).ToHaveAttributeAsync("d", new Regex("Q"));
         await Expect(link.Locator("path.mussel-diagram-link-hit")).ToHaveAttributeAsync("d", new Regex("Q"));
         await opened.Page.Mouse.UpAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ARoundedLinkShowsTheSelectionButtonsAndOpensTheMenu(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var line = opened.View.Locator("g.mussel-diagram-link[data-id='rect-diamond'] > path.mussel-diagram-link-line");
+        var bar = opened.View.Locator(".mussel-diagram-selection-bar");
+        await ClickAsync("g.mussel-diagram-link[data-id='rect-diamond'] > path.mussel-diagram-link-hit");
+        await ChooseAsync("link-corner-radius", "8");
+        await Expect(line).ToHaveAttributeAsync("d", new Regex("Q"));
+
+        await ClickBackgroundAsync();
+        await Expect(bar).ToBeHiddenAsync();
+        await ClickAsync("g.mussel-diagram-link[data-id='rect-diamond'] > path.mussel-diagram-link-hit");
+        await Expect(opened.View.Locator("g.mussel-diagram-link[data-id='rect-diamond'][data-selected]")).ToHaveCountAsync(1);
+        await Expect(bar).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Shift+F10");
+        await Expect(page.Locator(".mud-popover-open .diagram-menu [data-command='Delete']")).ToBeVisibleAsync();
     }
 
     [Fact]

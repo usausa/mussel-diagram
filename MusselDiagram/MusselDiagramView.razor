@@ -9,10 +9,7 @@
                 {
                     <g class="mussel-diagram-background">@Background</g>
                 }
-                @if (PagePath() is { } pages)
-                {
-                    <g class="mussel-diagram-pages"><path d="@pages" /></g>
-                }
+                <g class="mussel-diagram-pages"></g>
                 <g class="mussel-diagram-groups" @key="(generation, 0)">@Groups</g>
                 <g class="mussel-diagram-overlay-groups" @key="(generation, 1)">@OverlayGroups</g>
                 <g class="mussel-diagram-links" @key="(generation, 2)">@Links</g>

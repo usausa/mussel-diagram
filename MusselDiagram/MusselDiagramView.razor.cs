@@ -1,7 +1,5 @@
 namespace MusselDiagram;
 
-using System.Text;
-
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.JSInterop;
@@ -188,48 +186,6 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             }
         }
     };
-
-    private string? PagePath()
-    {
-        if ((PageSize is not { } page) || !IsLength(page.Width) || !IsLength(page.Height))
-        {
-            return null;
-        }
-
-        var (left, top, right, bottom) = (0d, 0d, 1d, 1d);
-        void Cover(DiagramRect bounds)
-        {
-            left = Math.Min(left, Math.Floor(bounds.X / page.Width));
-            top = Math.Min(top, Math.Floor(bounds.Y / page.Height));
-            right = Math.Max(right, Math.Ceiling(bounds.Right / page.Width));
-            bottom = Math.Max(bottom, Math.Ceiling(bounds.Bottom / page.Height));
-        }
-
-        foreach (var group in Snapshot.Groups)
-        {
-            Cover(group.Bounds);
-        }
-
-        foreach (var node in Snapshot.Nodes)
-        {
-            Cover(node.Bounds);
-        }
-
-        var builder = new StringBuilder();
-        for (var column = left; column <= right; column++)
-        {
-            builder.Append('M').Append(Svg.Number(column * page.Width)).Append(',').Append(Svg.Number(top * page.Height)).Append('V').Append(Svg.Number(bottom * page.Height));
-        }
-
-        for (var row = top; row <= bottom; row++)
-        {
-            builder.Append('M').Append(Svg.Number(left * page.Width)).Append(',').Append(Svg.Number(row * page.Height)).Append('H').Append(Svg.Number(right * page.Width));
-        }
-
-        return builder.ToString();
-
-        static bool IsLength(double value) => Double.IsFinite(value) && (value > 0);
-    }
 
     public ValueTask SetViewportAsync(double zoom, DiagramPoint center) =>
         RunViewAsync("setView", zoom, center.X, center.Y);
@@ -661,12 +617,18 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             ? new ScriptBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height)
             : null;
 
+    private static ScriptSize? SizeOf(DiagramSize? size) =>
+        (size is { } page) && Double.IsFinite(page.Width) && Double.IsFinite(page.Height) && (page.Width > 0) && (page.Height > 0)
+            ? new ScriptSize(page.Width, page.Height)
+            : null;
+
     private ScriptOptions CreateOptions() => new()
     {
         MinZoom = MinZoom,
         MaxZoom = MaxZoom,
         DetailZoom = DetailZoom,
         PanBounds = BoundsOf(PanBounds),
+        PageSize = SizeOf(PageSize),
         WheelMode = WheelMode == DiagramWheelMode.Zoom ? "zoom" : "pan",
         BackgroundDrag = BackgroundDragMode switch
         {

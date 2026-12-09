@@ -87,12 +87,7 @@ internal static partial class SvgSanitizer
 
     public static async Task<IconContent?> LoadDarkAsync(DiagramIconSet set, DiagramIcon icon, CancellationToken cancellationToken)
     {
-        if (icon.DarkLoad is not { } load)
-        {
-            return null;
-        }
-
-        var read = load(cancellationToken);
+        var read = ReadAsync(icon.DarkLoad, cancellationToken);
         await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (!read.IsCompletedSuccessfully || (await read.ConfigureAwait(false) is not { Length: <= MaxFileLength } text))
         {
@@ -104,7 +99,7 @@ internal static partial class SvgSanitizer
 
     public static async Task<IconContent?> LoadAsync(DiagramIconSet set, DiagramIcon icon, CancellationToken cancellationToken)
     {
-        var read = ReadAsync(icon, cancellationToken);
+        var read = ReadAsync(icon.Load, cancellationToken);
         await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (!read.IsCompletedSuccessfully || (await read.ConfigureAwait(false) is not { Length: <= MaxFileLength } text))
         {
@@ -113,6 +108,9 @@ internal static partial class SvgSanitizer
 
         return FromFile(text, IdPrefix(set.Prefix, icon.Id)) is { } svg ? new IconContent(svg.Body, svg.Width, svg.Height) : null;
     }
+
+    public static IconContent? DarkFallback(DiagramIconSet set, DiagramIcon icon, IconContent light) =>
+        FromBody(light.Body, IdPrefix(set.Prefix, $"{icon.Id}-dark"), light.Width, light.Height) is { } svg ? new IconContent(svg.Body, svg.Width, svg.Height) : null;
 
     public static string IdPrefix(string prefix, string id) => $"{SafeId(prefix)}-{SafeId(id)}-";
 
@@ -152,8 +150,8 @@ internal static partial class SvgSanitizer
         return builder.ToString();
     }
 
-    private static async Task<string?> ReadAsync(DiagramIcon icon, CancellationToken cancellationToken) =>
-        icon.Load is null ? null : await icon.Load(cancellationToken).ConfigureAwait(false);
+    private static async Task<string?> ReadAsync(Func<CancellationToken, Task<string?>>? load, CancellationToken cancellationToken) =>
+        load is null ? null : await load(cancellationToken).ConfigureAwait(false);
 
     private static XElement? Parse(string text)
     {

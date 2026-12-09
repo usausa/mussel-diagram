@@ -42,7 +42,7 @@ internal sealed class LayoutPlan
         var nodes = ImmutableArray.CreateBuilder<DiagramLayoutNode>(scope.Roots.Count);
         foreach (var root in scope.Roots)
         {
-            nodes.Add(Build(scope, root, default, null, groupId is not null ? Layout : null));
+            nodes.Add(Build(scope, root, groupId is not null ? Layout : null));
         }
 
         var links = ImmutableArray.CreateBuilder<DiagramLayoutLink>();
@@ -107,10 +107,22 @@ internal sealed class LayoutPlan
 
         var shift = new DiagramPoint(currentLeft - resultLeft, currentTop - resultTop);
         var snaps = (Layout is ILevelLayout) && (index.Schema.GridSize > 0);
+        var stack = new Stack<(Entry Entry, DiagramPoint TopLeft, bool Snap)>();
         foreach (var root in roots)
         {
             var position = result.Positions.TryGetValue(root.Box.Id, out var placed) ? placed : new DiagramPoint(root.LayoutBox.X, root.LayoutBox.Y);
-            Place(root, new DiagramPoint(position.X + shift.X, position.Y + shift.Y), snaps && (groupId is null));
+            stack.Push((root, new DiagramPoint(position.X + shift.X, position.Y + shift.Y), snaps && (groupId is null)));
+            while (stack.Count > 0)
+            {
+                var (entry, topLeft, snap) = stack.Pop();
+                var bounds = Place(entry, topLeft, snap);
+                for (var i = entry.Children.Count - 1; i >= 0; i--)
+                {
+                    var child = entry.Children[i];
+                    var offset = result.Positions.TryGetValue(child.Box.Id, out var moved) ? moved : new DiagramPoint(child.LayoutBox.X - entry.LayoutBox.X, child.LayoutBox.Y - entry.LayoutBox.Y);
+                    stack.Push((child, new DiagramPoint(bounds.X + offset.X, bounds.Y + offset.Y), snaps));
+                }
+            }
         }
 
         var routes = new Dictionary<string, ImmutableArray<DiagramPoint>>(StringComparer.Ordinal);
@@ -124,7 +136,7 @@ internal sealed class LayoutPlan
 
         return (boxes, routes);
 
-        void Place(Entry entry, DiagramPoint topLeft, bool snap)
+        DiagramRect Place(Entry entry, DiagramPoint topLeft, bool snap)
         {
             var size = result.Sizes.TryGetValue(entry.Box.Id, out var resized) ? resized : new DiagramSize(entry.LayoutBox.Width, entry.LayoutBox.Height);
             DiagramRect bounds;
@@ -148,11 +160,7 @@ internal sealed class LayoutPlan
             }
 
             boxes.Add((entry.Box.Id, bounds));
-            foreach (var child in entry.Children)
-            {
-                var position = result.Positions.TryGetValue(child.Box.Id, out var placed) ? placed : new DiagramPoint(child.LayoutBox.X - entry.LayoutBox.X, child.LayoutBox.Y - entry.LayoutBox.Y);
-                Place(child, new DiagramPoint(bounds.X + position.X, bounds.Y + position.Y), snaps);
-            }
+            return bounds;
         }
     }
 
@@ -161,10 +169,34 @@ internal sealed class LayoutPlan
     private IDiagramLayout? Arrangement(DiagramBox box) =>
         index.FindBoxType(box) is DiagramGroupType type ? (IDiagramLayout?)type.Arrangement ?? type.Layout : null;
 
-    private DiagramLayoutNode Build(Scope scope, DiagramBox box, DiagramPoint origin, Entry? parent, IDiagramLayout? layout)
+    private DiagramLayoutNode Build(Scope scope, DiagramBox root, IDiagramLayout? layout)
     {
-        var layoutBox = box is DiagramNode node ? LabelBoxOf(node) : box.Bounds;
-        var entry = new Entry(box, layoutBox);
+        var stack = new Stack<Frame>();
+        stack.Push(Open(root, default, null, layout));
+        while (true)
+        {
+            var frame = stack.Peek();
+            var children = scope.ChildrenOf(frame.Entry.Box.Id);
+            if (frame.Next < children.Count)
+            {
+                stack.Push(Open(children[frame.Next++], new DiagramPoint(frame.Entry.Box.Bounds.X, frame.Entry.Box.Bounds.Y), frame.Entry, null));
+                continue;
+            }
+
+            stack.Pop();
+            var node = Close(frame);
+            if (stack.Count == 0)
+            {
+                return node;
+            }
+
+            stack.Peek().Children.Add(node);
+        }
+    }
+
+    private Frame Open(DiagramBox box, DiagramPoint origin, Entry? parent, IDiagramLayout? layout)
+    {
+        var entry = new Entry(box, box is DiagramNode node ? LabelBoxOf(node) : box.Bounds);
         entries[box.Id] = entry;
         if (parent is null)
         {
@@ -175,12 +207,13 @@ internal sealed class LayoutPlan
             parent.Children.Add(entry);
         }
 
-        var children = ImmutableArray.CreateBuilder<DiagramLayoutNode>();
-        foreach (var child in scope.ChildrenOf(box.Id))
-        {
-            children.Add(Build(scope, child, new DiagramPoint(box.Bounds.X, box.Bounds.Y), entry, null));
-        }
+        return new Frame(entry, origin, layout);
+    }
 
+    private DiagramLayoutNode Close(Frame frame)
+    {
+        var box = frame.Entry.Box;
+        var layoutBox = frame.Entry.LayoutBox;
         var ports = ImmutableArray.CreateBuilder<DiagramLayoutPort>();
         foreach (var port in LinkRouting.GetPorts(box, index.PortsOf(box)))
         {
@@ -192,13 +225,13 @@ internal sealed class LayoutPlan
         {
             Id = box.Id,
             Type = box.Type,
-            Bounds = new DiagramRect(layoutBox.X - origin.X, layoutBox.Y - origin.Y, layoutBox.Width, layoutBox.Height),
+            Bounds = new DiagramRect(layoutBox.X - frame.Origin.X, layoutBox.Y - frame.Origin.Y, layoutBox.Width, layoutBox.Height),
             IsGroup = box is DiagramGroup,
             Ports = ports.ToImmutable(),
-            Children = children.ToImmutable(),
+            Children = frame.Children.ToImmutable(),
             Padding = box is DiagramGroup ? groupType?.Padding ?? DefaultPadding : default,
             MinSize = groupType?.MinSize,
-            Layout = layout ?? (box is DiagramGroup ? Arrangement(box) : null)
+            Layout = frame.Layout ?? (box is DiagramGroup ? Arrangement(box) : null)
         };
     }
 
@@ -295,6 +328,13 @@ internal sealed class LayoutPlan
     private sealed record Entry(DiagramBox Box, DiagramRect LayoutBox)
     {
         public List<Entry> Children { get; } = [];
+    }
+
+    private sealed record Frame(Entry Entry, DiagramPoint Origin, IDiagramLayout? Layout)
+    {
+        public ImmutableArray<DiagramLayoutNode>.Builder Children { get; } = ImmutableArray.CreateBuilder<DiagramLayoutNode>();
+
+        public int Next { get; set; }
     }
 
     private sealed class Scope

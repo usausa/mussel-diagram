@@ -18,6 +18,8 @@ public sealed partial class MusselDiagramView
 
     private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, bool Horizontal, bool Vertical) keyMoves;
 
+    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, int Count) arrangeable;
+
     private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, DiagramPoint Center, bool[] Ahead, bool Parent, bool Child, bool Previous, bool Next) keySelection;
 
     public DiagramCommandRegistry Commands => commands ??= CreateCommands();
@@ -213,8 +215,18 @@ public sealed partial class MusselDiagramView
         await RunViewAsync("keyCommand", name).ConfigureAwait(true);
     }
 
-    private bool CanArrange(IEnumerable<string> selection, int minimum) =>
-        Editable && MoveEnabled && Arrangement.CanAlign(Snapshot, Diagram.Index, selection, minimum);
+    private bool CanArrange(IReadOnlyList<string> selection, int minimum) =>
+        Editable && MoveEnabled && (ArrangeableCount(selection) >= minimum);
+
+    private int ArrangeableCount(IReadOnlyList<string> selection)
+    {
+        if (!ReferenceEquals(arrangeable.Snapshot, Snapshot) || !ReferenceEquals(arrangeable.Index, Diagram.Index) || !ReferenceEquals(arrangeable.Selection, selection))
+        {
+            arrangeable = (Snapshot, Diagram.Index, selection, Arrangement.Arrangeable(Snapshot, Diagram.Index, selection));
+        }
+
+        return arrangeable.Count;
+    }
 
     private bool CanReorder(IEnumerable<string> selection) =>
         Editable && selection.Any(x => Snapshot.Find(x) is DiagramBox { Locked: false } or DiagramLink { Locked: false });
@@ -426,16 +438,12 @@ public sealed partial class MusselDiagramView
             null);
     }
 
-    private bool StaysInRange(List<(string Id, DiagramPoint Offset)> moves)
+    private bool StaysInRange(IEnumerable<(string Id, DiagramPoint Offset)> moves)
     {
         try
         {
             var editor = new SnapshotEditor(Snapshot, Diagram.Index) { SkipRoutes = true };
-            foreach (var (id, offset) in moves)
-            {
-                editor.Move([id], offset);
-            }
-
+            editor.MoveEach(moves);
             editor.Complete();
             return true;
         }
@@ -463,13 +471,7 @@ public sealed partial class MusselDiagramView
                     return;
                 }
 
-                Diagram.Write(null, DiagramChangeOrigin.User, editor =>
-                {
-                    foreach (var (id, offset) in moves)
-                    {
-                        editor.Move([id], offset);
-                    }
-                });
+                Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.MoveEach(moves));
             },
             null);
     }

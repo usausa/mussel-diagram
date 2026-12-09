@@ -55,7 +55,7 @@ internal static class Grouping
             target =>
             {
                 target.Add(group);
-                target.SetParent(children, group.Id);
+                Reparent(target, children, group.Id, true);
             },
             [group.Id],
             null);
@@ -138,7 +138,7 @@ internal static class Grouping
             {
                 foreach (var (children, parentId) in moves)
                 {
-                    editor.SetParent(children, parentId, false);
+                    Reparent(editor, children, parentId, false);
                 }
 
                 editor.Delete(deleted);
@@ -216,6 +216,19 @@ internal static class Grouping
         }
 
         return new GroupingResult(editor => editor.SetMembers(group.Id, members), members.Length > 0 ? [group.Id] : [], null);
+    }
+
+    private static void Reparent(SnapshotEditor editor, string[] ids, string? parentId, bool checkCycle)
+    {
+        foreach (var id in ids)
+        {
+            if (editor.Find(id) is DiagramNode { Attachment: not null } attached)
+            {
+                editor.Replace(attached with { ParentId = parentId, Attachment = null });
+            }
+        }
+
+        editor.SetParent(ids, parentId, checkCycle);
     }
 
     private static (DiagramGroupType Type, List<DiagramBox> Boxes, string? ParentId)? GroupTarget(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, string? typeName)

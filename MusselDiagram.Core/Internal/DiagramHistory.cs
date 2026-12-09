@@ -295,6 +295,11 @@ internal sealed class DiagramHistory
                     Locked = Pick(a.Locked, b.Locked, box.Locked),
                     Permissions = Pick(a.Permissions, b.Permissions, box.Permissions)
                 };
+                if ((patched is DiagramNode node) && (a is DiagramNode nodeA) && (b is DiagramNode nodeB))
+                {
+                    patched = node with { Attachment = node.ParentId is null ? null : Pick(nodeA.Attachment, nodeB.Attachment, node.Attachment) };
+                }
+
                 if ((patched is DiagramGroup group) && (a is DiagramGroup groupA) && (b is DiagramGroup groupB) && !groupA.MemberIds.SequenceEqual(groupB.MemberIds, StringComparer.Ordinal))
                 {
                     var members = groupB.MemberIds.Where(x => editor.Find(x) is DiagramNode or DiagramGroup { Kind: DiagramGroupKind.Tree }).ToArray();

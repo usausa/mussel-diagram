@@ -115,6 +115,26 @@ public sealed class AttachmentTests
         Assert.Equal(new DiagramRect(530, 80, 40, 40), node.Bounds);
     }
 
+    [Fact]
+    public void GroupingAndUngroupingTakeNodesOffTheFrameWhereTheyAre()
+    {
+        var diagram = new Diagram(AttachSchema);
+        diagram.Add(Group("vpc", 0, 0, 600, 400));
+        diagram.Add(Group("inner", 100, 100, 200, 100, "vpc"));
+        diagram.Add(Gateway("gw", DiagramSide.Top, 0.5, "inner"));
+        diagram.Add(Node("a", 400, 200, "vpc"));
+        diagram.Add(Gateway("edge", DiagramSide.Right, 0.5));
+
+        diagram.Write(null, DiagramChangeOrigin.User, Grouping.Ungroup(diagram.Snapshot, diagram.Index, ["inner"]).Edit!);
+        var grouped = Grouping.Group(diagram.Snapshot, diagram.Index, ["a", "edge"], "vpc");
+        diagram.Write(null, DiagramChangeOrigin.User, grouped.Edit!);
+
+        var gw = (DiagramNode)diagram.Find("gw")!;
+        Assert.Equal(("vpc", null, new DiagramRect(180, 80, 40, 40)), (gw.ParentId, gw.Attachment, gw.Bounds));
+        var edge = (DiagramNode)diagram.Find("edge")!;
+        Assert.Equal((grouped.Selection[0], null, new DiagramRect(580, 180, 40, 40)), (edge.ParentId, edge.Attachment, edge.Bounds));
+    }
+
     [Theory]
     [InlineData(DiagramSide.Top, -0.1)]
     [InlineData(DiagramSide.Left, 1.1)]
@@ -198,6 +218,27 @@ public sealed class AttachmentTests
         Assert.Null(AttachmentOf(diagram, "lost"));
         Assert.Null(((DiagramBox)diagram.Find("lost")!).ParentId);
         Assert.Equal(new DiagramRect(180, 180, 40, 40), Bounds(diagram, "kept"));
+    }
+
+    [Fact]
+    public void ASkippedMoveAlongTheFrameStaysThroughUndoAndRedo()
+    {
+        var diagram = new Diagram(AttachSchema);
+        diagram.Add(Group("vpc", 0, 0, 400, 200));
+        diagram.Add(Node("a", 40, 80, "vpc"));
+        diagram.Add(Gateway("gw", DiagramSide.Top, 0.25));
+        diagram.Move(["a"], new DiagramPoint(10, 0));
+
+        diagram.Move(["gw"], new DiagramPoint(290, 60), new DiagramWriteOptions { History = DiagramHistoryMode.Skip });
+        Assert.Equal(new DiagramAttachment(DiagramSide.Right, 0.3), AttachmentOf(diagram, "gw"));
+
+        diagram.Undo();
+        Assert.Equal(new DiagramRect(40, 80, 100, 50), Bounds(diagram, "a"));
+        Assert.Equal(new DiagramAttachment(DiagramSide.Right, 0.3), AttachmentOf(diagram, "gw"));
+        Assert.Equal(new DiagramRect(380, 40, 40, 40), Bounds(diagram, "gw"));
+        diagram.Redo();
+        Assert.Equal(new DiagramAttachment(DiagramSide.Right, 0.3), AttachmentOf(diagram, "gw"));
+        Assert.Equal(new DiagramRect(380, 40, 40, 40), Bounds(diagram, "gw"));
     }
 
     [Fact]

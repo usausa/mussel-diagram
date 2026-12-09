@@ -22,6 +22,8 @@ internal sealed class IconSymbols : IDisposable
 
     private readonly Dictionary<DiagramIcon, Task> darkLoading = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<DiagramIcon, IconContent?> fallbacks = new(ReferenceEqualityComparer.Instance);
+
     private RenderContext? context;
 
     private ImmutableArray<IconSymbol>? symbols;
@@ -119,7 +121,7 @@ internal sealed class IconSymbols : IDisposable
 
         if (icon.DarkLoad is null)
         {
-            darkContents[icon] = SvgSanitizer.DarkContent(entry.Set, icon);
+            darkContents[icon] = SvgSanitizer.DarkContent(entry.Set, icon) is { Body.Length: > 0 } content ? content : null;
             return true;
         }
 
@@ -142,10 +144,7 @@ internal sealed class IconSymbols : IDisposable
         {
             darkLoading.Remove(entry.Icon);
             darkContents[entry.Icon] = content;
-            if (content is not null)
-            {
-                Invalidate();
-            }
+            Invalidate();
         }).ConfigureAwait(false);
     }
 
@@ -180,17 +179,34 @@ internal sealed class IconSymbols : IDisposable
                 continue;
             }
 
-            if (contents.TryGetValue(entry.Icon, out var content) && (content is not null))
+            var content = contents.GetValueOrDefault(entry.Icon);
+            if (content is not null)
             {
                 builder.Add(new IconSymbol(entry.Id, content.Width, content.Height, content.Body));
             }
 
-            if (darkContents.TryGetValue(entry.Icon, out var dark) && (dark is not null))
+            if (darkContents.TryGetValue(entry.Icon, out var dark) && ((dark ?? Fallback(entry, content)) is { } shown))
             {
-                builder.Add(new IconSymbol($"{entry.Id}-dark", dark.Width, dark.Height, dark.Body));
+                builder.Add(new IconSymbol($"{entry.Id}-dark", shown.Width, shown.Height, shown.Body));
             }
         }
 
         return builder.ToImmutable();
+    }
+
+    private IconContent? Fallback(IconEntry entry, IconContent? light)
+    {
+        if (light is null)
+        {
+            return null;
+        }
+
+        if (!fallbacks.TryGetValue(entry.Icon, out var fallback))
+        {
+            fallback = SvgSanitizer.DarkFallback(entry.Set, entry.Icon, light);
+            fallbacks[entry.Icon] = fallback;
+        }
+
+        return fallback;
     }
 }

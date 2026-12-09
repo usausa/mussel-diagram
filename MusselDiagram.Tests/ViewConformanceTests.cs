@@ -335,6 +335,24 @@ public sealed class ViewConformanceTests : BunitContext
         Assert.Equal(16, options.GetProperty("linkHitWidth").GetDouble());
     }
 
+    [Theory]
+    [InlineData(100, 50, true)]
+    [InlineData(0, 50, false)]
+    [InlineData(100, Double.PositiveInfinity, false)]
+    public void AValidPageSizeGoesToTheScript(double width, double height, bool sent)
+    {
+        Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, CreateDiagram())
+            .Add(static p => p.PageSize, new DiagramSize(width, height)));
+
+        var options = (JsonElement)module.Invocations["attach"][0].Arguments[2]!;
+        Assert.Equal(sent, options.TryGetProperty("pageSize", out var page));
+        if (sent)
+        {
+            Assert.Equal((width, height), (page.GetProperty("width").GetDouble(), page.GetProperty("height").GetDouble()));
+        }
+    }
+
     [Fact]
     public void TheGridSizeOfTheSchemaGoesToTheScript()
     {

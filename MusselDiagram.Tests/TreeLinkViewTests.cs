@@ -92,6 +92,48 @@ public sealed class TreeLinkViewTests : BunitContext
     }
 
     [Fact]
+    public async Task AligningMovesAnElementThatTwoTargetsReachOnceWithTheFirst()
+    {
+        var diagram = CreateDiagram();
+        diagram.Add(new DiagramNode { Id = "second", Type = "topic", Bounds = new DiagramRect(400, 100, 100, 50) });
+        diagram.Connect(Link("second-rail", "branch", "second", "rail"));
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var commands = cut.Instance.Commands;
+
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "second"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.AlignMiddle));
+
+        Assert.Equal(new DiagramRect(0, 50, 100, 50), Bounds(diagram, "root"));
+        Assert.Equal(new DiagramRect(400, 50, 100, 50), Bounds(diagram, "second"));
+        Assert.Equal(new DiagramRect(200, 150, 100, 50), Bounds(diagram, "rail"));
+
+        await cut.InvokeAsync(diagram.Undo);
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "other"]).AsTask());
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.AlignMiddle));
+
+        Assert.Equal(new DiagramRect(0, 275, 100, 50), Bounds(diagram, "root"));
+        Assert.Equal(new DiagramRect(0, 200, 300, 585), Bounds(diagram, "other"));
+        Assert.Equal(new DiagramRect(30, 715, 100, 50), Bounds(diagram, "kid"));
+    }
+
+    [Fact]
+    public async Task TheArrangeCommandsFollowTheDiagramUnderTheSameSelection()
+    {
+        var diagram = CreateDiagram();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var commands = cut.Instance.Commands;
+
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "free"]).AsTask());
+
+        Assert.True(commands[DiagramCommands.AlignLeft].IsEnabled);
+        Assert.False(commands[DiagramCommands.DistributeHorizontally].IsEnabled);
+
+        await cut.InvokeAsync(() => diagram.Connect(Link("root-free-branch", "branch", "root", "free")));
+
+        Assert.False(commands[DiagramCommands.AlignLeft].IsEnabled);
+    }
+
+    [Fact]
     public void OnlyTreeLinksAreMarkedForTheScript()
     {
         var diagram = CreateDiagram();

@@ -430,6 +430,7 @@ const ATTACH_DISTANCE = 16;
 const EDGE_ZONE = 40;
 const EDGE_SPEED = 16;
 const GRID_MINIMUM = 8;
+const PAGE_MINIMUM = 4;
 const MIN_SIZE = 10;
 const NO_SNAP = Object.freeze({ delta: 0, line: null });
 const MAX_CURVE_REACH = 1e12;
@@ -1121,6 +1122,53 @@ export function gridTile(style, spacing, zoom, interval, majorWidth) {
     return { size, offset: -half, shapes };
 }
 
+export function dashPeriod(value) {
+    const parts = String(value ?? '').split(/[\s,]+/).map(parseFloat).filter((x) => Number.isFinite(x) && (x >= 0));
+    const sum = parts.reduce((total, x) => total + x, 0);
+    return sum > 0 ? sum * ((parts.length % 2) + 1) : 0;
+}
+
+export function pagePath(extent, page, area, zoom, period) {
+    const { width, height } = page;
+    const left = Math.min(0, Math.floor(extent.left / width));
+    const top = Math.min(0, Math.floor(extent.top / height));
+    const right = Math.max(1, Math.ceil(extent.right / width));
+    const bottom = Math.max(1, Math.ceil(extent.bottom / height));
+    const outer = (width * zoom < PAGE_MINIMUM) || (height * zoom < PAGE_MINIMUM);
+    const step = period / zoom;
+    const span = (from, to, low, high) => {
+        const start = (step > 0) && (low > from) ? from + (Math.floor((low - from) / step) * step) : Math.max(from, low);
+        const end = Math.min(to, high);
+        return start < end ? [start, end] : null;
+    };
+    const lines = (first, last, size, low, high) => {
+        const from = Math.max(first, Math.ceil(low / size));
+        const to = Math.min(last, Math.floor(high / size));
+        if (outer) {
+            return [first, last].filter((index) => (index >= from) && (index <= to));
+        }
+        const picked = [];
+        for (let i = 0; i <= to - from; i++) {
+            picked.push(from + i);
+        }
+        return picked;
+    };
+    let d = '';
+    const vertical = span(top * height, bottom * height, area.y, area.y + area.h);
+    if (vertical) {
+        for (const column of lines(left, right, width, area.x, area.x + area.w)) {
+            d += `M${formatNumber(column * width)},${formatNumber(vertical[0])}V${formatNumber(vertical[1])}`;
+        }
+    }
+    const horizontal = span(left * width, right * width, area.x, area.x + area.w);
+    if (horizontal) {
+        for (const row of lines(top, bottom, height, area.y, area.y + area.h)) {
+            d += `M${formatNumber(horizontal[0])},${formatNumber(row * height)}H${formatNumber(horizontal[1])}`;
+        }
+    }
+    return d;
+}
+
 export function resizeEdges(box, handle, dx, dy) {
     return {
         left: box.x + (handle.includes('w') ? dx : 0),
@@ -1794,7 +1842,7 @@ export function translateOf(value) {
 }
 
 export function routePoints(path) {
-    return (path ?? '').replace(/[MLC]/g, ' ').trim().split(' ').filter((pair) => pair.length > 0).map((pair) => {
+    return (path ?? '').replace(/[MLCQ]/g, ' ').trim().split(' ').filter((pair) => pair.length > 0).map((pair) => {
         const [x, y] = pair.split(',');
         return { x: Number(x), y: Number(y) };
     });
@@ -2390,16 +2438,22 @@ function ghostOf(item) {
     const source = item.querySelector('svg');
     const icon = source?.cloneNode(true);
     if (icon) {
-        const copies = icon.querySelectorAll('.mussel-diagram-palette-shape');
-        for (const [i, shape] of [...source.querySelectorAll('.mussel-diagram-palette-shape')].entries()) {
-            const style = getComputedStyle(shape);
-            copies[i].style.fill = style.fill;
-            copies[i].style.stroke = style.stroke;
-        }
+        copyStyles(source, icon, '.mussel-diagram-palette-shape', ['fill', 'stroke']);
+        copyStyles(source, icon, '.mussel-diagram-icon-light, .mussel-diagram-icon-dark', ['display']);
         ghost.append(icon);
     }
     document.body.append(ghost);
     return ghost;
+}
+
+function copyStyles(from, to, selector, names) {
+    const copies = to.querySelectorAll(selector);
+    for (const [i, element] of [...from.querySelectorAll(selector)].entries()) {
+        const style = getComputedStyle(element);
+        for (const name of names) {
+            copies[i].style[name] = style[name];
+        }
+    }
 }
 
 function viewAt(x, y) {
@@ -2420,6 +2474,8 @@ class DiagramController {
         this.viewports = [...root.querySelectorAll('.mussel-diagram-viewport')];
         this.overlay = root.querySelector('.mussel-diagram-overlay > .mussel-diagram-viewport');
         this.gridLayer = root.querySelector('.mussel-diagram-grid');
+        this.pagesLayer = root.querySelector('.mussel-diagram-pages');
+        this.measurePages();
         this.uid = Math.random().toString(36).slice(2, 10);
         this.layers = {};
         for (const name of ['candidates', 'guides', 'selection', 'pending', 'preview', 'handles', 'arrows']) {
@@ -2620,6 +2676,7 @@ class DiagramController {
         this.applyOptionClasses();
         this.gridKey = '';
         this.updateGrid();
+        this.updatePages();
         this.drawSelection();
     }
 
@@ -2708,6 +2765,8 @@ class DiagramController {
     }
 
     afterTableChange() {
+        this.measurePages();
+        this.updatePages();
         if (this.editor && !this.table.boxes.has(this.editor.id) && !this.table.links.has(this.editor.id)) {
             this.closeEditor();
         }
@@ -2782,6 +2841,7 @@ class DiagramController {
         }
         this.applyDetail();
         this.updateGrid();
+        this.updatePages();
         if (this.drawnZoom !== zoom) {
             this.drawSelection();
         }
@@ -2823,6 +2883,39 @@ class DiagramController {
         this.gridRect.setAttribute('y', String(area.y));
         this.gridRect.setAttribute('width', String(area.w));
         this.gridRect.setAttribute('height', String(area.h));
+    }
+
+    measurePages() {
+        let left = Infinity;
+        let top = Infinity;
+        let right = -Infinity;
+        let bottom = -Infinity;
+        for (const box of this.table.boxes.values()) {
+            left = Math.min(left, box.x);
+            top = Math.min(top, box.y);
+            right = Math.max(right, box.x + box.w);
+            bottom = Math.max(bottom, box.y + box.h);
+        }
+        this.pageExtent = { left, top, right, bottom };
+    }
+
+    updatePages() {
+        const layer = this.pagesLayer;
+        if (!layer) {
+            return;
+        }
+        const page = this.options.pageSize;
+        if (!page) {
+            layer.replaceChildren();
+            return;
+        }
+        let path = layer.firstElementChild;
+        if (!path) {
+            path = svg('path', {});
+            layer.append(path);
+        }
+        const period = dashPeriod(getComputedStyle(path).strokeDasharray);
+        path.setAttribute('d', pagePath(this.pageExtent, page, this.visibleArea(), this.view.zoom, period));
     }
 
     notifyViewport() {

@@ -223,22 +223,36 @@ internal static class Clipboard
     private static string? ParentAt(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<DiagramBox> roots, DiagramPoint point)
     {
         DiagramBox[] placed = [.. roots];
+        var depths = new Dictionary<string, int>(StringComparer.Ordinal);
         return snapshot.Groups
             .Select(static (group, order) => (Group: group, Order: order))
             .Where(x => (x.Group.Kind == DiagramGroupKind.Tree) && !x.Group.Locked &&
                 (point.X >= x.Group.Bounds.X) && (point.X <= x.Group.Bounds.Right) && (point.Y >= x.Group.Bounds.Y) && (point.Y <= x.Group.Bounds.Bottom))
-            .OrderByDescending(x => Depth(snapshot, x.Group))
+            .OrderByDescending(x => Depth(snapshot, x.Group, depths))
             .ThenByDescending(static x => x.Order)
             .Select(static x => x.Group.Id)
             .FirstOrDefault(id => placed.All(box => DiagramRules.CheckNesting(snapshot, index, null, box.Type, id) is null));
     }
 
-    private static int Depth(DiagramSnapshot snapshot, DiagramBox box)
+    private static int Depth(DiagramSnapshot snapshot, DiagramBox box, Dictionary<string, int> depths)
     {
-        var depth = 0;
-        for (var parent = box.ParentId; (parent is not null) && (snapshot.Find(parent) is DiagramBox above); parent = above.ParentId)
+        var chain = new List<string>();
+        var depth = -1;
+        for (var current = box; current is not null; current = (current.ParentId is { } parent) ? snapshot.Find(parent) as DiagramBox : null)
+        {
+            if (depths.TryGetValue(current.Id, out var known))
+            {
+                depth = known;
+                break;
+            }
+
+            chain.Add(current.Id);
+        }
+
+        for (var i = chain.Count - 1; i >= 0; i--)
         {
             depth++;
+            depths[chain[i]] = depth;
         }
 
         return depth;

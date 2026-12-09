@@ -13,6 +13,8 @@ internal sealed record ScriptOptions
 
     public ScriptBounds? PanBounds { get; init; }
 
+    public ScriptSize? PageSize { get; init; }
+
     public required string WheelMode { get; init; }
 
     public required string BackgroundDrag { get; init; }
@@ -75,6 +77,8 @@ internal sealed record ScriptOptions
 }
 
 internal sealed record ScriptBounds(double X, double Y, double Width, double Height);
+
+internal sealed record ScriptSize(double Width, double Height);
 
 internal sealed record ScriptExportOptions
 {

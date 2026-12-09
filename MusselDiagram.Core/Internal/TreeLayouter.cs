@@ -230,7 +230,38 @@ internal static class TreeLayouter
 
         private int NextRight(int v) => Children[v].Count > 0 ? Children[v][^1] : thread[v];
 
-        private void FirstWalk(int v)
+        private void FirstWalk(int start)
+        {
+            var next = new int[Size.Length];
+            var defaults = new int[Size.Length];
+            var stack = new Stack<int>();
+            stack.Push(start);
+            while (stack.Count > 0)
+            {
+                var v = stack.Peek();
+                var kids = Children[v];
+                if (next[v] < kids.Count)
+                {
+                    if (next[v] == 0)
+                    {
+                        defaults[v] = kids[0];
+                    }
+
+                    stack.Push(kids[next[v]++]);
+                    continue;
+                }
+
+                stack.Pop();
+                Finish(v);
+                if (stack.Count > 0)
+                {
+                    var p = stack.Peek();
+                    defaults[p] = Apportion(v, defaults[p]);
+                }
+            }
+        }
+
+        private void Finish(int v)
         {
             var kids = Children[v];
             var left = LeftSibling(v);
@@ -238,13 +269,6 @@ internal static class TreeLayouter
             {
                 prelim[v] = left >= 0 ? prelim[left] + Distance(left, v) : 0;
                 return;
-            }
-
-            var defaultAncestor = kids[0];
-            foreach (var w in kids)
-            {
-                FirstWalk(w);
-                defaultAncestor = Apportion(w, defaultAncestor);
             }
 
             ExecuteShifts(v);
@@ -338,12 +362,18 @@ internal static class TreeLayouter
             }
         }
 
-        private void SecondWalk(int v, double offset)
+        private void SecondWalk(int start, double offset)
         {
-            X[v] = prelim[v] + offset;
-            foreach (var w in Children[v])
+            var stack = new Stack<(int Node, double Offset)>();
+            stack.Push((start, offset));
+            while (stack.Count > 0)
             {
-                SecondWalk(w, offset + mod[v]);
+                var (v, at) = stack.Pop();
+                X[v] = prelim[v] + at;
+                foreach (var w in Children[v])
+                {
+                    stack.Push((w, at + mod[v]));
+                }
             }
         }
     }

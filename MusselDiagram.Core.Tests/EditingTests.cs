@@ -374,7 +374,7 @@ public sealed class EditingTests
         Assert.Equal([("b", new DiagramPoint(-100, 0)), ("c", new DiagramPoint(-400, 0))], Arrangement.Align(diagram.Snapshot, diagram.Index, ["a", "b", "c", "locked"], AlignEdge.Left));
         Assert.Equal([("a", new DiagramPoint(0, 90)), ("b", new DiagramPoint(0, 60)), ("c", new DiagramPoint(0, 30))], Arrangement.Align(diagram.Snapshot, diagram.Index, ["a", "b", "c", "locked"], AlignEdge.Bottom));
         Assert.Equal([("b", new DiagramPoint(100, 0))], Arrangement.Distribute(diagram.Snapshot, diagram.Index, ["a", "b", "c"], true));
-        Assert.False(Arrangement.CanAlign(diagram.Snapshot, diagram.Index, ["a"], 2));
+        Assert.Equal(1, Arrangement.Arrangeable(diagram.Snapshot, diagram.Index, ["a"]));
     }
 
     private static string[] Ids<T>(IEnumerable<T> elements)

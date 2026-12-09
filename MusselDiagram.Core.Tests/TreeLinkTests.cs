@@ -118,11 +118,42 @@ public sealed class TreeLinkTests
         var index = diagram.Index;
 
         Assert.Empty(Arrangement.Align(snapshot, index, ["root", "left"], AlignEdge.Left));
-        Assert.False(Arrangement.CanAlign(snapshot, index, ["root", "left"], 2));
+        Assert.Equal(1, Arrangement.Arrangeable(snapshot, index, ["root", "left"]));
         Assert.Equal([("right", new DiagramPoint(-60, 0))], Arrangement.Align(snapshot, index, ["leaf", "left", "right"], AlignEdge.Left));
         Assert.Empty(Arrangement.Distribute(snapshot, index, ["root", "left", "right"], true));
         Assert.Equal([("z", new DiagramPoint(0, -50))], Arrangement.Align(snapshot, index, ["y", "x", "z"], AlignEdge.Top));
         Assert.Equal([("z", new DiagramPoint(0, -100))], Arrangement.Align(snapshot, index, ["x", "y", "z"], AlignEdge.Top));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public Task AligningManySelectedElementsWithTreeLinksRunsQuickly()
+    {
+        return Task.Run(
+            static () =>
+            {
+                const int count = 50_000;
+                var index = new Diagram(TreeSchema).Index;
+                var editor = new SnapshotEditor(DiagramSnapshot.Empty, index) { SkipRoutes = true };
+                for (var i = 0; i < count; i++)
+                {
+                    editor.Add(Node($"n{i}", i * 10, 0));
+                }
+
+                for (var i = 0; i < count; i += 2)
+                {
+                    editor.Add(Branch($"b{i}", $"n{i}", $"n{i + 1}"));
+                }
+
+                editor.Complete();
+                var snapshot = editor.Build(0);
+                var selection = Enumerable.Range(0, count).Select(static i => $"n{i}").ToList();
+
+                var moves = Arrangement.Align(snapshot, index, selection, AlignEdge.Left);
+
+                Assert.Equal(count / 2, Arrangement.Arrangeable(snapshot, index, selection));
+                Assert.Equal(Enumerable.Range(1, (count / 2) - 1).Select(static i => ($"n{i * 2}", new DiagramPoint(-i * 20, 0))), moves);
+            },
+            TestContext.Current.CancellationToken);
     }
 
     private static DiagramLink Branch(string id, string source, string target) => Link(id, source, target, type: "branch");
