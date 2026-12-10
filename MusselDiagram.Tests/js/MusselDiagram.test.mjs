@@ -5,7 +5,7 @@ import {
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
-    isMenuKey, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside,
+    isMenuKey, isTextField, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -987,6 +987,21 @@ test('the menu keys are the context menu key and shift f10', () => {
     assert.equal(isMenuKey(keyName({ key: 'F10' }, false)), false);
     assert.equal(isMenuKey(keyName({ key: 'F10', shiftKey: true, ctrlKey: true }, false)), false);
     assert.equal(isMenuKey(null), false);
+});
+
+test('only inputs that take text, text areas and editable content are text fields', () => {
+    const inside = (field) => ({ closest: () => field });
+    const input = (type) => inside({ localName: 'input', type });
+    for (const type of ['text', 'search', 'url', 'tel', 'email', 'password', 'number']) {
+        assert.equal(isTextField(input(type)), true, type);
+    }
+    for (const type of ['checkbox', 'radio', 'range', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'file', 'button', 'submit', 'reset', 'image']) {
+        assert.equal(isTextField(input(type)), false, type);
+    }
+    assert.equal(isTextField(inside({ localName: 'textarea' })), true);
+    assert.equal(isTextField(inside({ localName: 'div' })), true);
+    assert.equal(isTextField(inside(null)), false);
+    assert.equal(isTextField(null), false);
 });
 
 test('a rectangle on the screen follows the view and the gesture', () => {

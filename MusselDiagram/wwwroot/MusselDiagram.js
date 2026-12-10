@@ -443,6 +443,7 @@ const KEY_MOVE_PIXELS = 10;
 const ELEMENT_SELECTOR = '.mussel-diagram-node, .mussel-diagram-group, .mussel-diagram-link';
 const INPUT_SELECTOR = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false" i])';
 const TEXT_SELECTOR = 'input, textarea, [contenteditable]:not([contenteditable="false" i])';
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'number']);
 const NO_DRAG_SELECTOR = `${INPUT_SELECTOR}, .mussel-diagram-nodrag`;
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -684,6 +685,11 @@ export function attachmentPoint(frame, side, ratio) {
 
 export function isMenuKey(name) {
     return (name === 'ContextMenu') || (name === 'Shift+F10');
+}
+
+export function isTextField(target) {
+    const field = target?.closest?.(TEXT_SELECTOR);
+    return Boolean(field) && ((field.localName !== 'input') || TEXT_INPUT_TYPES.has(field.type));
 }
 
 export function screenRect(bounds, view, gesture) {
@@ -5971,7 +5977,7 @@ class DiagramController {
     }
 
     stopsHistory(event, key) {
-        return Boolean(key) && this.historyKey(key) && (this.selection.size > 0) && (!this.mac || this.isSurface(event.target) || !event.target?.closest?.(TEXT_SELECTOR));
+        return Boolean(key) && this.historyKey(key) && (this.selection.size > 0) && (!this.mac || this.isSurface(event.target) || !isTextField(event.target));
     }
 
     runCommand(command, entry = null) {
@@ -6193,28 +6199,27 @@ class DiagramController {
     }
 
     revealEditing(id, input, label) {
+        this.foldGesture();
         const bounds = this.boundsOf([id]);
         if (!bounds) {
             return;
         }
         const { x, y, zoom } = this.view;
-        const wide = (bounds.width * zoom) > (this.size.width - (REVEAL_MARGIN * 2));
-        const tall = (bounds.height * zoom) > (this.size.height - (REVEAL_MARGIN * 2));
-        const rect = { ...bounds };
-        if (wide || tall) {
-            const text = label?.getBoundingClientRect();
-            const shown = Boolean(text) && ((text.width > 0) || (text.height > 0));
-            const start = shown ? this.point({ clientX: text.left, clientY: text.top }) : { x: input.offsetLeft, y: input.offsetTop };
-            if (wide) {
-                rect.x = (start.x - x) / zoom;
-                rect.width = (shown ? text.width : input.offsetWidth) / zoom;
-            }
-            if (tall) {
-                rect.y = (start.y - y) / zoom;
-                rect.height = (shown ? text.height : input.offsetHeight) / zoom;
-            }
+        const text = label?.getBoundingClientRect();
+        const shown = Boolean(text) && ((text.width > 0) || (text.height > 0));
+        const start = shown ? this.point({ clientX: text.left, clientY: text.top }) : { x: input.offsetLeft, y: input.offsetTop };
+        const editing = { x: (start.x - x) / zoom, y: (start.y - y) / zoom, width: (shown ? text.width : input.offsetWidth) / zoom, height: (shown ? text.height : input.offsetHeight) / zoom };
+        const left = Math.min(bounds.x, editing.x);
+        const top = Math.min(bounds.y, editing.y);
+        const rect = { x: left, y: top, width: Math.max(bounds.x + bounds.width, editing.x + editing.width) - left, height: Math.max(bounds.y + bounds.height, editing.y + editing.height) - top };
+        if ((rect.width * zoom) > (this.size.width - (REVEAL_MARGIN * 2))) {
+            rect.x = editing.x;
+            rect.width = editing.width;
         }
-        this.foldGesture();
+        if ((rect.height * zoom) > (this.size.height - (REVEAL_MARGIN * 2))) {
+            rect.y = editing.y;
+            rect.height = editing.height;
+        }
         this.shiftView(revealShift(this.view, this.size.width, this.size.height, rect, REVEAL_MARGIN, true));
     }
 
@@ -6354,6 +6359,7 @@ class DiagramController {
     }
 
     startTyping() {
+        this.flushNudge();
         const target = this.typingTarget();
         if (!this.typingAllowed(target)) {
             return false;

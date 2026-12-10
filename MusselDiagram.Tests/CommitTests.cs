@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using System.Text.Json;
+
 public sealed class CommitTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()
@@ -356,6 +358,34 @@ public sealed class CommitTests : BunitContext
         Assert.Equal(["b"], selected);
         Assert.False(diagram.Snapshot.Contains("b"));
         Assert.True(diagram.Snapshot.Contains("c"));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public Task ReparentingManyElementsIntoADeepGroupIsCheckedQuickly()
+    {
+        return Task.Run(
+            async () =>
+            {
+                const int depth = 50_000;
+                const int count = 50_000;
+                var diagram = new Diagram(Schema);
+                var cut = Render<MusselDiagramView>(parameters => parameters.Add(p => p.Diagram, diagram));
+                await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, 1e7, 1e7, 800, 600)).ConfigureAwait(true);
+                await cut.InvokeAsync(() => diagram.LoadJson(JsonSerializer.Serialize(new
+                {
+                    format = "mussel-diagram",
+                    version = 1,
+                    groups = Enumerable.Range(0, depth).Select(static i => new { id = $"g{i}", type = "vpc", kind = "tree", x = 0, y = 0, width = 400, height = 300, parent = i == 0 ? null : $"g{i - 1}" }),
+                    nodes = Enumerable.Range(0, count).Select(static i => new { id = $"n{i}", type = "server", x = 10, y = 10, width = 20, height = 20 })
+                }))).ConfigureAwait(true);
+                var ids = Enumerable.Range(0, count).Select(static i => $"n{i}").ToArray();
+
+                var result = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(ids, new DiagramPoint(0, 0), true, $"g{depth - 1}", null, cut.Instance.ScriptVersion, 0)).ConfigureAwait(true);
+
+                Assert.True(result.Accepted);
+                Assert.All(ids, id => Assert.Equal($"g{depth - 1}", ((DiagramBox)diagram.Find(id)!).ParentId));
+            },
+            Xunit.TestContext.Current.CancellationToken);
     }
 
     private static Diagram CreateDiagram(MusselDiagramOptions? options = null)

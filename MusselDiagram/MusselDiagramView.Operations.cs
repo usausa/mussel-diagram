@@ -475,6 +475,7 @@ public sealed partial class MusselDiagramView
             return Reason(DiagramReasonKind.Nesting);
         }
 
+        var lineage = (parentId is null) ? [] : current.GetAncestors(parentId).Select(static x => x.Id).Append(parentId).ToHashSet(StringComparer.Ordinal);
         foreach (var id in ids)
         {
             if (current.Find(id) is not DiagramBox box)
@@ -489,7 +490,7 @@ public sealed partial class MusselDiagramView
 
             if ((box is DiagramGroup { Kind: DiagramGroupKind.Overlay }) ||
                 (index.FindBoxType(box) is not { StayInParent: false }) ||
-                ((parentId is not null) && (String.Equals(parentId, id, StringComparison.Ordinal) || current.GetAncestors(parentId).Any(x => String.Equals(x.Id, id, StringComparison.Ordinal)))))
+                lineage.Contains(id))
             {
                 return Reason(DiagramReasonKind.Nesting);
             }
