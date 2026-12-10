@@ -371,9 +371,9 @@ public sealed class EditingTests
         diagram.Add(Node("c", 400, 60));
         diagram.Add(Node("locked", 50, 90) with { Locked = true });
 
-        Assert.Equal([("b", new DiagramPoint(-100, 0)), ("c", new DiagramPoint(-400, 0))], Arrangement.Align(diagram.Snapshot, diagram.Index, ["a", "b", "c", "locked"], AlignEdge.Left));
-        Assert.Equal([("a", new DiagramPoint(0, 90)), ("b", new DiagramPoint(0, 60)), ("c", new DiagramPoint(0, 30))], Arrangement.Align(diagram.Snapshot, diagram.Index, ["a", "b", "c", "locked"], AlignEdge.Bottom));
-        Assert.Equal([("b", new DiagramPoint(100, 0))], Arrangement.Distribute(diagram.Snapshot, diagram.Index, ["a", "b", "c"], true));
+        Assert.Equal([("a", default), ("b", new DiagramPoint(-100, 0)), ("c", new DiagramPoint(-400, 0)), ("locked", default)], Arrangement.Align(diagram.Snapshot, diagram.Index, ["a", "b", "c", "locked"], AlignEdge.Left));
+        Assert.Equal([("a", new DiagramPoint(0, 90)), ("b", new DiagramPoint(0, 60)), ("c", new DiagramPoint(0, 30)), ("locked", default)], Arrangement.Align(diagram.Snapshot, diagram.Index, ["a", "b", "c", "locked"], AlignEdge.Bottom));
+        Assert.Equal([("a", default), ("b", new DiagramPoint(100, 0))], Arrangement.Distribute(diagram.Snapshot, diagram.Index, ["a", "b", "c"], true));
         Assert.Equal(1, Arrangement.Arrangeable(diagram.Snapshot, diagram.Index, ["a"]));
     }
 

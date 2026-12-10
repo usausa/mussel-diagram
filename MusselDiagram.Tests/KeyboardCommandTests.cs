@@ -161,6 +161,27 @@ public sealed class KeyboardCommandTests : BunitContext
         Assert.False(types["vpc"].TryGetProperty("arranged", out var arranged) && arranged.GetBoolean());
     }
 
+    [Fact(Timeout = 30_000)]
+    public Task KeyMovesOfAWholeDeepChainOfGroupsAreFoundQuickly()
+    {
+        return Task.Run(
+            static () =>
+            {
+                const int depth = 50_000;
+                var diagram = new Diagram(Schema);
+                diagram.LoadJson(JsonSerializer.Serialize(new
+                {
+                    format = "mussel-diagram",
+                    version = 1,
+                    groups = Enumerable.Range(0, depth).Select(static i => new { id = $"g{i}", type = "vpc", kind = "tree", x = 0, y = 0, width = 400, height = 300, parent = i == 0 ? null : $"g{i - 1}" })
+                }));
+                var all = Enumerable.Range(0, depth).Select(static i => $"g{depth - 1 - i}").ToList();
+
+                Assert.Equal((true, true), KeyMoves.Directions(diagram.Snapshot, diagram.Index, all));
+            },
+            Xunit.TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task SelectCommandsHaveKeysAndRunInTheScript()
     {

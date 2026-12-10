@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using Microsoft.AspNetCore.Components;
+
 public sealed class ApiExampleTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()
@@ -51,5 +53,29 @@ public sealed class ApiExampleTests : BunitContext
         var copy = new Diagram(Schema);
         copy.LoadJson(diagram.ToJson());
         Assert.Equal(new DiagramLinkEnd("db", "in"), Assert.Single(copy.Snapshot.Links).Target);
+    }
+
+    [Fact]
+    public void TheParametersTheDocumentCallsRequiredAreTheEditorRequiredOnes()
+    {
+        var components = typeof(MusselDiagramView).Assembly.GetExportedTypes().Where(static x => typeof(IComponent).IsAssignableFrom(x)).ToDictionary(static x => x.Name, StringComparer.Ordinal);
+        var expected = new List<string>();
+        var documented = new List<string>();
+        Type? component = null;
+        foreach (var line in File.ReadLines(Path.Combine(TestPaths.Root, "Document", "API.md")))
+        {
+            if (line.StartsWith("## ", StringComparison.Ordinal))
+            {
+                component = components.GetValueOrDefault(line.Split(' ')[^1]);
+                expected.AddRange(component?.GetProperties().Where(static x => x.IsDefined(typeof(EditorRequiredAttribute), true)).Select(static x => $"{x.ReflectedType!.Name}.{x.Name}") ?? []);
+            }
+            else if ((component is not null) && (line.Split('|') is [_, var name, _, var value, ..]) && (value.Trim() == "required"))
+            {
+                documented.Add($"{component.Name}.{name.Trim().Trim('`')}");
+            }
+        }
+
+        Assert.Equal(["MusselDiagramDragSource.Type", "MusselDiagramPalette.View", "MusselDiagramView.Diagram"], expected.Order(StringComparer.Ordinal));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), documented.Order(StringComparer.Ordinal));
     }
 }

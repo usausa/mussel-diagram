@@ -25,8 +25,8 @@ internal static class KeyMoves
     private static List<DiagramBox> Roots(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
     {
         var movable = selection.Select(snapshot.Find).OfType<DiagramBox>().Where(x => ScriptTables.CanMove(x, index) && !Arranged(snapshot, index, x)).ToList();
-        var ids = movable.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
-        var outermost = movable.Where(x => !snapshot.GetAncestors(x.Id).Any(y => ids.Contains(y.Id))).ToList();
+        var cover = new AncestorCover(snapshot, movable.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal));
+        var outermost = movable.Where(x => !cover.Covers(x.ParentId)).ToList();
         return outermost.Count > 1 ? [.. outermost.Where(static x => x is not DiagramNode { Attachment: not null })] : outermost;
     }
 

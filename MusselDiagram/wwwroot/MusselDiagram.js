@@ -442,6 +442,7 @@ const KEY_MOVE_LARGE = 5;
 const KEY_MOVE_PIXELS = 10;
 const ELEMENT_SELECTOR = '.mussel-diagram-node, .mussel-diagram-group, .mussel-diagram-link';
 const INPUT_SELECTOR = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false" i])';
+const TEXT_SELECTOR = 'input, textarea, [contenteditable]:not([contenteditable="false" i])';
 const NO_DRAG_SELECTOR = `${INPUT_SELECTOR}, .mussel-diagram-nodrag`;
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -1690,10 +1691,10 @@ export class DiagramTable {
         const all = [];
         for (const box of this.boxes.values()) {
             if (box.selectable && !excluded.has(box.id)) {
-                const candidate = { id: box.id, x: box.x, y: box.y, w: box.w, h: box.h, rank: ranks.get(box.id) ?? 2 };
+                const candidate = { id: box.id, x: box.x, y: box.y, w: box.w, h: box.h };
                 all.push(candidate);
                 if (ranks.has(box.id)) {
-                    linked.push(candidate);
+                    linked.push({ ...candidate, rank: ranks.get(box.id) });
                 }
             }
         }
@@ -2497,6 +2498,8 @@ class DiagramController {
         this.marks = [];
         this.selection = new Set();
         this.marked = new Map();
+        this.drawnObserver = new MutationObserver(() => this.markSelection());
+        this.watchingDrawn = false;
         this.commits = Promise.resolve();
         this.pending = [];
         this.rejections = 0;
@@ -2592,6 +2595,7 @@ class DiagramController {
                 this.placeMoved(this.nudge);
             }
             this.barBounds = undefined;
+            this.markSelection();
             this.placeSelectionBar();
         });
         this.versionObserver.observe(root, { attributes: true, attributeFilter: ['data-version'] });
@@ -3717,6 +3721,15 @@ class DiagramController {
             }
         }
         this.marked = next;
+        const missing = next.size < this.selection.size;
+        if (missing !== this.watchingDrawn) {
+            this.watchingDrawn = missing;
+            if (missing) {
+                this.drawnObserver.observe(this.canvas, { childList: true, subtree: true });
+            } else {
+                this.drawnObserver.disconnect();
+            }
+        }
     }
 
     drawSelection() {
@@ -5794,13 +5807,16 @@ class DiagramController {
 
     onKeyDown(event) {
         this.updateModifiers(event);
+        const key = !event.isComposing && (event.keyCode !== 229) ? keyName(event, this.mac) : null;
         if (this.picker?.element.contains(event.target) || this.bar?.element.contains(event.target)) {
+            if (this.stopsHistory(event, key)) {
+                event.preventDefault();
+            }
             return;
         }
-        const key = !event.isComposing && (event.keyCode !== 229) ? keyName(event, this.mac) : null;
         const command = key && (event.key !== 'Escape') ? this.commandMap.get(commandKey(key)) : undefined;
         const move = Boolean(command) && KEY_MOVES.has(command.name);
-        if (key && !move) {
+        if ((key && !move) || (event.keyCode === 229)) {
             this.flushNudge();
         }
         if (command && !this.isTyping(event, key)) {
@@ -5824,7 +5840,7 @@ class DiagramController {
                 return;
             }
         }
-        if (key && this.historyKey(key) && (this.selection.size > 0) && this.isSurface(event.target)) {
+        if (this.stopsHistory(event, key)) {
             event.preventDefault();
             return;
         }
@@ -5952,6 +5968,10 @@ class DiagramController {
 
     historyKey(key) {
         return this.mac ? ((key === 'Ctrl+ArrowLeft') || (key === 'Ctrl+ArrowRight')) : ((key === 'Alt+ArrowLeft') || (key === 'Alt+ArrowRight'));
+    }
+
+    stopsHistory(event, key) {
+        return Boolean(key) && this.historyKey(key) && (this.selection.size > 0) && (!this.mac || this.isSurface(event.target) || !event.target?.closest?.(TEXT_SELECTOR));
     }
 
     runCommand(command, entry = null) {
@@ -6172,6 +6192,32 @@ class DiagramController {
         }
     }
 
+    revealEditing(id, input, label) {
+        const bounds = this.boundsOf([id]);
+        if (!bounds) {
+            return;
+        }
+        const { x, y, zoom } = this.view;
+        const wide = (bounds.width * zoom) > (this.size.width - (REVEAL_MARGIN * 2));
+        const tall = (bounds.height * zoom) > (this.size.height - (REVEAL_MARGIN * 2));
+        const rect = { ...bounds };
+        if (wide || tall) {
+            const text = label?.getBoundingClientRect();
+            const shown = Boolean(text) && ((text.width > 0) || (text.height > 0));
+            const start = shown ? this.point({ clientX: text.left, clientY: text.top }) : { x: input.offsetLeft, y: input.offsetTop };
+            if (wide) {
+                rect.x = (start.x - x) / zoom;
+                rect.width = (shown ? text.width : input.offsetWidth) / zoom;
+            }
+            if (tall) {
+                rect.y = (start.y - y) / zoom;
+                rect.height = (shown ? text.height : input.offsetHeight) / zoom;
+            }
+        }
+        this.foldGesture();
+        this.shiftView(revealShift(this.view, this.size.width, this.size.height, rect, REVEAL_MARGIN, true));
+    }
+
     shiftView(shift) {
         if ((shift.x === 0) && (shift.y === 0)) {
             return;
@@ -6258,8 +6304,8 @@ class DiagramController {
 
     onIdleKey(event) {
         if (event.defaultPrevented || event.isComposing || (event.keyCode === 229)) {
-            if ((event.keyCode === 229) && !this.sinkPlaced) {
-                this.placeSink();
+            if (event.keyCode === 229) {
+                this.placeTyping(this.typingTarget());
             }
             return;
         }
@@ -6279,8 +6325,18 @@ class DiagramController {
             }
             return;
         }
+        this.placeTyping(target);
+    }
+
+    placeTyping(target) {
         if (!this.sinkPlaced) {
             this.placeSink(target);
+        }
+        if (this.typingAllowed(target)) {
+            this.revealEditing(target.id, this.sink, target.label);
+            if (!this.sinkPlaced) {
+                this.placeSink(target);
+            }
         }
     }
 
@@ -6299,11 +6355,15 @@ class DiagramController {
 
     startTyping() {
         const target = this.typingTarget();
-        if (!target || target.waits || this.drag || this.pan || this.pinch || this.external || this.press || this.picker) {
+        if (!this.typingAllowed(target)) {
             return false;
         }
         this.openEditor(target.id, target.slot, true);
         return true;
+    }
+
+    typingAllowed(target) {
+        return Boolean(target) && !target.waits && !this.drag && !this.pan && !this.pinch && !this.external && !this.press && !this.picker;
     }
 
     flushTyped() {
@@ -6472,6 +6532,7 @@ class DiagramController {
         label?.setAttribute('data-editing', '');
         this.showRing();
         this.placeEditor();
+        this.revealEditing(id, input, label);
         this.placeSelectionBar();
         if (!typed) {
             input.focus({ preventScroll: true });
@@ -7071,6 +7132,7 @@ class DiagramController {
         this.closePicker();
         this.hideReason();
         this.versionObserver.disconnect();
+        this.drawnObserver.disconnect();
         this.resizeObserver.disconnect();
         this.disconnectBar();
         this.releaseKeyMenu();

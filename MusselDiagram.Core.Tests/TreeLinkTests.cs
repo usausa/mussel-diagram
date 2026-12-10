@@ -119,10 +119,41 @@ public sealed class TreeLinkTests
 
         Assert.Empty(Arrangement.Align(snapshot, index, ["root", "left"], AlignEdge.Left));
         Assert.Equal(1, Arrangement.Arrangeable(snapshot, index, ["root", "left"]));
-        Assert.Equal([("right", new DiagramPoint(-60, 0))], Arrangement.Align(snapshot, index, ["leaf", "left", "right"], AlignEdge.Left));
+        Assert.Equal([("left", default), ("right", new DiagramPoint(-60, 0))], Arrangement.Align(snapshot, index, ["leaf", "left", "right"], AlignEdge.Left));
         Assert.Empty(Arrangement.Distribute(snapshot, index, ["root", "left", "right"], true));
-        Assert.Equal([("z", new DiagramPoint(0, -50))], Arrangement.Align(snapshot, index, ["y", "x", "z"], AlignEdge.Top));
-        Assert.Equal([("z", new DiagramPoint(0, -100))], Arrangement.Align(snapshot, index, ["x", "y", "z"], AlignEdge.Top));
+        Assert.Equal([("y", default), ("z", new DiagramPoint(0, -50))], Arrangement.Align(snapshot, index, ["y", "x", "z"], AlignEdge.Top));
+        Assert.Equal([("x", default), ("z", new DiagramPoint(0, -100))], Arrangement.Align(snapshot, index, ["x", "y", "z"], AlignEdge.Top));
+    }
+
+    [Fact]
+    public void AnElementThatAStillTargetReachesFirstStaysWhenAligningOrDistributing()
+    {
+        var diagram = new Diagram(TreeSchema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 200, 100));
+        diagram.Add(Node("e", 100, 300));
+        diagram.Add(Node("p", 0, 500));
+        diagram.Add(Node("q", 120, 500));
+        diagram.Add(Node("r", 600, 500));
+        diagram.Add(Node("f", 60, 800));
+        diagram.Connect(Branch("ae", "a", "e"));
+        diagram.Connect(Branch("be", "b", "e"));
+        diagram.Connect(Branch("pf", "p", "f"));
+        diagram.Connect(Branch("qf", "q", "f"));
+
+        diagram.Write(null, DiagramChangeOrigin.User, editor => editor.MoveEach(Arrangement.Align(diagram.Snapshot, diagram.Index, ["a", "b"], AlignEdge.Left)));
+        diagram.Write(null, DiagramChangeOrigin.User, editor => editor.MoveEach(Arrangement.Distribute(diagram.Snapshot, diagram.Index, ["r", "q", "p"], true)));
+
+        Assert.Equal(new DiagramRect(0, 100, 100, 50), Bounds(diagram, "b"));
+        Assert.Equal(new DiagramRect(100, 300, 100, 50), Bounds(diagram, "e"));
+        Assert.Equal(new DiagramRect(300, 500, 100, 50), Bounds(diagram, "q"));
+        Assert.Equal(new DiagramRect(60, 800, 100, 50), Bounds(diagram, "f"));
+
+        diagram.Undo();
+        diagram.Undo();
+        diagram.Write(null, DiagramChangeOrigin.User, editor => editor.MoveEach(Arrangement.Align(diagram.Snapshot, diagram.Index, ["b", "a"], AlignEdge.Left)));
+
+        Assert.Equal(new DiagramRect(-100, 300, 100, 50), Bounds(diagram, "e"));
     }
 
     [Fact(Timeout = 30_000)]
@@ -151,7 +182,7 @@ public sealed class TreeLinkTests
                 var moves = Arrangement.Align(snapshot, index, selection, AlignEdge.Left);
 
                 Assert.Equal(count / 2, Arrangement.Arrangeable(snapshot, index, selection));
-                Assert.Equal(Enumerable.Range(1, (count / 2) - 1).Select(static i => ($"n{i * 2}", new DiagramPoint(-i * 20, 0))), moves);
+                Assert.Equal(Enumerable.Range(0, count / 2).Select(static i => ($"n{i * 2}", new DiagramPoint(-i * 20, 0))), moves);
             },
             TestContext.Current.CancellationToken);
     }

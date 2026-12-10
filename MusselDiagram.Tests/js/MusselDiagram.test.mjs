@@ -401,6 +401,16 @@ test('near ties go to a successor, then a predecessor, then the element nearer t
     assert.equal(neighborInDirection(from, [{ id: 'b', x: 200, y: 10, w: 50, h: 50 }, { id: 'a', x: 200, y: -10, w: 50, h: 50 }], 'left'), null);
 });
 
+test('a linked element outside 45 degrees does not win a near tie among all elements', () => {
+    const square = (id, x, y) => ({ id, kind: 'node', x, y, w: 50, h: 50, selectable: true });
+    const boxes = [square('from', 0, 0), square('linked', 100, 110), square('ahead', 372, 0)];
+    const linked = new DiagramTable({ version: 1, boxes, links: [{ id: 'link', source: 'from', target: 'linked' }] });
+    const plain = new DiagramTable({ version: 1, boxes, links: [] });
+    assert.equal(linked.neighborOf(['from'], { x: 0, y: 0 }, 'right'), 'ahead');
+    assert.equal(plain.neighborOf(['from'], { x: 0, y: 0 }, 'right'), 'ahead');
+    assert.equal(linked.neighborOf(['from'], { x: 0, y: 0 }, 'down'), 'linked');
+});
+
 test('grid tiles draw a major line every interval lines, away from the cut edges of the tile', () => {
     assert.deepEqual(gridTile('lines', 10, 1, 4, 2), {
         size: 40,

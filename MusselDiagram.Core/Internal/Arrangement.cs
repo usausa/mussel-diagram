@@ -40,7 +40,7 @@ internal static class Arrangement
             Add(result, snapshot, box, offset, index);
         }
 
-        return result;
+        return Moving(result);
     }
 
     public static List<(string Id, DiagramPoint Offset)> Distribute(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, bool horizontal)
@@ -54,14 +54,14 @@ internal static class Arrangement
         var sorted = targets.OrderBy(x => Center(x, horizontal)).ToList();
         var first = Center(sorted[0], horizontal);
         var last = Center(sorted[^1], horizontal);
-        var result = new List<(string Id, DiagramPoint Offset)>();
+        var result = new List<(string Id, DiagramPoint Offset)> { (sorted[0].Id, default) };
         for (var i = 1; i < sorted.Count - 1; i++)
         {
             var delta = first + ((last - first) * i / (sorted.Count - 1)) - Center(sorted[i], horizontal);
             Add(result, snapshot, sorted[i], horizontal ? new DiagramPoint(delta, 0) : new DiagramPoint(0, delta), index);
         }
 
-        return result;
+        return Moving(result);
     }
 
     public static int Arrangeable(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
@@ -74,38 +74,9 @@ internal static class Arrangement
     {
         var selected = selection.Distinct(StringComparer.Ordinal).Select(snapshot.Find).OfType<DiagramBox>()
             .Where(static x => x is DiagramNode or DiagramGroup { Kind: DiagramGroupKind.Tree }).ToList();
-        var ids = selected.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
-        var covered = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var chain = new List<string>();
-        List<DiagramBox> targets = [.. selected.Where(x => !Covered(x.ParentId))];
+        var cover = new AncestorCover(snapshot, selected.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal));
+        List<DiagramBox> targets = [.. selected.Where(x => !cover.Covers(x.ParentId))];
         return index.HasTreeLinks ? Uncarried(snapshot, index, targets) : targets;
-
-        bool Covered(string? id)
-        {
-            chain.Clear();
-            var found = false;
-            for (var current = id; current is not null; current = snapshot.GetParent(current)?.Id)
-            {
-                if (covered.TryGetValue(current, out found))
-                {
-                    break;
-                }
-
-                chain.Add(current);
-                if (ids.Contains(current))
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            foreach (var visited in chain)
-            {
-                covered[visited] = found;
-            }
-
-            return found;
-        }
     }
 
     private static List<DiagramBox> Uncarried(DiagramSnapshot snapshot, SchemaIndex index, List<DiagramBox> targets)
@@ -124,9 +95,9 @@ internal static class Arrangement
             offset = StayRules.Clamp(frame, box.Bounds, offset);
         }
 
-        if ((offset != default) && ElementPermissions.Allows(box, index, DiagramPermissions.Move))
-        {
-            result.Add((box.Id, offset));
-        }
+        result.Add((box.Id, ElementPermissions.Allows(box, index, DiagramPermissions.Move) ? offset : default));
     }
+
+    private static List<(string Id, DiagramPoint Offset)> Moving(List<(string Id, DiagramPoint Offset)> result) =>
+        result.Exists(static x => x.Offset != default) ? result : [];
 }

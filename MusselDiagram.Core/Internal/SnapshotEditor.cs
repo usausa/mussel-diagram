@@ -487,14 +487,13 @@ internal sealed class SnapshotEditor
         foreach (var (id, offset) in moves)
         {
             CheckOffset(offset);
-            if (offset == default)
-            {
-                continue;
-            }
-
-            var moving = Collect([id], children, branches, Changes.Targets, done);
+            var still = offset == default;
+            var moving = Collect([id], children, branches, still ? null : Changes.Targets, done);
             done.UnionWith(moving);
-            Move(moving, offset);
+            if (!still)
+            {
+                Move(moving, offset);
+            }
         }
     }
 

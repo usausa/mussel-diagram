@@ -348,6 +348,26 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await ExpectSelectedAsync("rect");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheBackKeyIsStoppedOnTheSelectionButtonsAndInInputsOfTheView(bool mac)
+    {
+        opened = mac ? await OpenOnAMacAsync() : await app.OpenAsync(string.Empty, "server");
+        var bar = opened.View.Locator(".mussel-diagram-selection-bar");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await Expect(bar).ToBeVisibleAsync();
+        await bar.EvaluateAsync("(bar) => { const button = document.createElement('button'); bar.append(button); button.focus(); }");
+
+        Assert.True(await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowLeft" : "Alt+ArrowLeft"));
+        Assert.True(await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowRight" : "Alt+ArrowRight"));
+        await opened.View.EvaluateAsync("(view) => { const input = document.createElement('input'); view.append(input); input.focus(); }");
+        Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowLeft" : "Alt+ArrowLeft"));
+        Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowRight" : "Alt+ArrowRight"));
+        await ExpectSelectedAsync("rect");
+    }
+
     [Fact]
     public async Task TabOnTheLastElementLetsTheFocusLeaveWithNothingSelected()
     {
@@ -562,6 +582,40 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.Keyboard.PressAsync("Control+ArrowRight");
         await ExpectSelectedAsync("triangle");
         Assert.Equal(shown, await ViewAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AnElementSelectedByKeysBeforeItIsDrawnIsMarkedOnceItIsDrawn(string mode)
+    {
+        opened = await OpenWithTheControllerAsync("large", mode);
+        var page = opened.Page;
+        await opened.View.FocusAsync();
+        await page.Keyboard.PressAsync("Control+0");
+        await page.WaitForFunctionAsync("() => { const c = window.diagramController; return c.canvas.querySelectorAll('g.mussel-diagram-node').length < c.table.boxes.size / 2; }");
+        var ids = await page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const c = window.diagramController;
+                const drawn = (id) => Boolean(c.canvas.querySelector(`[data-id="${CSS.escape(id)}"]`));
+                for (const box of c.table.boxes.values()) {
+                    const order = box.selectable && !drawn(box.id) ? c.table.tabOrder(box.id) : [];
+                    const at = order.indexOf(box.id);
+                    if ((at > 0) && !drawn(order[at - 1])) {
+                        return [order[at - 1], box.id];
+                    }
+                }
+                return [];
+            }
+            """);
+        Assert.Equal(2, ids.Length);
+        await page.EvaluateAsync("(id) => window.diagramController.setSelection([id])", ids[0]);
+        await ExpectSelectedAsync(ids[0]);
+        await opened.Sink.FocusAsync();
+
+        await page.Keyboard.PressAsync("Tab");
+
+        await ExpectSelectedAsync(ids[1]);
     }
 
     [Fact]
@@ -779,6 +833,180 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task ACompositionCommitsTheKeyMoveFirst()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var session = await page.Context.NewCDPSessionAsync(page);
+        await WatchAsync(false);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await page.Keyboard.PressAsync("ArrowRight");
+
+        await opened.Sink.EvaluateAsync(
+            """
+            (sink) => {
+                const event = new KeyboardEvent('keydown', { key: 'Process', bubbles: true, cancelable: true });
+                Object.defineProperty(event, 'keyCode', { get: () => 229 });
+                sink.dispatchEvent(event);
+            }
+            """);
+
+        Assert.Equal("""[[["rect"],10,0,null,0]]""", await CommitsAsync());
+        await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await Expect(editor).ToHaveValueAsync("は");
+        await session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "箱" });
+        await page.WaitForTimeoutAsync(100);
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='箱']")).ToHaveCountAsync(1);
+        Assert.Equal("""[[["rect"],10,0,null,0]]""", await CommitsAsync());
+    }
+
+    [Theory]
+    [InlineData("type")]
+    [InlineData("f2")]
+    [InlineData("edit")]
+    [InlineData("ime")]
+    public async Task EditingAnElementOutsideTheViewBringsItInWithoutScrollingTheView(string path)
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var rect = Node("rect");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await WheelAsync(-1200, -900, false, 1);
+        var frame = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var outside = await rect.BoundingBoxAsync() ?? throw new InvalidOperationException("The node is not drawn.");
+        Assert.True((outside.X > frame.X + frame.Width) || (outside.Y > frame.Y + frame.Height));
+        var start = await ViewAsync();
+
+        switch (path)
+        {
+            case "type":
+                await page.Keyboard.TypeAsync("a");
+                break;
+            case "f2":
+                await page.Keyboard.PressAsync("F2");
+                break;
+            case "edit":
+                await page.EvaluateAsync("() => { const c = window.diagramController; c.editText('rect', c.editableSlots('rect')[0].name); }");
+                break;
+            default:
+                await opened.Sink.EvaluateAsync(
+                    """
+                    (sink) => {
+                        const event = new KeyboardEvent('keydown', { key: 'Process', bubbles: true, cancelable: true });
+                        Object.defineProperty(event, 'keyCode', { get: () => 229 });
+                        sink.dispatchEvent(event);
+                    }
+                    """);
+                Assert.NotEqual(start, await ViewAsync());
+                var session = await page.Context.NewCDPSessionAsync(page);
+                await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+                break;
+        }
+
+        await Expect(editor).ToBeVisibleAsync();
+        await page.WaitForTimeoutAsync(100);
+        var scrolled = await opened.View.EvaluateAsync<double[]>("(view) => [view.scrollLeft, view.scrollTop]");
+        Assert.Equal([0, 0], scrolled);
+        var shown = await page.EvaluateAsync<double[]>("() => { const c = window.diagramController; const b = c.table.boxes.get('rect'); const v = c.view; return [(b.x * v.zoom) + v.x, (b.y * v.zoom) + v.y, ((b.x + b.w) * v.zoom) + v.x, ((b.y + b.h) * v.zoom) + v.y, c.size.width, c.size.height]; }");
+        Assert.InRange(shown[0], 39.5, shown[4] - 39.5);
+        Assert.InRange(shown[1], 39.5, shown[5] - 39.5);
+        Assert.InRange(shown[2], 39.5, shown[4] - 39.5);
+        Assert.InRange(shown[3], 39.5, shown[5] - 39.5);
+        var box = await editor.BoundingBoxAsync() ?? throw new InvalidOperationException("The editor is not shown.");
+        Assert.InRange(box.X + (box.Width / 2) - frame.X, shown[0], shown[2]);
+        Assert.InRange(box.Y + (box.Height / 2) - frame.Y, shown[1], shown[3]);
+    }
+
+    [Fact]
+    public async Task KeysInTheInputAtAnElementOutsideTheViewDoNotScrollTheView()
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty, "server");
+        var page = opened.Page;
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await WheelAsync(-1200, -900, false, 1);
+        await page.EvaluateAsync("() => { const c = window.diagramController; c.setSelection([]); c.setSelection(['rect']); }");
+        await ExpectSelectedAsync("rect");
+        await Expect(opened.Sink).ToBeFocusedAsync();
+
+        await page.Keyboard.PressAsync("End");
+        await page.Keyboard.PressAsync("Home");
+        await page.WaitForTimeoutAsync(100);
+
+        var scrolled = await opened.View.EvaluateAsync<double[]>("(view) => [view.scrollLeft, view.scrollTop]");
+        Assert.Equal([0, 0], scrolled);
+    }
+
+    [Fact]
+    public async Task EditingTheTitleOfAGroupLargerThanTheViewBringsInOnlyTheText()
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var frame = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        await page.EvaluateAsync("() => { const c = window.diagramController; c.view = { zoom: 2, x: 100, y: 100 }; c.applyView(); c.notifyViewport(); c.setSelection(['frame']); }");
+        await ExpectSelectedAsync("frame");
+        await opened.Sink.FocusAsync();
+        var start = await ViewAsync();
+
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeVisibleAsync();
+        Assert.Equal(start, await ViewAsync());
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(editor).ToHaveCountAsync(0);
+
+        await page.EvaluateAsync("() => { const c = window.diagramController; c.view = { zoom: 2, x: -600, y: -300 }; c.applyView(); c.notifyViewport(); }");
+        var hidden = await ViewAsync();
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeVisibleAsync();
+        Assert.NotEqual(hidden, await ViewAsync());
+        var title = await opened.View.Locator("g.mussel-diagram-group[data-id='frame'] > text.mussel-diagram-label").BoundingBoxAsync() ?? throw new InvalidOperationException("The title is not drawn.");
+        Assert.InRange(title.X - frame.X, 39.5, frame.Width - 39.5 - title.Width);
+        Assert.InRange(title.Y - frame.Y, 39.5, frame.Height - 39.5 - title.Height);
+        var box = await editor.BoundingBoxAsync() ?? throw new InvalidOperationException("The editor is not shown.");
+        Assert.InRange(box.X - frame.X, 39.5, frame.Width - 39.5);
+        Assert.InRange(box.Y - frame.Y, 39.5, frame.Height - 39.5 - box.Height);
+        var scrolled = await opened.View.EvaluateAsync<double[]>("(view) => [view.scrollLeft, view.scrollTop]");
+        Assert.Equal([0, 0], scrolled);
+    }
+
+    [Theory]
+    [InlineData("type")]
+    [InlineData("f2")]
+    [InlineData("double-click")]
+    public async Task EditingAnElementInsideTheViewKeepsTheView(string path)
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        var start = await ViewAsync();
+
+        switch (path)
+        {
+            case "type":
+                await page.Keyboard.TypeAsync("a");
+                break;
+            case "f2":
+                await page.Keyboard.PressAsync("F2");
+                break;
+            default:
+                var frame = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+                await page.Mouse.DblClickAsync(frame.X + 380, frame.Y + 190);
+                break;
+        }
+
+        await Expect(editor).ToBeVisibleAsync();
+        Assert.Equal(start, await ViewAsync());
+    }
+
+    [Fact]
     public async Task KeysTypedWhileAWaitCommitAwaitsItsAnswerGoInAfterTheAnswer()
     {
         opened = await app.OpenAsync("?wait=true", "server");
@@ -987,6 +1215,26 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.Keyboard.PressAsync(key).ConfigureAwait(true);
         await page.WaitForFunctionAsync("() => window.seenKey !== null").ConfigureAwait(true);
         return await page.EvaluateAsync<bool>("() => window.seenKey").ConfigureAwait(true);
+    }
+
+    private async Task<SamplePage> OpenWithTheControllerAsync(string path, string mode)
+    {
+        var page = await app.OpenBlankAsync().ConfigureAwait(true);
+        await page.Page.AddInitScriptAsync(
+            """
+            (() => {
+                const set = WeakMap.prototype.set;
+                WeakMap.prototype.set = function (key, value) {
+                    if ((key instanceof Element) && key.classList.contains('mussel-diagram') && value && (typeof value.setTable === 'function')) {
+                        window.diagramController = value;
+                    }
+                    return set.call(this, key, value);
+                };
+            })();
+            """).ConfigureAwait(true);
+        await page.Page.GotoAsync($"{app.BaseAddress}render-mode/{mode}?redirect={Uri.EscapeDataString($"/{path}")}").ConfigureAwait(true);
+        await page.WaitForDiagramAsync().ConfigureAwait(true);
+        return page;
     }
 
     private async Task<SamplePage> OpenOnAMacAsync()

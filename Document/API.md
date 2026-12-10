@@ -116,7 +116,7 @@ Other attributes such as `class` and `id` go to the root element.
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `View` | `MusselDiagramView?` | `null` | The view to place into; nothing is drawn while it is `null` |
+| `View` | `MusselDiagramView?` | required | The view to place into; nothing is drawn while it is `null` |
 | `Categories` | `IReadOnlyList<string>?` | `null` | Shows only these categories |
 
 ## 🖐️ MusselDiagramDragSource
