@@ -44,6 +44,25 @@ internal static class TreeLayouter
         return placement;
     }
 
+    public static DiagramPoint[] Place(LevelNode[] nodes, int[] parents, LayoutAxes axes, double spacing, double levelSpacing)
+    {
+        var edges = new LevelEdge[nodes.Length - 1];
+        for (var i = 1; i < nodes.Length; i++)
+        {
+            edges[i - 1] = new LevelEdge(parents[i], i, default, default, default);
+        }
+
+        var positions = Arrange(new LayoutLevel(nodes, edges, 0), axes, spacing, levelSpacing).Positions;
+        var offsetX = nodes[0].X - positions[0].X;
+        var offsetY = nodes[0].Y - positions[0].Y;
+        for (var i = 0; i < positions.Length; i++)
+        {
+            positions[i] = new DiagramPoint(positions[i].X + offsetX, positions[i].Y + offsetY);
+        }
+
+        return positions;
+    }
+
     private static void Build(LayoutLevel level, LayoutAxes axes, Walker walker)
     {
         var nodes = level.Nodes;

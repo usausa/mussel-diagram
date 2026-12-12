@@ -22,6 +22,9 @@ public sealed partial class DiagramMenu
     [Parameter]
     public RenderFragment<IReadOnlyList<string>>? ChildContent { get; set; }
 
+    [Parameter]
+    public IReadOnlyList<string> Leading { get; set; } = [];
+
     [Inject]
     private IJSRuntime Runtime { get; set; } = default!;
 

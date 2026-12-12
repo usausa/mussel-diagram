@@ -188,7 +188,7 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    private bool IsSelectable(string id) => Snapshot.Find(id) is DiagramBox or DiagramLink;
+    private bool IsSelectable(string id) => (Snapshot.Find(id) is DiagramBox or DiagramLink) && !Snapshot.TreesOf(Diagram.Index).IsHidden(id);
 
     private async Task<bool> SetSelectionAsync(IReadOnlyList<string> ids)
     {
@@ -217,7 +217,7 @@ public sealed partial class MusselDiagramView
             stamps.Record(e, ScriptVersion + 1);
         }
 
-        if (e.IsReset || !ScriptTables.KeepsOrder(e))
+        if (e.IsReset || !ScriptTables.KeepsOrder(e) || !ScriptTables.SameHidden(e, Diagram.Index))
         {
             pendingChanges.Clear();
             tableChanged = true;
@@ -227,9 +227,10 @@ public sealed partial class MusselDiagramView
             pendingChanges.Add(e);
         }
 
-        if (SelectedIds.Any(x => !e.After.Contains(x)))
+        var trees = e.After.TreesOf(Diagram.Index);
+        if (SelectedIds.Any(x => !e.After.Contains(x) || trees.IsHidden(x)))
         {
-            SelectedIds = [.. SelectedIds.Where(e.After.Contains)];
+            SelectedIds = [.. SelectedIds.Where(x => e.After.Contains(x) && !trees.IsHidden(x))];
             _ = NotifyAsync(SelectionChanged, SelectedIds);
         }
 

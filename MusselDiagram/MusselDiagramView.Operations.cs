@@ -66,10 +66,11 @@ public sealed partial class MusselDiagramView
     [Parameter]
     public EventCallback<DiagramReconnectedEventArgs> Reconnected { get; set; }
 
-    internal Task<ScriptCommitResult> CommitMoveAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null)
+    internal Task<ScriptCommitResult> CommitMoveAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null, string? targetId = null)
     {
         Splice? split = null;
         DiagramNode? placed = null;
+        List<string>? movers = null;
         return CommitAsync(
             DiagramOperation.Move,
             rejectionsSeen,
@@ -80,6 +81,12 @@ public sealed partial class MusselDiagramView
                 var reason = CheckMove(ids, offset, startVersion) ?? (reparent ? CheckParent(ids, parentId) : null) ??
                     (StayRules.Allows(Snapshot, Diagram.Index, ids, offset) ? null : Reason(DiagramReasonKind.Nesting)) ??
                     (StayRules.AllowsAxis(Snapshot, Diagram.Index, ids, offset) ? null : Reason(DiagramReasonKind.Permission));
+                movers = (reason is null) && (targetId is not null) ? TreeEdits.Movers(Snapshot, Diagram.Index, ids, targetId) : null;
+                if ((reason is null) && (targetId is not null))
+                {
+                    reason = (movers is null) || (attachment is not null) || (splitLinkId is not null) ? Reason(DiagramReasonKind.Changed) : TreeEdits.CheckReparent(Snapshot, Diagram.Index, movers, targetId);
+                }
+
                 var node = ids.Length == 1 ? Snapshot.Find(ids[0]) as DiagramNode : null;
                 if ((reason is null) && (attachment is not null))
                 {
@@ -109,7 +116,7 @@ public sealed partial class MusselDiagramView
             },
             async () =>
             {
-                var args = new DiagramMovingEventArgs(ids, offset, reparent, reparent ? parentId : null);
+                var args = new DiagramMovingEventArgs(ids, offset, reparent, reparent ? parentId : null, targetId);
                 await Moving.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
@@ -120,6 +127,22 @@ public sealed partial class MusselDiagramView
                     if (placed is not null)
                     {
                         Diagram.Replace(placed);
+                        return;
+                    }
+
+                    if (movers is not null)
+                    {
+                        var before = Snapshot;
+                        Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+                        {
+                            editor.Move(ids, offset);
+                            if (reparent)
+                            {
+                                editor.SetParent(ids, parentId);
+                            }
+
+                            TreeEdits.Reparent(editor, before, Diagram.Index, movers, targetId!);
+                        });
                         return;
                     }
 
@@ -135,7 +158,7 @@ public sealed partial class MusselDiagramView
                     }
                 }
             },
-            snapshot => Moved.InvokeAsync(new DiagramMovedEventArgs(ids, offset, reparent, reparent ? parentId : null, snapshot)));
+            snapshot => Moved.InvokeAsync(new DiagramMovedEventArgs(ids, offset, reparent, reparent ? parentId : null, targetId, snapshot)));
     }
 
     internal async Task<ScriptCommitResult> CommitDuplicateAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)

@@ -30,6 +30,8 @@ public abstract record DiagramBox : DiagramElement
     public bool Locked { get; init; }
 
     public DiagramPermissions? Permissions { get; init; }
+
+    public bool Collapsed { get; init; }
 }
 
 public sealed record DiagramNode : DiagramBox

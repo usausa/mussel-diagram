@@ -68,6 +68,12 @@ public static class DiagramCommands
 
     public const string ResetLabels = nameof(ResetLabels);
 
+    public const string ToggleCollapse = nameof(ToggleCollapse);
+
+    public const string ExpandAll = nameof(ExpandAll);
+
+    public const string CollapseAll = nameof(CollapseAll);
+
     public const string ZoomIn = nameof(ZoomIn);
 
     public const string ZoomOut = nameof(ZoomOut);
@@ -105,6 +111,14 @@ public static class DiagramCommands
     public const string MoveUpByPixel = nameof(MoveUpByPixel);
 
     public const string MoveDownByPixel = nameof(MoveDownByPixel);
+
+    public const string MoveBranchUp = nameof(MoveBranchUp);
+
+    public const string MoveBranchDown = nameof(MoveBranchDown);
+
+    public const string MoveBranchLeft = nameof(MoveBranchLeft);
+
+    public const string MoveBranchRight = nameof(MoveBranchRight);
 
     public const string SelectNext = nameof(SelectNext);
 

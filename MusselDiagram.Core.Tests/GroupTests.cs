@@ -9,7 +9,7 @@ public sealed class GroupTests
         GroupTypes =
         [
             new DiagramGroupType { Name = "vpc" },
-            new DiagramGroupType { Name = "fit", Sizing = DiagramGroupSizing.Content, Padding = new DiagramThickness(10, 30, 10, 10), Size = new DiagramSize(200, 100) },
+            new DiagramGroupType { Name = "fit", Sizing = DiagramSizing.Content, Padding = new DiagramThickness(10, 30, 10, 10), Size = new DiagramSize(200, 100) },
             new DiagramGroupType { Name = "scaling", Kind = DiagramGroupKind.Overlay, Padding = new DiagramThickness(5, 5, 5, 5) }
         ]
     };

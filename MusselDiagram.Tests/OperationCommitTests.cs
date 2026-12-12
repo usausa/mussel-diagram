@@ -26,7 +26,7 @@ public sealed class OperationCommitTests : BunitContext
         [
             new DiagramGroupType { Name = "vpc" },
             new DiagramGroupType { Name = "servers", AllowedChildren = ["server"] },
-            new DiagramGroupType { Name = "fit", Sizing = DiagramGroupSizing.Content }
+            new DiagramGroupType { Name = "fit", Sizing = DiagramSizing.Content }
         ],
         LinkTypes = [new DiagramLinkType { Name = "arrow" }],
         DefaultLinkType = "arrow",
@@ -350,7 +350,7 @@ public sealed class OperationCommitTests : BunitContext
         var version = diagram.Snapshot.Version;
         await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cut.InvokeAsync(() => bridge.CommitMoveAsync(["a"], 10, 0, false, null, null, default, 0, [], 1, null, 0)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cut.InvokeAsync(() => bridge.CommitMoveAsync(["a"], 10, 0, false, null, null, default, 0, [], 1, null, 0, null)));
         await cut.InvokeAsync(() => bridge.OnViewportChanged(2, 0, 0, 100, 100));
 
         Assert.Null(reported);

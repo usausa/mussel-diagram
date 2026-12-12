@@ -5,18 +5,27 @@ using System.Text.Json;
 
 internal static class ScriptTables
 {
-    public static ScriptTable Build(long version, DiagramSnapshot snapshot, SchemaIndex index, DiagramTemplateSet? templates = null) =>
-        new(
+    public static ScriptTable Build(long version, DiagramSnapshot snapshot, SchemaIndex index, DiagramTemplateSet? templates = null)
+    {
+        var trees = snapshot.TreesOf(index);
+        return new(
             version,
-            [.. snapshot.Groups.Select(x => Box(x, index, templates)), .. snapshot.Nodes.Select(x => Box(x, index, templates))],
-            [.. snapshot.Links.Select(x => Link(x, index))]);
+            [.. snapshot.Groups.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, templates)), .. snapshot.Nodes.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, templates))],
+            [.. snapshot.Links.Where(x => !trees.IsHidden(x.Id)).Select(x => Link(x, index))]);
+    }
 
     public static ScriptChanges Changes(long version, DiagramSnapshot snapshot, IEnumerable<string> ids, IEnumerable<string> removed, SchemaIndex index, DiagramTemplateSet? templates = null)
     {
+        var trees = snapshot.TreesOf(index);
         var boxes = new List<ScriptBox>();
         var links = new List<ScriptLink>();
         foreach (var id in ids)
         {
+            if (trees.IsHidden(id))
+            {
+                continue;
+            }
+
             switch (snapshot.Find(id))
             {
                 case DiagramBox box:
@@ -30,6 +39,9 @@ internal static class ScriptTables
 
         return new ScriptChanges(version, boxes, links, [.. removed]);
     }
+
+    public static bool SameHidden(DiagramChangedEventArgs change, SchemaIndex index) =>
+        change.Before.TreesOf(index).SameHidden(change.After.TreesOf(index));
 
     public static bool KeepsOrder(DiagramChangedEventArgs change)
     {
@@ -69,13 +81,23 @@ internal static class ScriptTables
         ((PermissionsOf(box, index) & DiagramPermissions.Resize) != 0) &&
         (box is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) &&
         (box is not DiagramNode { Attachment: not null }) &&
-        (index.FindBoxType(box) is not DiagramGroupType { Sizing: DiagramGroupSizing.Content });
+        (index.FindBoxType(box) is not { Sizing: DiagramSizing.Content });
 
     public static string FormName(DiagramLineForm? form) => form switch
     {
         DiagramLineForm.Straight => "straight",
         DiagramLineForm.Curved => "curved",
         _ => "orthogonal"
+    };
+
+    public static string? FlowName(IDiagramTreeLayout? layout) => layout switch
+    {
+        DiagramTreeLayout { Direction: DiagramLayoutDirection.Right } => "right",
+        DiagramTreeLayout { Direction: DiagramLayoutDirection.Left } => "left",
+        DiagramTreeLayout { Direction: DiagramLayoutDirection.Up } => "up",
+        DiagramTreeLayout => "down",
+        DiagramMindMapLayout => "mindmap",
+        _ => null
     };
 
     private static double? RadiusOrNull(double radius) => radius > 0 ? radius : null;
@@ -197,10 +219,10 @@ internal static class ScriptTables
             Category = type.Category,
             CategoryLabel = TypeSearch.CategoryLabel(type, context.Index),
             Search = type.SearchWords.IsEmpty ? null : [.. type.SearchWords],
-            Slots = [.. LabelLayout.SlotsOf(type, isGroup).Select(static x => new ScriptSlot { Name = x.Name, Editable = x.Editable, MaxLines = x.MaxLines ?? 0, Placeholder = x.DefaultText })],
+            Slots = [.. LabelLayout.SlotsOf(type, isGroup).Select(static x => new ScriptSlot { Name = x.Name, Editable = x.Editable, MaxLines = x.MaxLines ?? 0, Placeholder = x.DefaultText, Outside = LabelLayout.IsInside(x) ? null : true })],
             Group = isGroup,
             Overlay = group?.Kind == DiagramGroupKind.Overlay,
-            Content = group?.Sizing == DiagramGroupSizing.Content,
+            Content = group?.Sizing == DiagramSizing.Content,
             Arranged = group?.Arrangement is not null,
             Padding = group is null ? null : [group.Padding.Left, group.Padding.Top, group.Padding.Right, group.Padding.Bottom],
             W = type.Size.Width,
@@ -240,6 +262,7 @@ internal static class ScriptTables
                 _ => null
             },
             Attachable = type is DiagramNodeType { Attachable: true },
+            TreeFlow = FlowName((type as DiagramNodeType)?.TreeArrangement),
             DarkIcon = (look.Icon is { } reference) && context.HasDarkIcon(reference),
             Max = type.MaxCount,
             Whole = type.ConnectsAsWhole || (type.Ports.IsEmpty && (type.GetPorts is null)),

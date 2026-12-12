@@ -1,0 +1,13 @@
+@page "/decision"
+
+<PageTitle>意思決定の木 - MusselDiagram</PageTitle>
+
+<div class="diagram-page">
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Issues="issues" Overlays="overlays" BadgeKinds="DecisionDiagrams.BadgeKinds" class="example-decision">
+            <SelectionButtons />
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" />
+    </div>
+</div>

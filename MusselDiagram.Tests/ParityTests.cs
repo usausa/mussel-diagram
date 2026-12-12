@@ -13,6 +13,15 @@ public sealed class ParityTests
 
     private static readonly string[] SelectNames = ["parent", "child", "previous", "next", "left", "right", "up", "down"];
 
+    private static readonly IDiagramTreeLayout[] Flows =
+    [
+        new DiagramTreeLayout { Direction = DiagramLayoutDirection.Right },
+        new DiagramTreeLayout { Direction = DiagramLayoutDirection.Left },
+        new DiagramTreeLayout { Direction = DiagramLayoutDirection.Up },
+        new DiagramTreeLayout(),
+        new DiagramMindMapLayout()
+    ];
+
     private static readonly (DiagramLinkLabelPlacement Placement, double Distance)[] LabelPlaces =
     [
         (DiagramLinkLabelPlacement.Source, 12),
@@ -103,6 +112,16 @@ public sealed class ParityTests
                 foreach (var type in Schema.LinkTypes)
                 {
                     routes.Add(Route(snapshot, index, source, target, type, Grids[routes.Count % Grids.Length]));
+                }
+
+                var whole = (source.PortId is null) && (target.PortId is null);
+                var chosen = routes.Count % Flows.Length;
+                for (var i = 0; i < Flows.Length; i++)
+                {
+                    if (whole || (i == chosen))
+                    {
+                        routes.Add(Route(snapshot, index, source, target, Schema.LinkTypes[routes.Count % Schema.LinkTypes.Length], Grids[routes.Count % Grids.Length], Flows[i]));
+                    }
                 }
             }
         }
@@ -342,11 +361,11 @@ public sealed class ParityTests
         return false;
     }
 
-    private static JsonObject Route(DiagramSnapshot snapshot, SchemaIndex index, DiagramLinkEnd source, DiagramLinkEnd target, DiagramLinkType type, double grid)
+    private static JsonObject Route(DiagramSnapshot snapshot, SchemaIndex index, DiagramLinkEnd source, DiagramLinkEnd target, DiagramLinkType type, double grid, IDiagramTreeLayout? tree = null)
     {
         var from = (DiagramBox)snapshot.Find(source.ElementId)!;
         var to = (DiagramBox)snapshot.Find(target.ElementId)!;
-        var (start, end) = LinkRouting.Anchors(from.Bounds, index.FindPort(from, source.PortId), to.Bounds, index.FindPort(to, target.PortId));
+        var (start, end) = LinkRouting.Anchors(from.Bounds, index.FindPort(from, source.PortId), to.Bounds, index.FindPort(to, target.PortId), tree);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type);
         var route = LinkRouting.Simple(start, end, type, type.Form, grid);
         var line = LinkLabelLayout.Polyline(route, type.Form);
@@ -375,7 +394,8 @@ public sealed class ParityTests
                 ["stub"] = type.StubLength,
                 ["sourceCut"] = sourceCut,
                 ["targetCut"] = targetCut,
-                ["grid"] = grid
+                ["grid"] = grid,
+                ["flow"] = ScriptTables.FlowName(tree)
             },
             ["expected"] = LinkRouting.ToPath(route, type.Form, sourceCut, targetCut, LinkRouting.RadiusOf(type, null)),
             ["labels"] = labels

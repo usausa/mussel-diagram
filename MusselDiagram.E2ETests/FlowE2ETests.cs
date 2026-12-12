@@ -111,6 +111,10 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(applicant).ToHaveAttributeAsync("transform", "translate(260,80)");
         await Expect(approver).ToHaveAttributeAsync("transform", "translate(480,80)");
         await Expect(view.Locator("g.mussel-diagram-group[data-id='company']")).ToHaveAttributeAsync("transform", "translate(40,40)");
+
+        await DragAsync("g.mussel-diagram-group[data-id='approver'] > text.mussel-diagram-label", (float)(30 * scale), (float)(10 * scale));
+        await Expect(approver).ToHaveAttributeAsync("transform", "translate(480,80)");
+        await Expect(view.Locator("g.mussel-diagram-group[data-id='approver'][data-selected]")).ToHaveCountAsync(1);
     }
 
     [Theory]

@@ -5,7 +5,7 @@ import {
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
-    isMenuKey, isTextField, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside,
+    isMenuKey, isTextField, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -154,6 +154,58 @@ test('links are routed the same way as in C#', () => {
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 403, 100))), 'M100,25L251.5,25L251.5,125L403,125');
 });
 
+test('a link of an arranged tree joins the sides of its flow and a port still wins', () => {
+    const link = (targetPort) => ({ source: 'a', target: 'b', targetPort, stub: 20, form: 'straight' });
+    const far = box('b', 160, -300);
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), far)), 'M50,0L210,-250');
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), far, 0, 'right')), 'M100,25L160,-275');
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), far, 0, 'left')), 'M0,25L260,-275');
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), far, 0, 'down')), 'M50,50L210,-300');
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), box('b', 300, 0), 0, 'up')), 'M50,0L350,50');
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), far, 0, 'mindmap')), 'M100,25L160,-275');
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), box('b', -300, 0), 0, 'mindmap')), 'M0,25L-200,25');
+    assert.equal(toPath(routeLink(link('in'), box('a', 0, 0), service('b', -300, -300), 0, 'mindmap')), 'M0,25L-300,-275');
+});
+
+test('the tree parent is the first tree link that ends at a node and the root is the last parent before a repeat', () => {
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [box('r', 0, 0), box('a', 200, 0), box('b', 400, 0), box('x', 0, 200), { ...box('g', 600, 0), attachment: { side: 'top', ratio: 0.5 } }, box('p', 0, 400), box('q', 200, 400)],
+        links: [
+            { id: 'ra', source: 'r', target: 'a', tree: true },
+            { id: 'xa', source: 'x', target: 'a', tree: true },
+            { id: 'ab', source: 'a', target: 'b', tree: true },
+            { id: 'xr', source: 'x', target: 'r' },
+            { id: 'bg', source: 'b', target: 'g', tree: true },
+            { id: 'pq', source: 'p', target: 'q', tree: true },
+            { id: 'qp', source: 'q', target: 'p', tree: true },
+        ],
+    });
+    assert.equal(table.treeParent('a').id, 'ra');
+    assert.equal(table.treeParent('b').id, 'ab');
+    assert.equal(table.treeParent('r'), null);
+    assert.equal(table.treeParent('g'), null);
+    assert.equal(table.treeRoot('b'), 'r');
+    assert.equal(table.treeRoot('r'), 'r');
+    assert.equal(table.treeRoot('p'), 'q');
+});
+
+test('the size of content fits the cells of its labels, its padding and its minimum', () => {
+    const label = (row, column, width, height) => ({ row, column, width, height });
+    assert.deepEqual(contentSize([label('middle', 'middle', 50, 20)], 6, 0, 0), { width: 62, height: 32 });
+    assert.deepEqual(contentSize([label('middle', 'middle', 50, 20), label('middle', 'middle', 30, 20)], 6, 0, 0), { width: 62, height: 52 });
+    assert.deepEqual(contentSize([
+        label('top', 'start', 30, 10),
+        label('top', 'end', 20, 10),
+        label('middle', 'start', 10, 20),
+        label('middle', 'middle', 40, 20),
+        label('middle', 'end', 20, 20),
+    ], 6, 0, 0), { width: 92, height: 52 });
+    assert.deepEqual(contentSize([label('middle', 'middle', 10, 10)], 6, 40, 30), { width: 40, height: 30 });
+    assert.deepEqual(contentSize([label('middle', 'middle', 50.2, 20.1)], 6, 0, 0), { width: 63, height: 33 });
+    assert.deepEqual(contentSize([], 6, 0, 0), { width: 12, height: 12 });
+});
+
 test('pan bounds keep the visible area inside them and center bounds that are smaller', () => {
     const bounds = { x: 100, y: 50, width: 1000, height: 500 };
     const inside = { zoom: 1, x: -300, y: -150 };
@@ -231,7 +283,7 @@ test('the table knows descendants, moving sets and links', () => {
     assert.ok(table.boxes.has('c'));
 });
 
-test('the moving set follows tree links forward once each, not through nodes on a frame, and not for copies', () => {
+test('the moving set follows tree links forward once each and not through nodes on a frame', () => {
     const table = new DiagramTable({
         version: 1,
         boxes: [
@@ -259,7 +311,6 @@ test('the moving set follows tree links forward once each, not through nodes on 
     assert.deepEqual([...table.movingSet(['d'])], ['d']);
     assert.deepEqual([...table.movingSet(['e'])], ['e']);
     assert.deepEqual([...table.movingSet(['gw'])], ['gw']);
-    assert.deepEqual([...table.movingSet(['a'], false)], ['a']);
 });
 
 test('deep trees are walked once per call', { timeout: 10000 }, () => {

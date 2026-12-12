@@ -163,7 +163,7 @@ public sealed partial class MusselDiagramView
         return NotifyAsync(RecentTypesChanged, recentTypes);
     }
 
-    internal Task<ScriptCommitResult> CommitTextAsync(string elementId, string slot, string text, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal Task<ScriptCommitResult> CommitTextAsync(string elementId, string slot, string text, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramSize? size = null)
     {
         var newText = text.Length == 0 ? null : text;
         string? oldText = null;
@@ -193,17 +193,44 @@ public sealed partial class MusselDiagramView
             {
                 if (!String.Equals(oldText, newText, StringComparison.Ordinal) && (Snapshot.Find(elementId) is { } element))
                 {
-                    Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Replace(element switch
+                    Diagram.Write(null, DiagramChangeOrigin.User, editor =>
                     {
-                        DiagramBox box => WithText(box, slot, newText),
-                        DiagramLink link => WithText(link, slot, newText),
-                        _ => element
-                    }));
+                        editor.Replace(element switch
+                        {
+                            DiagramBox box => WithText(box, slot, newText),
+                            DiagramLink link => WithText(link, slot, newText),
+                            _ => element
+                        });
+                        if (size is { } fit)
+                        {
+                            editor.Fit(elementId, fit);
+                        }
+                    });
                 }
             },
             snapshot => String.Equals(oldText, newText, StringComparison.Ordinal)
                 ? Task.CompletedTask
                 : TextCommitted.InvokeAsync(new DiagramTextCommittedEventArgs(elementId, slot, oldText, newText, snapshot)));
+    }
+
+    internal Task FitContentAsync(IReadOnlyList<string> ids, IReadOnlyList<double> widths, IReadOnlyList<double> heights)
+    {
+        var count = Math.Min(ids.Count, Math.Min(widths.Count, heights.Count));
+        var sizes = new List<(string Id, DiagramSize Size)>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (Double.IsFinite(widths[i]) && Double.IsFinite(heights[i]) && (widths[i] > 0) && (heights[i] > 0))
+            {
+                sizes.Add((ids[i], new DiagramSize(widths[i], heights[i])));
+            }
+        }
+
+        if (sizes.Count > 0)
+        {
+            Diagram.FitContent(sizes);
+        }
+
+        return Task.CompletedTask;
     }
 
     internal async Task OnClickedAsync(string? id, DiagramPoint position, bool shift, bool ctrl, bool alt, bool meta, bool twice) =>
@@ -427,7 +454,7 @@ public sealed partial class MusselDiagramView
     {
         var index = Diagram.Index;
         string[] selected = [.. selection];
-        var ids = Deletion.Deletable(Snapshot, index, selected);
+        var ids = Deletion.Deletable(Snapshot, index, selected, !reconnect);
         if (ids.Count == 0)
         {
             return Task.CompletedTask;
@@ -439,7 +466,7 @@ public sealed partial class MusselDiagramView
             DiagramOperation.Delete,
             () =>
             {
-                ids = Deletion.Deletable(Snapshot, index, selected);
+                ids = Deletion.Deletable(Snapshot, index, selected, !reconnect);
                 if (ids.Count == 0)
                 {
                     return Reason(DiagramReasonKind.Changed);

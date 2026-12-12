@@ -6,7 +6,7 @@ internal sealed class ChangeSet
 {
     private const DiagramChangeParts AllParts =
         DiagramChangeParts.Position | DiagramChangeParts.Size | DiagramChangeParts.Ends | DiagramChangeParts.Parent |
-        DiagramChangeParts.Members | DiagramChangeParts.Label | DiagramChangeParts.Data | DiagramChangeParts.Order | DiagramChangeParts.Route;
+        DiagramChangeParts.Members | DiagramChangeParts.Label | DiagramChangeParts.Data | DiagramChangeParts.Order | DiagramChangeParts.Route | DiagramChangeParts.Collapsed;
 
     private readonly HashSet<string> addedIds = new(StringComparer.Ordinal);
 

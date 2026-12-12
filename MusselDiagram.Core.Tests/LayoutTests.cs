@@ -17,7 +17,7 @@ public sealed class LayoutTests
         [
             .. Schema.GroupTypes,
             new DiagramGroupType { Name = "column", Layout = new DiagramStackLayout { Direction = DiagramStackDirection.Vertical } },
-            new DiagramGroupType { Name = "pool", Sizing = DiagramGroupSizing.Content, Padding = new DiagramThickness(0, 0, 0, 0), Arrangement = new DiagramStackLayout { Spacing = 0, Alignment = DiagramStackAlignment.Stretch } }
+            new DiagramGroupType { Name = "pool", Sizing = DiagramSizing.Content, Padding = new DiagramThickness(0, 0, 0, 0), Arrangement = new DiagramStackLayout { Spacing = 0, Alignment = DiagramStackAlignment.Stretch } }
         ],
         LinkTypes =
         [

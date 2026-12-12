@@ -21,6 +21,7 @@ internal static class Clipboard
     public static ClipboardContent? Copy(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
     {
         var selected = selection.Distinct(StringComparer.Ordinal).Select(snapshot.Find).OfType<DiagramBox>().ToList();
+        var trees = index.HasTreeLinks ? snapshot.TreesOf(index) : null;
         var boxes = new HashSet<string>(StringComparer.Ordinal);
         var roots = new List<string>();
         foreach (var box in selected)
@@ -31,9 +32,13 @@ internal static class Clipboard
             }
 
             roots.Add(box.Id);
-            if (boxes.Add(box.Id) && (box is DiagramGroup))
+            Take(box);
+            foreach (var id in trees?.DescendantsOf(box.Id) ?? [])
             {
-                snapshot.AddDescendants(box.Id, boxes);
+                if (snapshot.Find(id) is DiagramBox descendant)
+                {
+                    Take(descendant);
+                }
             }
         }
 
@@ -72,6 +77,14 @@ internal static class Clipboard
         }
 
         return new ClipboardContent([.. elements], [.. roots], index);
+
+        void Take(DiagramBox box)
+        {
+            if (boxes.Add(box.Id) && (box is DiagramGroup))
+            {
+                snapshot.AddDescendants(box.Id, boxes);
+            }
+        }
     }
 
     public static ClipboardContent? FromElements(IEnumerable<DiagramElement> elements, SchemaIndex index)

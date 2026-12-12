@@ -21,7 +21,11 @@ public sealed class Diagram
 
     private static readonly DiagramWriteOptions SkipHistory = new() { History = DiagramHistoryMode.Skip };
 
+    private static readonly DiagramWriteOptions MergeHistory = new() { History = DiagramHistoryMode.Merge };
+
     private RouteBudget? updateBudget;
+
+    private bool recorded;
 
     private bool deferredScheduled;
 
@@ -206,7 +210,11 @@ public sealed class Diagram
 
     public void Redo() => RedoStep();
 
-    public void ClearHistory() => history.Clear();
+    public void ClearHistory()
+    {
+        history.Clear();
+        recorded = false;
+    }
 
     public ImmutableArray<DiagramIssue> Validate() => DiagramValidator.Validate(Snapshot, Index, EffectiveOptions);
 
@@ -285,7 +293,20 @@ public sealed class Diagram
     internal void Reconnect(string linkId, DiagramLinkEndSide side, DiagramLinkEnd end, DiagramWriteOptions? options, DiagramChangeOrigin origin) =>
         Write(options, origin, editor => editor.Reconnect(linkId, side, end));
 
-    internal void Write(DiagramWriteOptions? options, DiagramChangeOrigin origin, Action<SnapshotEditor> edit, bool fromRouter = false)
+    internal void FitContent(IReadOnlyList<(string Id, DiagramSize Size)> sizes) =>
+        Write(
+            MergeHistory,
+            DiagramChangeOrigin.Api,
+            editor =>
+            {
+                foreach (var (id, size) in sizes)
+                {
+                    editor.Fit(id, size);
+                }
+            },
+            fit: true);
+
+    internal void Write(DiagramWriteOptions? options, DiagramChangeOrigin origin, Action<SnapshotEditor> edit, bool fromRouter = false, bool fit = false)
     {
         var before = Snapshot;
         var editor = new SnapshotEditor(before, Index) { Budget = updateDepth > 0 ? updateBudget : NewBudget(RouteLimit), WaitForRoutes = !CanDefer };
@@ -310,7 +331,7 @@ public sealed class Diagram
         var after = editor.Build(before.Version + 1);
         try
         {
-            Commit(before, after, editor.Changes, origin, options, fromRouter);
+            Commit(before, after, editor.Changes, origin, options, fromRouter, fit);
         }
         finally
         {
@@ -456,15 +477,30 @@ public sealed class Diagram
         Write(SkipHistory, DiagramChangeOrigin.Api, editor => editor.CompleteRoute(route, task), true);
     }
 
-    private void Commit(DiagramSnapshot before, DiagramSnapshot after, ChangeSet changes, DiagramChangeOrigin origin, DiagramWriteOptions? options, bool fromRouter = false)
+    private void Commit(DiagramSnapshot before, DiagramSnapshot after, ChangeSet changes, DiagramChangeOrigin origin, DiagramWriteOptions? options, bool fromRouter = false, bool fit = false)
     {
+        var mode = options?.History ?? DiagramHistoryMode.Record;
+        var unmodified = fit && SnapshotContent.Same(before, saved);
         Snapshot = after;
         if (fromRouter)
         {
             saved = DiagramHistory.ApplyRoutes(saved, before, after, changes, Index);
         }
+        else if (unmodified)
+        {
+            saved = after;
+        }
 
-        history.Add(before, after, changes, options?.History ?? DiagramHistoryMode.Record, Index);
+        if (!fit || recorded)
+        {
+            history.Add(before, after, changes, mode, Index);
+        }
+
+        if (!fromRouter && !fit)
+        {
+            recorded = mode != DiagramHistoryMode.Skip;
+        }
+
         CancelRemovedRoutes();
         Changed?.Invoke(this, changes.ToArgs(before, after, origin, options?.Tag));
     }
@@ -486,15 +522,16 @@ public sealed class Diagram
         }
     }
 
-    private void Restore(DiagramSnapshot target, ChangeSet recorded, DiagramChangeOrigin origin)
+    private void Restore(DiagramSnapshot target, ChangeSet changes, DiagramChangeOrigin origin)
     {
         var before = Snapshot;
         var after = target.WithVersion(before.Version + 1);
         Snapshot = after;
+        recorded = false;
         CancelRemovedRoutes();
         try
         {
-            Changed?.Invoke(this, ChangeSet.Restored(before, after, recorded).ToArgs(before, after, origin, null));
+            Changed?.Invoke(this, ChangeSet.Restored(before, after, changes).ToArgs(before, after, origin, null));
         }
         finally
         {
@@ -628,6 +665,7 @@ public sealed class Diagram
         var before = Snapshot;
         Snapshot = result.Snapshot;
         history.Clear();
+        recorded = false;
         foreach (var route in routes.Values)
         {
             route.Cancellation.Cancel();

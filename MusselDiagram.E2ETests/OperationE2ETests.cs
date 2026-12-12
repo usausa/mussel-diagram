@@ -308,24 +308,28 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
     [Theory]
     [MemberData(nameof(Modes))]
-    public async Task DuplicatingByDraggingLeavesTheTreeChildren(string mode)
+    public async Task DuplicatingByDraggingTakesTheTreeChildren(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);
         var page = opened.Page;
         var first = opened.View.Locator("g.mussel-diagram-node[data-id='child1']");
         var frame = opened.View.Locator(".mussel-diagram-drag-frame");
+        var links = await opened.View.Locator("g.mussel-diagram-link").CountAsync();
 
         await page.Keyboard.DownAsync("Control");
         await DragAsync(470, 466, -100, 0, true, async () =>
         {
-            await Expect(frame).ToHaveAttributeAsync("x", "350").ConfigureAwait(true);
-            await Expect(frame).ToHaveAttributeAsync("width", "80").ConfigureAwait(true);
-            await Expect(frame).ToHaveAttributeAsync("height", "32").ConfigureAwait(true);
+            await Expect(frame).ToHaveAttributeAsync("x", "300").ConfigureAwait(true);
+            await Expect(frame).ToHaveAttributeAsync("width", "180").ConfigureAwait(true);
+            await Expect(frame).ToHaveAttributeAsync("height", "114").ConfigureAwait(true);
         });
         await page.Keyboard.UpAsync("Control");
 
-        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(14);
+        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(16);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(links + 2);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected]")).ToHaveAttributeAsync("transform", "translate(350,458)");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[transform='translate(300,540)']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[transform='translate(400,540)']")).ToHaveCountAsync(2);
         await Expect(first).ToHaveAttributeAsync("transform", "translate(400,540)");
     }
 

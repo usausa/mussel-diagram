@@ -3,7 +3,7 @@
     <ChildContent>
         @if ((View is not null) && (request is { } current))
         {
-            <DiagramMenuItems View="View" SelectedIds="current.SelectedIds" Position="current.Position" Ran="@(() => ran = true)">@ChildContent?.Invoke(current.SelectedIds)</DiagramMenuItems>
+            <DiagramMenuItems View="View" SelectedIds="current.SelectedIds" Position="current.Position" Leading="Leading" Ran="@(() => ran = true)">@ChildContent?.Invoke(current.SelectedIds)</DiagramMenuItems>
         }
     </ChildContent>
 </MudMenu>

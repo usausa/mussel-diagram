@@ -61,7 +61,7 @@ public sealed class EditingTests
         diagram.Add(Node("d", 500, 200));
         diagram.Connect(Link("bd", "b", "d"));
 
-        var deletable = Deletion.Deletable(diagram.Snapshot, diagram.Index, ["g", "a", "b", "c"]);
+        var deletable = Deletion.Deletable(diagram.Snapshot, diagram.Index, ["g", "a", "b", "c"], true);
 
         Assert.Equal(["b"], deletable);
         Assert.Equal(["b", "bd"], Deletion.Removed(diagram.Snapshot, diagram.Index, deletable).Order(StringComparer.Ordinal));

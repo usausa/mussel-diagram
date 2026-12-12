@@ -4,12 +4,14 @@ using System.Collections.Immutable;
 
 internal static class Deletion
 {
-    public static List<string> Deletable(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection) => [.. Find(snapshot, index, selection)];
+    public static List<string> Deletable(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, bool branches) =>
+        [.. Find(snapshot, index, selection, branches).Distinct(StringComparer.Ordinal)];
 
-    public static bool Any(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection) => Find(snapshot, index, selection).Any();
+    public static bool Any(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, bool branches) => Find(snapshot, index, selection, branches).Any();
 
-    private static IEnumerable<string> Find(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
+    private static IEnumerable<string> Find(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, bool branches)
     {
+        var trees = branches && index.HasTreeLinks ? snapshot.TreesOf(index) : null;
         var blocked = new Dictionary<string, bool>(StringComparer.Ordinal);
         var stack = new Stack<(string Id, bool Expanded)>();
         foreach (var id in selection.Distinct(StringComparer.Ordinal))
@@ -24,7 +26,23 @@ internal static class Deletion
                 continue;
             }
 
+            if ((trees is null) || (element is not DiagramBox) || !trees.HasChildren(id))
+            {
+                yield return id;
+                continue;
+            }
+
+            var descendants = trees.DescendantsOf(id);
+            if (descendants.Exists(x => (snapshot.Find(x) is { } descendant) && (!CanDelete(descendant) || ((descendant is DiagramGroup { Kind: DiagramGroupKind.Tree }) && Blocked(x)))))
+            {
+                continue;
+            }
+
             yield return id;
+            foreach (var descendant in descendants)
+            {
+                yield return descendant;
+            }
         }
 
         bool CanDelete(DiagramElement element) =>

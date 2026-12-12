@@ -11,7 +11,7 @@ public sealed class AttachmentTests
     private static readonly DiagramSchema AttachSchema = Schema with
     {
         NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "gateway", Size = new DiagramSize(40, 40), Attachable = true }],
-        GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "fit", Sizing = DiagramGroupSizing.Content, Padding = new DiagramThickness(10, 30, 10, 10), Size = new DiagramSize(200, 100) }]
+        GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "fit", Sizing = DiagramSizing.Content, Padding = new DiagramThickness(10, 30, 10, 10), Size = new DiagramSize(200, 100) }]
     };
 
     [Fact]

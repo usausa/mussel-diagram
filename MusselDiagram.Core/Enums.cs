@@ -55,7 +55,8 @@ public enum DiagramChangeParts
     Data = 64,
     Order = 128,
     Route = 256,
-    Look = 512
+    Look = 512,
+    Collapsed = 1024
 }
 
 public enum DiagramLinkDirection
@@ -156,7 +157,7 @@ public enum DiagramHeaderForm
     NameOnly
 }
 
-public enum DiagramGroupSizing
+public enum DiagramSizing
 {
     Manual,
     Content

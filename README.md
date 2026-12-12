@@ -73,7 +73,7 @@ Register the types, create a `Diagram` and show it in an interactive component. 
 ```
 
 The diagram works without a view as well: `diagram.Validate()` checks the whole diagram, and `diagram.ToJson()` and `diagram.LoadJson(json)` save and load it.  
-The `Example` project shows the main features on Server and WebAssembly: a sample of shapes, groups and lines, a large office network, and sample apps for workflows, business flows with swimlanes, ER diagrams, data lineage, device monitoring, electrical single-line diagrams and AWS architecture diagrams.  
+The `Example` project shows the main features on Server and WebAssembly: a sample of shapes, groups and lines, a large office network, and sample apps for workflows, business flows with swimlanes, ER diagrams, data lineage, device monitoring, electrical single-line diagrams, mind maps, decision trees and AWS architecture diagrams.  
 
 ## 🎨 Look
 
@@ -91,12 +91,12 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 
 | Category | Detail |
 |---|---|
-| **Model** | Nodes, ports, links, tree groups, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
+| **Model** | Nodes, ports, links, tree groups, branches that collapse and expand, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
 | **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
-| **Editing** | Move (also with the nodes that tree links lead to), resize, connect and reconnect (also by a tool that draws links from the bodies of elements), Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste (also between diagrams), placing templates, deleting a step and joining its neighbours, group and ungroup, and text editing in place |
-| **Keyboard** | Arrow keys to move on the grid, Tab and Ctrl+arrows to go to the next element or the neighbor (along links first), Ctrl+Shift+arrows to go to the parent, the children and the siblings, typing to start editing (also with an IME), and keys that can be given to other commands |
+| **Editing** | Move (also with the nodes that tree links lead to, and onto another node of an arranged tree to change the parent), resize, connect and reconnect (also by a tool that draws links from the bodies of elements), Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste (also between diagrams), placing templates, deleting a step and joining its neighbours, group and ungroup, text editing in place, and nodes that fit their text |
+| **Keyboard** | Arrow keys to move on the grid, Tab and Ctrl+arrows to go to the next element or the neighbor (along links first), Ctrl+Shift+arrows to go to the parent, the children and the siblings, Alt+Shift+arrows to move a branch, typing to start editing (also with an IME), and keys that can be given to other commands |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, rounded corners, and a router that can be replaced |
-| **Layout** | Layered, tree, force and stack layouts in one undo step, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
+| **Layout** | Layered, tree, force and stack layouts in one undo step, trees and mind maps that their roots arrange again on every change, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
 | **Palette** | Categories, type descriptions, recently used types, search, dragging from the palette, and from lists of the app into any view, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown, and the comparison of two versions of a set |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection |
 | **Export** | SVG, PNG and JPEG of the whole diagram, the chosen elements or an area, with images and fonts embedded, and SVG and PNG that carry the diagram and open again |

@@ -133,6 +133,7 @@ internal static class DiagramJsonFormat
             Data = WriteData(box, index),
             Locked = box.Locked,
             Permissions = WritePermissions(box.Permissions),
+            Collapsed = box.Collapsed,
             Members = box is DiagramGroup { MemberIds.IsEmpty: false } group ? [.. group.MemberIds] : null,
             Attachment = box is DiagramNode { Attachment: { } attachment } ? new DiagramJsonAttachment { Side = SideName(attachment.Side), Ratio = attachment.Ratio } : null
         };
@@ -597,7 +598,8 @@ internal static class DiagramJsonFormat
                 Look = ReadLook(json.Look, id),
                 Data = ReadData(json.Data, id, type, boxType),
                 Locked = json.Locked,
-                Permissions = ReadPermissions(json.Permissions)
+                Permissions = ReadPermissions(json.Permissions),
+                Collapsed = json.Collapsed
             };
             return (read is DiagramNode node) && (json.Attachment is { } attachment) ? node with { Attachment = ReadAttachment(attachment, id) } : read;
         }

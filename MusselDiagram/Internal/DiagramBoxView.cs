@@ -16,6 +16,8 @@ internal sealed class DiagramBoxView : ComponentBase
 
     private ElementLook? renderedLook;
 
+    private CollapseButton? renderedCollapse;
+
     [Parameter]
     [EditorRequired]
     public DiagramBox Box { get; set; } = default!;
@@ -31,8 +33,11 @@ internal sealed class DiagramBoxView : ComponentBase
     [Parameter]
     public ElementLook? Look { get; set; }
 
+    [Parameter]
+    public CollapseButton? Collapse { get; set; }
+
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Box, renderedBox) || !ReferenceEquals(Context, renderedContext) || (Templates.Version != renderedTemplates) || !ReferenceEquals(Look, renderedLook);
+        !ReferenceEquals(Box, renderedBox) || !ReferenceEquals(Context, renderedContext) || (Templates.Version != renderedTemplates) || !ReferenceEquals(Look, renderedLook) || (Collapse != renderedCollapse);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
@@ -40,6 +45,7 @@ internal sealed class DiagramBoxView : ComponentBase
         renderedContext = Context;
         renderedTemplates = Templates.Version;
         renderedLook = Look;
+        renderedCollapse = Collapse;
         var box = Box;
         var type = Context.Index.FindBoxType(box);
         var look = type is null ? null : Context.Index.LookOf(type);
@@ -62,6 +68,10 @@ internal sealed class DiagramBoxView : ComponentBase
         {
             builder.AddAttribute(6, "data-template", string.Empty);
         }
+        else if ((box is DiagramNode) && (type?.Sizing == DiagramSizing.Content))
+        {
+            builder.AddAttribute(113, "data-fit", $"{Svg.Number(width)} {Svg.Number(height)}");
+        }
 
         if (Context.Tooltips && (TooltipOf(box, type, Look) is { } tooltip))
         {
@@ -78,6 +88,7 @@ internal sealed class DiagramBoxView : ComponentBase
             builder.AddComponentParameter(72, nameof(DiagramTemplateView.Version), Templates.Version);
             builder.CloseComponent();
             AddPorts(builder, box, width, height);
+            AddCollapse(builder, width, height);
             builder.CloseElement();
             return;
         }
@@ -168,6 +179,51 @@ internal sealed class DiagramBoxView : ComponentBase
         }
 
         AddPorts(builder, box, width, height);
+        AddCollapse(builder, width, height);
+        builder.CloseElement();
+    }
+
+    private void AddCollapse(RenderTreeBuilder builder, double width, double height)
+    {
+        if (Collapse is not { } button)
+        {
+            return;
+        }
+
+        var center = button.CenterIn(width, height);
+        builder.OpenElement(100, "g");
+        builder.AddAttribute(101, "class", "mussel-diagram-collapse");
+        builder.AddAttribute(102, "data-side", button.Side switch
+        {
+            DiagramSide.Left => "left",
+            DiagramSide.Right => "right",
+            DiagramSide.Top => "top",
+            _ => "bottom"
+        });
+        if (button.Collapsed)
+        {
+            builder.AddAttribute(103, "data-collapsed", string.Empty);
+        }
+
+        builder.AddAttribute(104, "transform", Svg.Translate(center.X, center.Y));
+        builder.OpenElement(105, "circle");
+        builder.AddAttribute(106, "r", Svg.Number(CollapseButton.Radius));
+        builder.CloseElement();
+        if (button.Collapsed)
+        {
+            builder.OpenElement(107, "text");
+            builder.AddAttribute(108, "text-anchor", "middle");
+            builder.AddAttribute(109, "dy", "0.35em");
+            builder.AddContent(110, button.CountText);
+            builder.CloseElement();
+        }
+        else
+        {
+            builder.OpenElement(111, "path");
+            builder.AddAttribute(112, "d", "M-4 0H4");
+            builder.CloseElement();
+        }
+
         builder.CloseElement();
     }
 

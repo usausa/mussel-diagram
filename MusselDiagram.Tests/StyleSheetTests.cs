@@ -78,14 +78,15 @@ public sealed partial class StyleSheetTests
     }
 
     [Fact]
-    public void FewerDetailsHideTheTextPortsAndBadgesOfTheStageOnly()
+    public void FewerDetailsHideTheTextPortsBadgesAndCollapseButtonsOfTheStageOnly()
     {
         var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
-        const string selector = ".mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges)";
+        const string selector = ".mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges, .mussel-diagram-collapse)";
 
         Assert.Contains("display: none;", BodyOf(css, selector), StringComparison.Ordinal);
         Assert.True(css.IndexOf(selector, StringComparison.Ordinal) > css.IndexOf(".mussel-diagram-port[data-hidden][data-revealed] {", StringComparison.Ordinal));
         Assert.True(css.IndexOf(selector, StringComparison.Ordinal) > css.IndexOf(":hover > .mussel-diagram-port[data-hover] {", StringComparison.Ordinal));
+        Assert.True(css.IndexOf(selector, StringComparison.Ordinal) > css.IndexOf(":hover > .mussel-diagram-collapse {", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -124,7 +125,7 @@ public sealed partial class StyleSheetTests
     public void ForcedColorsReplaceTheColorsOfElementsButKeepNone()
     {
         var forced = ForcedBlock(File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css")));
-        var element = Declarations(BodyOf(forced, ":where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape)"));
+        var element = Declarations(BodyOf(forced, ":where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape, .mussel-diagram-collapse)"));
         var queries = Query().Matches(forced).ToDictionary(static x => Spaces().Replace(x.Groups["selector"].Value, " ").Trim(), static x => (Condition: x.Groups["condition"].Value.Trim(), Body: x.Groups["body"].Value));
         var (fillCondition, fillBody) = queries[".mussel-diagram-shape"];
         var (strokeCondition, strokeBody) = queries[":not(.mussel-diagram-error, .mussel-diagram-warning, .mussel-diagram-unregistered, [data-candidate], [data-drop-target], [data-not-allowed]) > .mussel-diagram-shape"];

@@ -13,7 +13,7 @@ internal static class StayRules
         }
 
         var type = index.FindBoxType(parent) as DiagramGroupType;
-        if (type is { Sizing: DiagramGroupSizing.Content })
+        if (type is { Sizing: DiagramSizing.Content })
         {
             return null;
         }

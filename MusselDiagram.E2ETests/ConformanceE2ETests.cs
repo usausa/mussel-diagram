@@ -257,15 +257,15 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Keyboard.DownAsync("Alt");
         await DragAsync(470, 466, -100, 0, async () =>
         {
-            await Expect(frame).ToHaveAttributeAsync("width", "80").ConfigureAwait(true);
+            await Expect(frame).ToHaveAttributeAsync("width", "180").ConfigureAwait(true);
             await page.EvaluateAsync("() => window.heldMoves[0]()").ConfigureAwait(true);
             await page.WaitForFunctionAsync("() => window.movesDone === 1").ConfigureAwait(true);
-            await Expect(frame).ToHaveAttributeAsync("x", "350").ConfigureAwait(true);
+            await Expect(frame).ToHaveAttributeAsync("x", "300").ConfigureAwait(true);
         });
         await page.Keyboard.UpAsync("Alt");
         await page.Keyboard.UpAsync("Control");
 
-        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(14);
+        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(16);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='child1']")).ToHaveAttributeAsync("transform", "translate(400,540)");
     }
 
@@ -1701,6 +1701,45 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(page.Locator(".mussel-diagram-drag-ghost")).ToHaveCountAsync(0);
     }
 
+    [Theory]
+    [InlineData("source")]
+    [InlineData("palette")]
+    public async Task AMoveWithoutTheButtonCancelsADragAndTheNextReleasePlacesNothing(string kind)
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var preview = opened.View.Locator(".mussel-diagram-drop-preview");
+        var from = await page.Locator(kind == "source" ? ".mussel-diagram-drag-source" : ".mussel-diagram-palette-item[data-mussel-type='star']").BoundingBoxAsync() ?? throw new InvalidOperationException("The source is not shown.");
+        var (left, top) = await OriginAsync();
+        var (x, y) = (left + 320, top + 500);
+        await page.EvaluateAsync(
+            """
+            () => {
+                const proto = DotNet.DotNetObject.prototype;
+                const invoke = proto.invokeMethodAsync;
+                window.drops = 0;
+                proto.invokeMethodAsync = function (name, ...args) {
+                    if (name === 'CommitDropAsync') {
+                        window.drops++;
+                    }
+                    return invoke.call(this, name, ...args);
+                };
+                window.addEventListener('pointerdown', (e) => { window.pointer = e.pointerId; }, { capture: true, once: true });
+            }
+            """);
+
+        await page.Mouse.MoveAsync(from.X + (from.Width / 2), from.Y + (from.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)left + 300, (float)top + 500, new() { Steps = 12 });
+        await Expect(preview).ToHaveCountAsync(1);
+        await page.EvaluateAsync("([x, y]) => window.dispatchEvent(new PointerEvent('pointermove', { pointerId: window.pointer, pointerType: 'mouse', buttons: 0, clientX: x, clientY: y }))", new[] { x, y });
+        await Expect(preview).ToHaveCountAsync(0);
+
+        await page.Mouse.MoveAsync((float)x, (float)y);
+        await page.Mouse.UpAsync();
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.drops"));
+    }
+
     [Fact]
     public async Task ALinkLabelEditorStaysOpenWhileTheDiagramChanges()
     {
@@ -1716,7 +1755,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Keyboard.TypeAsync("票");
         var version = await page.EvaluateAsync<long>("() => window.diagramController.table.version");
 
-        await page.EvaluateAsync("() => { const c = window.diagramController; return c.dotnet.invokeMethodAsync('CommitMoveAsync', ['customers'], 40, 0, false, null, null, c.table.version, c.rejections, null, c.selectionNumber, null, 0); }");
+        await page.EvaluateAsync("() => { const c = window.diagramController; return c.dotnet.invokeMethodAsync('CommitMoveAsync', ['customers'], 40, 0, false, null, null, c.table.version, c.rejections, null, c.selectionNumber, null, 0, null); }");
         await Expect(customers).Not.ToHaveAttributeAsync("transform", start ?? string.Empty);
         await page.WaitForFunctionAsync($"() => window.diagramController.table.version > {version}");
 

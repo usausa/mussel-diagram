@@ -92,7 +92,7 @@ public static class LineageDiagrams
             {
                 Name = DatabaseType,
                 DisplayName = "DB",
-                Sizing = DiagramGroupSizing.Content,
+                Sizing = DiagramSizing.Content,
                 Padding = DatabasePadding,
                 Look = new DiagramLook { Fill = "none", Stroke = "var(--example-node-stroke)", Dash = DiagramDash.Dashed },
                 Header = new DiagramGroupHeader { Form = DiagramHeaderForm.NameOnly, NameTop = 12 },

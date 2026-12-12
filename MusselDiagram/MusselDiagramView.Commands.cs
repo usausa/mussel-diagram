@@ -81,9 +81,9 @@ public sealed partial class MusselDiagramView
         commands.Changed += (_, _) => selectionBar?.Refresh();
         Register(DiagramCommands.Undo, ["Ctrl+Z"], _ => Editable && Diagram.CanUndo, _ => RestoreAsync(true));
         Register(DiagramCommands.Redo, ["Ctrl+Y", "Ctrl+Shift+Z"], _ => Editable && Diagram.CanRedo, _ => RestoreAsync(false));
-        Register(DiagramCommands.Delete, ["Delete", "Backspace"], c => Editable && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false, false));
-        Register(DiagramCommands.DeleteAndReconnect, ["Ctrl+Delete"], c => Editable && ConnectEnabled && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), c => DeleteAsync(c.SelectedIds, false, true));
-        Register(DiagramCommands.Cut, ["Ctrl+X"], c => Editable && Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds) && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds), CutAsync);
+        Register(DiagramCommands.Delete, ["Delete", "Backspace"], c => Editable && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds, true), c => DeleteAsync(c.SelectedIds, false, false));
+        Register(DiagramCommands.DeleteAndReconnect, ["Ctrl+Delete"], c => Editable && ConnectEnabled && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds, false), c => DeleteAsync(c.SelectedIds, false, true));
+        Register(DiagramCommands.Cut, ["Ctrl+X"], c => Editable && Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds) && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds, true), CutAsync);
         Register(DiagramCommands.Copy, ["Ctrl+C"], c => Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds), CopyAsync);
         Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (CurrentClipboard.Content is not null), c => PasteAsync(false, c.Argument as DiagramPoint?));
         Register(DiagramCommands.PasteInPlace, ["Ctrl+Shift+V"], _ => Editable && (CurrentClipboard.Content is not null), _ => PasteAsync(true, null));
@@ -140,6 +140,7 @@ public sealed partial class MusselDiagramView
         RegisterSelect(DiagramCommands.SelectFirstChild, "Ctrl+Shift+ArrowDown", c => KeySelectionOf(c.SelectedIds).Child);
         RegisterSelect(DiagramCommands.SelectPreviousSibling, "Ctrl+Shift+ArrowLeft", c => KeySelectionOf(c.SelectedIds).Previous);
         RegisterSelect(DiagramCommands.SelectNextSibling, "Ctrl+Shift+ArrowRight", c => KeySelectionOf(c.SelectedIds).Next);
+        RegisterTrees();
         commands.Refresh();
         return commands;
     }

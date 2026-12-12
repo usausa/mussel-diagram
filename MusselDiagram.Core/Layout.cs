@@ -9,6 +9,11 @@ public interface IDiagramLayout
     ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken);
 }
 
+public interface IDiagramTreeLayout : IDiagramLayout
+{
+    internal DiagramPoint[] Place(LevelNode[] nodes, int[] parents);
+}
+
 public sealed record DiagramLayoutRequest
 {
     public ImmutableArray<DiagramLayoutNode> Nodes { get; init; } = [];
@@ -93,7 +98,7 @@ public sealed record DiagramLayeredLayout : IDiagramLayout, ILevelLayout
         LayeredLayouter.ArrangeAsync(level, new LayoutAxes(Direction), LayoutValues.Positive(Spacing), LayoutValues.Positive(LayerSpacing), budget, cancellationToken);
 }
 
-public sealed record DiagramTreeLayout : IDiagramLayout, ILevelLayout
+public sealed record DiagramTreeLayout : IDiagramTreeLayout, ILevelLayout
 {
     public DiagramLayoutDirection Direction { get; init; }
 
@@ -106,6 +111,25 @@ public sealed record DiagramTreeLayout : IDiagramLayout, ILevelLayout
 
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
         ValueTask.FromResult(TreeLayouter.Arrange(level, new LayoutAxes(Direction), LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing)));
+
+    DiagramPoint[] IDiagramTreeLayout.Place(LevelNode[] nodes, int[] parents) =>
+        TreeLayouter.Place(nodes, parents, new LayoutAxes(Direction), LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing));
+}
+
+public sealed record DiagramMindMapLayout : IDiagramTreeLayout, ILevelLayout
+{
+    public double Spacing { get; init; } = 20;
+
+    public double LevelSpacing { get; init; } = 60;
+
+    public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+        LayoutDriver.ArrangeAsync(request, this, cancellationToken);
+
+    ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(MindMapLayouter.Arrange(level, LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing)));
+
+    DiagramPoint[] IDiagramTreeLayout.Place(LevelNode[] nodes, int[] parents) =>
+        MindMapLayouter.Place(nodes, parents, LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing));
 }
 
 public sealed record DiagramForceLayout : IDiagramLayout, ILevelLayout

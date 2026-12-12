@@ -50,6 +50,8 @@ internal sealed record DiagramJsonBox
 
     public IReadOnlyList<string>? Permissions { get; init; }
 
+    public bool Collapsed { get; init; }
+
     public IReadOnlyList<string>? Members { get; init; }
 
     public DiagramJsonAttachment? Attachment { get; init; }

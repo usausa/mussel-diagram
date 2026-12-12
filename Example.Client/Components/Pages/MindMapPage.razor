@@ -1,0 +1,13 @@
+@page "/mindmap"
+
+<PageTitle>マインドマップ - MusselDiagram</PageTitle>
+
+<div class="diagram-page">
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Moved="OnMoved" class="example-mindmap">
+            <SelectionButtons />
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" Leading="AddCommands" />
+    </div>
+</div>

@@ -31,5 +31,5 @@ internal static class KeyMoves
     }
 
     private static bool Arranged(DiagramSnapshot snapshot, SchemaIndex index, DiagramBox box) =>
-        (snapshot.GetParent(box.Id) is { } parent) && (index.FindBoxType(parent) is DiagramGroupType { Arrangement: not null });
+        ((snapshot.GetParent(box.Id) is { } parent) && (index.FindBoxType(parent) is DiagramGroupType { Arrangement: not null })) || TreeEdits.InArrangedTree(snapshot, index, box.Id);
 }

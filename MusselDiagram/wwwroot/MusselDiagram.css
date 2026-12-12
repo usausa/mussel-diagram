@@ -205,6 +205,42 @@
     stroke: var(--mussel-diagram-not-allowed-color);
 }
 
+.mussel-diagram-collapse {
+    display: none;
+    cursor: pointer;
+}
+
+.mussel-diagram-collapse[data-collapsed],
+[data-selected] > .mussel-diagram-collapse {
+    display: inline;
+}
+
+@media (hover: hover) {
+    :hover > .mussel-diagram-collapse {
+        display: inline;
+    }
+}
+
+.mussel-diagram-collapse > circle {
+    fill: var(--mussel-diagram-background);
+    stroke: var(--mussel-diagram-shape-stroke, var(--mussel-diagram-node-stroke));
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+}
+
+.mussel-diagram-collapse > path {
+    fill: none;
+    stroke: var(--mussel-diagram-shape-stroke, var(--mussel-diagram-node-stroke));
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+}
+
+.mussel-diagram-collapse > text {
+    fill: var(--mussel-diagram-shape-stroke, var(--mussel-diagram-node-stroke));
+    font-size: 9px;
+    pointer-events: none;
+}
+
 .mussel-diagram-link-hit {
     fill: none;
     stroke: transparent;
@@ -453,6 +489,15 @@
     vector-effect: non-scaling-stroke;
 }
 
+.mussel-diagram-tree-preview {
+    fill: none;
+    stroke: var(--mussel-diagram-drop-target-color);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
 .mussel-diagram-resize-frame,
 .mussel-diagram-place-frame {
     fill: none;
@@ -519,7 +564,7 @@
     pointer-events: none;
 }
 
-.mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges) {
+.mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges, .mussel-diagram-collapse) {
     display: none;
 }
 
@@ -901,7 +946,7 @@
         --mussel-diagram-text-color: CanvasText !important;
     }
 
-    :where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape) {
+    :where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape, .mussel-diagram-collapse) {
         --mussel-diagram-override-fill: initial !important;
         --mussel-diagram-override-stroke: initial !important;
         --mussel-diagram-shape-fill: initial !important;

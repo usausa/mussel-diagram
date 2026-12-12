@@ -23,6 +23,7 @@ internal static class LabelLayout
     public static ImmutableArray<LabelBox> Arrange(DiagramBox box, DiagramBoxType? type, bool hasHeaderIcon, bool editable)
     {
         var slots = SlotsOf(box, type);
+        var content = (box is DiagramNode) && (type?.Sizing == DiagramSizing.Content);
         var builder = ImmutableArray.CreateBuilder<LabelBox>(slots.Length);
         var placements = new List<DiagramLabelPlacement>(slots.Length);
         for (var i = 0; i < slots.Length; i++)
@@ -41,7 +42,7 @@ internal static class LabelLayout
                 continue;
             }
 
-            builder.Add(Place(text ?? string.Empty, isDefault, slot, box.Bounds.Width, box.Bounds.Height, hasHeaderIcon, (type as DiagramGroupType)?.Header));
+            builder.Add(Place(text ?? string.Empty, isDefault, slot, box.Bounds.Width, box.Bounds.Height, hasHeaderIcon, (type as DiagramGroupType)?.Header, content));
             placements.Add(slot.Placement);
         }
 
@@ -57,7 +58,10 @@ internal static class LabelLayout
         return builder.ToImmutable();
     }
 
-    private static LabelBox Place(string text, bool isDefault, DiagramLabelSlot slot, double width, double height, bool hasHeaderIcon, DiagramGroupHeader? header)
+    public static bool IsInside(DiagramLabelSlot slot) =>
+        slot.Placement is not (DiagramLabelPlacement.Above or DiagramLabelPlacement.Below or DiagramLabelPlacement.Before or DiagramLabelPlacement.After);
+
+    private static LabelBox Place(string text, bool isDefault, DiagramLabelSlot slot, double width, double height, bool hasHeaderIcon, DiagramGroupHeader? header, bool content)
     {
         var (x, y, anchor, align) = slot.Placement switch
         {
@@ -76,7 +80,7 @@ internal static class LabelLayout
             DiagramLabelPlacement.Header => HeaderPosition(header, hasHeaderIcon, width),
             _ => (width / 2, height / 2, "middle", "middle")
         };
-        var inside = slot.Placement is not (DiagramLabelPlacement.Above or DiagramLabelPlacement.Below or DiagramLabelPlacement.Before or DiagramLabelPlacement.After);
+        var inside = IsInside(slot);
         var slotWidth = slot.Width ?? (slot.Placement == DiagramLabelPlacement.Header ? HeaderWidth(anchor, x, width) : inside ? width - (Padding * 2) : width);
         if (slot.Format?.Alignment is { } alignment)
         {
@@ -94,7 +98,8 @@ internal static class LabelLayout
             };
         }
 
-        return new LabelBox(slot.Name, text, isDefault, x, y, anchor, align, Math.Max(slotWidth, 1), slot.MaxLines ?? 0, slot.Format, KeepWithNext: slot.KeepWithNext.IsDefaultOrEmpty ? null : String.Join(' ', slot.KeepWithNext));
+        var wrap = content && inside && (slot.Width is null) ? 0 : Math.Max(slotWidth, 1);
+        return new LabelBox(slot.Name, text, isDefault, x, y, anchor, align, wrap, slot.MaxLines ?? 0, slot.Format, KeepWithNext: slot.KeepWithNext.IsDefaultOrEmpty ? null : String.Join(' ', slot.KeepWithNext));
     }
 
     private static (double X, double Y, string Anchor, string Align) HeaderPosition(DiagramGroupHeader? header, bool hasIcon, double width)

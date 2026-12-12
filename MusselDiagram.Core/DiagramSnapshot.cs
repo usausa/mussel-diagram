@@ -7,6 +7,8 @@ using MusselDiagram.Internal;
 
 public sealed class DiagramSnapshot
 {
+    private TreeIndex? trees;
+
     internal DiagramSnapshot(
         long version,
         ImmutableDictionary<string, DiagramElement> elements,
@@ -14,9 +16,11 @@ public sealed class DiagramSnapshot
         ImmutableArray<DiagramGroup> groups,
         ImmutableArray<DiagramLink> links,
         ImmutableArray<DiagramSharedItem> sharedItems,
-        ObstacleIndex? obstacles = null)
+        ObstacleIndex? obstacles = null,
+        TreeIndex? trees = null)
     {
         CachedObstacles = obstacles;
+        this.trees = trees;
         Version = version;
         Elements = elements;
         Nodes = nodes;
@@ -44,8 +48,6 @@ public sealed class DiagramSnapshot
     internal static DiagramSnapshot Empty { get; } = new(0, ImmutableDictionary.Create<string, DiagramElement>(StringComparer.Ordinal), [], [], [], []);
 
     internal ImmutableDictionary<string, DiagramElement> Elements { get; }
-
-    internal ObstacleIndex Obstacles => CachedObstacles ??= new ObstacleIndex(Nodes);
 
     internal ObstacleIndex? CachedObstacles { get; private set; }
 
@@ -164,7 +166,30 @@ public sealed class DiagramSnapshot
 
     public ImmutableArray<DiagramIssue> Validate(DiagramSchema schema) => DiagramValidator.Validate(this, SchemaIndex.For(schema), MusselDiagramOptions.Default);
 
-    internal DiagramSnapshot WithVersion(long version) => new(version, Elements, Nodes, Groups, Links, SharedItems, CachedObstacles);
+    internal TreeIndex TreesOf(SchemaIndex index)
+    {
+        if ((trees is { } cached) && ReferenceEquals(cached.Schema, index))
+        {
+            return cached;
+        }
+
+        trees = TreeIndex.For(this, index);
+        return trees;
+    }
+
+    internal ObstacleIndex ObstaclesFor(SchemaIndex index)
+    {
+        if ((CachedObstacles is { } cached) && ReferenceEquals(cached.Schema, index))
+        {
+            return cached;
+        }
+
+        var hidden = TreesOf(index).Hidden;
+        CachedObstacles = new ObstacleIndex(hidden.Count == 0 ? Nodes : [.. Nodes.Where(x => !hidden.Contains(x.Id))], index);
+        return CachedObstacles;
+    }
+
+    internal DiagramSnapshot WithVersion(long version) => new(version, Elements, Nodes, Groups, Links, SharedItems, CachedObstacles, trees);
 
     internal bool TryGetChildren(string id, [NotNullWhen(true)] out List<DiagramBox>? children) =>
         Index.ChildrenByParent.TryGetValue(id, out children);

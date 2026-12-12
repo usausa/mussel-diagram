@@ -61,6 +61,8 @@ public abstract record DiagramBoxType : DiagramType
 
     public DiagramSize? MinSize { get; init; }
 
+    public DiagramSizing Sizing { get; init; }
+
     public ImmutableArray<DiagramLabelSlot> Slots { get; init; } = [];
 
     public ImmutableArray<DiagramPortDefinition> Ports { get; init; } = [];
@@ -126,13 +128,13 @@ public sealed record DiagramCategory
 public sealed record DiagramNodeType : DiagramBoxType
 {
     public bool Attachable { get; init; }
+
+    public IDiagramTreeLayout? TreeArrangement { get; init; }
 }
 
 public sealed record DiagramGroupType : DiagramBoxType
 {
     public DiagramGroupKind Kind { get; init; }
-
-    public DiagramGroupSizing Sizing { get; init; }
 
     public DiagramThickness Padding { get; init; } = new(20, 40, 20, 20);
 

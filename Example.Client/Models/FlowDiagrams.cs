@@ -75,7 +75,7 @@ public static class FlowDiagrams
                 DisplayName = "プール",
                 Description = "業務の全体。担当者ごとのレーンを並べる",
                 Category = "pool",
-                Sizing = DiagramGroupSizing.Content,
+                Sizing = DiagramSizing.Content,
                 Padding = new DiagramThickness(0, 40, 0, 0),
                 Arrangement = new DiagramStackLayout { Spacing = 0, Alignment = DiagramStackAlignment.Stretch },
                 Size = new DiagramSize(660, 400),

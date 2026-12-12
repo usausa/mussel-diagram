@@ -50,12 +50,13 @@ public sealed record DiagramViewport(double Zoom, DiagramPoint Center, DiagramRe
 
 public sealed class DiagramMovingEventArgs : EventArgs
 {
-    internal DiagramMovingEventArgs(IReadOnlyList<string> elementIds, DiagramPoint offset, bool parentChanged, string? newParentId)
+    internal DiagramMovingEventArgs(IReadOnlyList<string> elementIds, DiagramPoint offset, bool parentChanged, string? newParentId, string? targetId)
     {
         ElementIds = elementIds;
         Offset = offset;
         ParentChanged = parentChanged;
         NewParentId = newParentId;
+        TargetId = targetId;
     }
 
     public IReadOnlyList<string> ElementIds { get; }
@@ -66,6 +67,8 @@ public sealed class DiagramMovingEventArgs : EventArgs
 
     public string? NewParentId { get; }
 
+    public string? TargetId { get; }
+
     public bool Cancel { get; set; }
 
     public string? Reason { get; set; }
@@ -73,12 +76,13 @@ public sealed class DiagramMovingEventArgs : EventArgs
 
 public sealed class DiagramMovedEventArgs : EventArgs
 {
-    internal DiagramMovedEventArgs(IReadOnlyList<string> elementIds, DiagramPoint offset, bool parentChanged, string? newParentId, DiagramSnapshot snapshot)
+    internal DiagramMovedEventArgs(IReadOnlyList<string> elementIds, DiagramPoint offset, bool parentChanged, string? newParentId, string? targetId, DiagramSnapshot snapshot)
     {
         ElementIds = elementIds;
         Offset = offset;
         ParentChanged = parentChanged;
         NewParentId = newParentId;
+        TargetId = targetId;
         Snapshot = snapshot;
     }
 
@@ -89,6 +93,8 @@ public sealed class DiagramMovedEventArgs : EventArgs
     public bool ParentChanged { get; }
 
     public string? NewParentId { get; }
+
+    public string? TargetId { get; }
 
     public DiagramSnapshot Snapshot { get; }
 }

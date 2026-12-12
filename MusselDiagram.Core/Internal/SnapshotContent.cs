@@ -119,5 +119,6 @@ internal static class SnapshotContent
         (x.Look == y.Look) &&
         (x.Locked == y.Locked) &&
         (x.Permissions == y.Permissions) &&
+        (x.Collapsed == y.Collapsed) &&
         ((x as DiagramNode)?.Attachment == (y as DiagramNode)?.Attachment);
 }

@@ -193,7 +193,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     public async ValueTask ZoomToFitAsync()
     {
         await WhenScriptSyncedAsync().ConfigureAwait(true);
-        var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Select(static x => x.Bounds).ToList();
+        var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Where(x => !IsHidden(x.Id)).Select(static x => x.Bounds).ToList();
         if (IsDisposed || (boxes.Count == 0))
         {
             return;
@@ -423,10 +423,12 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     }
 
     private bool IsShown(string id, DiagramRect bounds) =>
-        (exporting > 0) || (area is not { } visible) || bounds.Intersects(visible) || AlwaysShown().Contains(id);
+        !IsHidden(id) && ((exporting > 0) || (area is not { } visible) || bounds.Intersects(visible) || AlwaysShown().Contains(id));
 
     private bool IsShown(DiagramLink link) =>
-        (exporting > 0) || (area is not { } visible) || RouteBounds(link).Intersects(visible) || AlwaysShown().Contains(link.Id);
+        !IsHidden(link.Id) && ((exporting > 0) || (area is not { } visible) || RouteBounds(link).Intersects(visible) || AlwaysShown().Contains(link.Id));
+
+    private bool IsHidden(string id) => Snapshot.TreesOf(Diagram.Index).IsHidden(id);
 
     private bool HasCulledShown() =>
         (area is { } visible) && AlwaysShown().Any(id => Snapshot.Find(id) switch
@@ -527,6 +529,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         builder.AddComponentParameter(2, nameof(DiagramBoxView.Context), RenderContext);
         builder.AddComponentParameter(3, nameof(DiagramBoxView.Templates), templates);
         builder.AddComponentParameter(4, nameof(DiagramBoxView.Look), overlays.Looks.GetValueOrDefault(box.Id));
+        builder.AddComponentParameter(5, nameof(DiagramBoxView.Collapse), ReadOnly ? null : CollapseButton.Of(Snapshot, Diagram.Index, Snapshot.TreesOf(Diagram.Index), box));
         builder.CloseComponent();
     }
 

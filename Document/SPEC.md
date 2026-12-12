@@ -114,6 +114,12 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - A link holds its route, a list of points. How it is made is in Link routes
 - A link of a link type with `Tree` is a tree link: the source is the parent and the target the child, and moving the source moves the target (Selection and moving). The shape is not checked; one parent per child and no cycles come from the connection rules (`MaxLinks` of the ports, `AllowCycles`)
 
+### Collapsing
+
+- A node or a group with tree links going out can be collapsed (`Collapsed`). It is saved and undone like any other change
+- A collapsed element hides what its tree links reach, the descendants of the tree groups among them, and the links with a hidden end. Hidden elements are not drawn, hit or selected (collapsing takes them out of the selection), and keys, export, fitting the view, routes and arranging leave them out
+- Moving a collapsed element moves its hidden descendants too. Adding a child to a collapsed element by a tree link, or dropping one on it, expands it in the same change
+
 ### Groups
 
 | Item | Tree group | Overlay group |
@@ -409,6 +415,8 @@ From back to front:
 - An icon with a form for dark backgrounds is drawn with two `<use>`, and only the one for the theme shows (`.mussel-dark`). The palette and badges do the same, and an export has the one that shows. When the form for dark backgrounds cannot be read, the light form shows in its place
 - A group draws its frame, fill and header (icon and name). The fill is not hit-tested; the frame, the header and the ports are (the type can make the fill hit-tested too)
 - Group headers and presets for AWS are in AWS architecture diagrams
+- A node of a type with `Sizing` set to `Content` takes the size of the labels of its inside slots: JS wraps them at the `Width` of each slot (only at line breaks without one), adds a padding of 6 px and keeps `MinSize`. Committing text in place sends the text and the size as one change, and while typing, the input widens up to the `Width` of the slot without moving anything. After other changes, loading and font loading, JS sends the sizes that differ, also in a read-only view (Undo). These nodes have no resize handles
+- An element with tree links going out shows a round button outside the side its children come out of: the side of the branch in a mind map, the direction of an arranged tree, otherwise the side toward the middle of the children. A root with branches on both sides has none. Collapsed, it shows the number of hidden nodes; expanded, it shows "−" while hovered or selected. Pressing it collapses or expands without changing the selection. It hides below `DetailZoom`, and a read-only view has none
 
 ### Labels
 
@@ -429,7 +437,7 @@ From back to front:
 - Lines break between words, and inside a word only when the word is wider than the slot. A punctuation mark or a closing bracket never starts a line. A line break in the text always breaks. A line does not break after a word in `KeepWithNext` of the slot (such as AWS and Amazon) or at a no-break space, unless the two words never fit on one line
 - Past the maximum lines, the end of the last line becomes "…", the rest is left out, and `<title>` holds the full text. Without a maximum, all lines are drawn
 - The text is wrapped again when fonts finish loading, and when the text, the width of the slot or the format changes
-- The number of lines is not returned to C#. The size of a label never changes the size or position of an element
+- The number of lines is not returned to C#. The size of a label does not change the size or position of an element, except for nodes sized by their text (Nodes and groups)
 - Export writes the wrapped lines (Saving and export)
 
 ### Port positions
@@ -506,9 +514,11 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 ### Moving
 
 - Dragging a selected element moves the whole selection. Dragging an unselected element selects only it and moves it
-- With Ctrl (Cmd on Mac) held at the press, a drag duplicates instead of moving: the elements stay, the frame of their bounds follows the pointer, and on release the copies are added there as a duplicate (`Pasting` and `Pasted` with `IsDuplicate`). The parent is decided as for a move, and nothing is spliced. Released without moving, it is a Ctrl+click
+- With Ctrl (Cmd on Mac) held at the press, a drag duplicates instead of moving: the elements stay, the frame of the bounds of what it copies follows the pointer, and on release the copies are added there as a duplicate (`Pasting` and `Pasted` with `IsDuplicate`). The parent is decided as for a move, and nothing is spliced. Released without moving, it is a Ctrl+click
 - The descendants of tree groups and the members of overlay groups move with the group (Model). Links follow their end elements; dragging a link alone does not move it
 - Moving an element also moves the elements its tree links reach (Model), and on from each of them, each element once even in a cycle, with the descendants of the tree groups among them. Nodes on a frame neither follow nor carry along tree links. The followers move whatever their locks, permissions, `MoveAxis` and staying inside their parents say, keep their parents, and are checked at commit with the moved elements (Commit and validation). `Move` of the API, align and distribute do the same; duplicates (Ctrl), copies, deletion and layouts do not follow tree links. `Moving`, `Moved` and the selection after undo hold only the moved elements, and while followers move, a node does not snap onto a frame
+- In a tree arranged by its root (Layout), a dragged node does not keep its position: the release decides the side of the root (horizontally) and the order among its siblings (vertically), and the node goes into its arranged place
+- When all the dragged outermost nodes have an incoming tree link, releasing over a node of an arranged tree reconnects the source of those links to that node and makes them its last children (on the lighter side of a root), as one change. It does not happen over the dragged nodes, their descendants or their current parent. While dragging, that node shows the drop target look and preview lines go from it to the dragged nodes. JS checks the connection rules while dragging and C# at commit. `Moving` and `Moved` have the new parent in `TargetId` (otherwise `null`), and `Reconnecting` and `Reconnected` are not raised
 - Dragging a label of a link moves it along and away from the line and selects the link; the labels at the same place move together. The link keeps the place, and the label follows the route when it changes. Esc cancels. Released over a node, which would hide it, the label goes back (`Nesting`). It needs the move permission of the link (a lock stops it) and `MoveEnabled`, and `ResetLabels` puts the labels of the selected links back
 - Elements that cannot move (lock, permissions) stay even when selected. An element that stays inside its parent moves only inside a manually sized parent, within its frame minus the padding of the type (Types and rules)
 - With Shift held, a move goes only along the axis of the larger movement from the press, which can switch while dragging. With an element of a type with `MoveAxis` (`Horizontal` or `Vertical`) in the selection, the whole selection moves only along that axis, by the same offset. Duplicates (Ctrl), pastes, elements moving with their parent group or along tree links, and `Move` and `ArrangeAsync` of the API are not limited. The fixed axis neither snaps nor shows guides, and the group and the link to splice into are looked for where the elements go, not under the pointer (a node with `Attachable` does not snap onto a frame meanwhile). The commit refuses a move off the axis of a type (`Permission`). Align and distribute move such an element only along its axis
@@ -595,7 +605,8 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 - With `SnapToGrid` on and `GridSize` above 0, an arrow moves to the next grid line in its direction (one cell from a line, or onto the line from off it), and Shift+arrow to the fifth line. The point put on the grid is that of a drag: the center of a node, or the top left of a group, of the first moving element in the order of selection. Without a grid, the steps are 1 px and 10 px. The same offset moves the whole selection, nothing snaps to other elements, and guides show only for an exact match (never with Alt)
 - Each press moves the elements at once, and 400 ms after the last press the sum is committed as one move (one `Moving` and `Moved`, one undo step). Another key, a pointer press, a selection change or the focus leaving the view commits it first. A rejection moves everything back. With `Wait`, the arrows are stopped until the answer
 - With more moving elements than `LivePreviewLimit`, only the frame of their bounds moves, as in a drag
-- A direction in which nothing can move disables its commands, and the keys are not stopped. Elements that cannot move (lock, permissions) stay, and when no selected element can move, the commands are disabled. With an element of a type with `MoveAxis` in the selection, the arrows off its axis are disabled. An element that stays inside its parent stops at the inner edge, without a rejection. The children of a group with `Arrangement`, a selection of links only, a read-only view, `MoveEnabled` off and an empty selection disable them
+- A direction in which nothing can move disables its commands, and the keys are not stopped. Elements that cannot move (lock, permissions) stay, and when no selected element can move, the commands are disabled. With an element of a type with `MoveAxis` in the selection, the arrows off its axis are disabled. An element that stays inside its parent stops at the inner edge, without a rejection. The children of a group with `Arrangement`, the nodes of an arranged tree other than its root, a selection of links only, a read-only view, `MoveEnabled` off and an empty selection disable them
+- Alt+Shift+Up and Down move a node of an arranged tree one place among its siblings and stop at the ends. Alt+Shift+Left and Right move a child of a mind map root to the other side
 - The parent never changes: there is no nesting into groups, no splicing into links and no drop target look, and `ParentChanged` is always false. Elements that follow along tree links move as in a drag
 - A node on a frame that is the only selected element that can move slides along its side (only the arrows along that side) and stops at the corners. Selected with others that can move, it moves only with its parent
 - When a move pushes the bounds of the selection out of a 40 px margin inside the edges of the view, the view follows by the amount pushed out. What was already outside the margin, and moves inward, do not move the view
@@ -608,7 +619,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 - The Tab order is the reading order among siblings (rows by vertical position, left to right in a row, by ID at the same position; an element whose center is less than 100 px below the center of the last element of a row joins that row; along a row, the element after the next comes before the next when it is nearer (the squared distance below 0.9 times) and within 20° of horizontal), and goes into groups: a group, its children, then its next sibling. A link is placed by its middle (the midpoint of the centers of its end elements), inside the nearest group common to both ends. The inside of a group that cannot be selected is still visited
 - Ctrl+arrows select the neighbor in that direction. First the elements linked directly (any link type and direction) within 45° (the side offset, with sizes taken into account, at most the forward distance) are looked at, otherwise all nodes and groups. Either way, only elements whose center is beyond the edge of the current element count, and the smallest forward distance + (1.5 × side offset)² ÷ forward distance wins. It is measured between centers; when the sizes differ, the larger element is measured as if it had the size of the smaller one, at its side toward the other. Within 10% (at least 1), linked elements prefer the targets of outgoing links, then the sources of incoming links, then the one nearer the center line (within 1 px counts the same), then the reading order; all elements prefer the one nearer the center line, then the reading order. Ancestors and descendants of the current element are never chosen
 - With nothing selected, Ctrl+arrows look among all nodes and groups from the middle of the view, as a point of size 0. With several elements selected, they start from the first selected node or group. With only links selected, they start from the middle of the first selected link, and its two ends count as the linked elements. With no candidate in that direction, the command is disabled
-- Ctrl+Shift+Up selects the parent, Ctrl+Shift+Down the first child, and Ctrl+Shift+Left and Right the previous and the next sibling. The parent is the source of the incoming tree link (the first in the order of links when there are several), otherwise the containing group. The child comes from the targets of tree links when one of them can be selected, otherwise from the children of the group, nodes on its frame included. Siblings are the children of the same parent, and elements without a parent are siblings at the top level. Children and siblings follow the reading order of Tab. At the ends the commands are disabled; they do not wrap. With several elements selected, they start from the first selected node or group. With only links selected, they are disabled
+- Ctrl+Shift+Up selects the parent, Ctrl+Shift+Down the first child, and Ctrl+Shift+Left and Right the previous and the next sibling. The parent is the source of the incoming tree link (the first in the order of links when there are several), otherwise the containing group. The child comes from the targets of tree links when one of them can be selected, otherwise from the children of the group, nodes on its frame included. Siblings are the children of the same parent, and elements without a parent are siblings at the top level. Children and siblings follow the reading order of Tab. At the ends the commands are disabled; they do not wrap. With several elements selected, they start from the first selected node or group. With only links selected, they are disabled. Hidden elements are skipped, so Ctrl+Shift+Down is disabled on a collapsed node
 - When a key selects an element (also when the command runs from C#) that is not inside a 40 px margin from the edges of the view, the view moves just enough to bring it in, and centers it along an axis where it does not fit with the margin. A node or a group is measured by its frame, and a link by the bounds of its end elements, without labels. Then `ViewportChanged` is raised
 - During text editing, Tab and Shift+Tab commit the text and, once the commit is answered, select the next or the previous element without editing it. On the last element (the first for Shift+Tab), the focus leaves the view and the text is committed
 
@@ -728,6 +739,7 @@ The link type declares the form, and the `Look` of a link can change it for that
 
 - The direction of an end is outwards from the side of its port, or, for a whole element, outwards from the side facing the other end
 - An end attached to a whole element leaves from the middle of the side facing the other end. Ends that slide along the outline are planned for the next version
+- In a tree arranged by its root (Layout), an end of a parent link without a port leaves from the middle of the side along the flow instead: the right of the parent and the left of the child in a tree to the right (likewise in the other directions), and in a mind map the right of the parent and the left of the child when the child is on the right, the reverse on the left. Links whose tree changed are routed again at the end of the change, and the lines JS draws while dragging follow the same rule
 - A corner radius (`CornerRadius`, 0 by default) rounds the bends of a polyline with quadratic Bézier curves. The rounding shrinks to half of the shorter segment beside the bend. It does not apply to curves. The `Look` of a link can change it for that link. Labels and badges are placed along the polyline before rounding
 - Editing waypoints and jumps over crossing lines are planned for the next version
 
@@ -802,6 +814,12 @@ The diagram places its elements by a built-in layout or one the app adds (`Arran
 - Groups are placed from the inside out: the children first (by the layout of the group type when it has one), then the group takes the size of its children and padding (not under its minimum size) and is placed as one node
 - A link across group frames counts as a link between the groups that contain its ends. Overlay groups follow their members, and elements on a frame stay on it with their links counting as the group's
 - A group type can have an arrangement (a stack) that places the children again in every change that adds, deletes, moves or resizes them, so dragging a child changes the order. With stretch, a line follows the child resized in the change, or else the largest child, and is not less than its children need
+
+### Tree arrangement
+
+- A node type can arrange the tree under its nodes (`TreeArrangement`: `DiagramTreeLayout` or `DiagramMindMapLayout`). For a node of such a type without an incoming tree link, what its tree links reach is placed again in every change that adds or deletes nodes or tree links in the tree, reconnects them, resizes or moves nodes, or collapses or expands; it stays one undo step. The root keeps its position
+- The mind map layout puts the children of the root on its left and right, and deeper nodes on the side of their parent. A column of children is the level spacing (60) away from the side of the parent, sibling branches are stacked by their bounds with the spacing (20), and a parent is centered on its children on each side. Siblings keep their vertical order. A child of the root goes to the side its center is on; within half its width of the center of the root, it goes to the side with the smaller total of branch heights and spacing (the right on a tie)
+- Arranging the whole diagram places an arranged tree with its root as one block, arranged inside by its own layout
 
 ### Outside layouts
 
@@ -1045,6 +1063,7 @@ The diagram (`Diagram`) holds one undo history, which every view of the diagram 
 - Recording a step clears the steps to redo. `Skip` changes do not clear them
 - The history keeps up to `UndoLimit` steps (default 100), dropping the oldest
 - Code that builds a diagram writes with `Skip`, or clears the history with `ClearHistory` when it is done
+- The sizes JS sends for nodes sized by their text join the last step when the last change was recorded, and otherwise leave the history as it is (the steps to redo stay). They do not turn `IsModified` on
 
 ### Changes that are not recorded
 
@@ -1125,20 +1144,24 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Select next, select previous (Selection and moving) | `SelectNext`, `SelectPrevious` | Tab, Shift+Tab |
 | Select the neighbor | `SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown` | Ctrl+arrows |
 | Select the parent, the first child, the previous sibling, the next sibling | `SelectParent`, `SelectFirstChild`, `SelectPreviousSibling`, `SelectNextSibling` | Ctrl+Shift+Up, Down, Left, Right |
+| Collapse or expand (Model) | `ToggleCollapse` | Ctrl+/ |
+| Expand all, collapse all | `ExpandAll`, `CollapseAll` | — |
+| Move a branch (Selection and moving) | `MoveBranchUp`, `MoveBranchDown`, `MoveBranchLeft`, `MoveBranchRight` | Alt+Shift+arrows |
 
 - Toggle lock locks all the selected elements when any of them is unlocked, and otherwise unlocks them all
+- Collapse or expand collapses the selected elements with tree links going out when any of them is expanded, and otherwise expands them. Expand all expands the selected elements and everything under them (the whole diagram without a selection), and collapse all collapses the elements with children under the selected ones (under every root without a selection). In a read-only view they are disabled
 - Zooming by keys and commands keeps the center of the view still. 100% sets the zoom to 1 and keeps the center
 
 ### Delete
 
-- Deletes the selected elements. A tree group is deleted with its descendants, and the attached links are deleted in the same change. For an overlay group, only the group is deleted, and the members stay (Model)
-- Elements that cannot be deleted (lock, permissions, undeletable types) stay. A tree group with a descendant that cannot be deleted is not deleted. With nothing deletable, the command is disabled
-- Delete and reconnect deletes in the same way and joins the neighbours, as Node-RED does: for each link that enters the deleted elements from outside, a link goes from its start (with the port) to every end reached by following links through the deleted elements. A new link takes the type, label, texts, data and look of the entering link, while links the selection deletes are not followed. A link the connection rules refuse (port kinds, directions, counts, duplicates, cycles, `CanConnect`), checked after the deletion and the links made before it, is not made. It is one change and raises `Deleting` and `Deleted`, and it is disabled without `ConnectEnabled`
+- Deletes the selected elements. A tree group is deleted with its descendants and an element with the descendants its tree links reach, and the attached links are deleted in the same change. For an overlay group, only the group is deleted, and the members stay (Model)
+- Elements that cannot be deleted (lock, permissions, undeletable types) stay. A tree group or an element with tree links going out is not deleted when one of its descendants cannot be deleted. With nothing deletable, the command is disabled
+- Delete and reconnect deletes only the selected elements and the descendants of tree groups, without following tree links, and joins the neighbours (in a tree, the children go to the parent), as Node-RED does: for each link that enters the deleted elements from outside, a link goes from its start (with the port) to every end reached by following links through the deleted elements. A new link takes the type, label, texts, data and look of the entering link, while links the selection deletes are not followed. A link the connection rules refuse (port kinds, directions, counts, duplicates, cycles, `CanConnect`), checked after the deletion and the links made before it, is not made. It is one change and raises `Deleting` and `Deleted`, and it is disabled without `ConnectEnabled`
 
 ### Copy, cut and paste
 
 - Copy keeps a copy of the selected elements in the clipboard of the view. Views given the same `DiagramClipboard` in `Clipboard` share it: a copy or a cut in one can be pasted in any of them and enables their paste. Without it, each view has its own. The OS clipboard is planned for the next version
-- The copy holds the selected nodes and groups, the descendants of tree groups, the links with both ends in the copy, and the shared items the data of the copied elements refers to. An overlay group keeps only the members in the copy, and is left out when it has none
+- The copy holds the selected nodes and groups, the descendants of tree groups, what the tree links of the selected elements reach, the links with both ends in the copy, and the shared items the data of the copied elements refers to. An overlay group keeps only the members in the copy, and is left out when it has none
 - Cut is a copy and a delete in one change (`Deleting`, `Deleted`)
 - Paste adds the copied elements with new IDs and selects them
   - The parent is the parent in the copy. Otherwise it is the original parent (when it still exists, is an unlocked tree group, and the nesting rules allow it), otherwise the top level

@@ -99,12 +99,12 @@ public sealed partial class MusselDiagramView
         builder.CloseComponent();
     }
 
-    private bool HasIssues() => overlays.IssueIds.Any(Snapshot.Contains);
+    private bool HasIssues() => overlays.IssueIds.Any(x => Snapshot.Contains(x) && !IsHidden(x));
 
     private async Task ShowIssueAsync(bool forward)
     {
         var ordered = overlays.IssueIds
-            .Select(x => (Id: x, Bounds: BoundsOf(x)))
+            .Select(x => (Id: x, Bounds: IsHidden(x) ? null : BoundsOf(x)))
             .Where(static x => x.Bounds is not null)
             .OrderBy(static x => x.Bounds!.Value.Y)
             .ThenBy(static x => x.Bounds!.Value.X)

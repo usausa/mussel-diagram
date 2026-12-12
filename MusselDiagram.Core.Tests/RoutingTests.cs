@@ -114,7 +114,7 @@ public sealed class RoutingTests
     {
         var diagram = new Diagram(Schema with
         {
-            GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "fit", Sizing = DiagramGroupSizing.Content }]
+            GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "fit", Sizing = DiagramSizing.Content }]
         });
         diagram.Add(Group("vpc", 0, 0, 600, 400));
         diagram.Add(Node("a", 40, 80, "vpc"));

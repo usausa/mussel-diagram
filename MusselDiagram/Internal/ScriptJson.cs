@@ -192,6 +192,8 @@ internal sealed record ScriptSlot
     public double? Distance { get; init; }
 
     public double? Width { get; init; }
+
+    public bool? Outside { get; init; }
 }
 
 internal sealed record ScriptCommand
@@ -301,6 +303,8 @@ internal sealed record ScriptType
     public string? Axis { get; init; }
 
     public bool Attachable { get; init; }
+
+    public string? TreeFlow { get; init; }
 
     public bool DarkIcon { get; init; }
 

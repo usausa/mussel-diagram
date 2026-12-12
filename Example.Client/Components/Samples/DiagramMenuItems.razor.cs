@@ -8,6 +8,7 @@ public sealed partial class DiagramMenuItems
     [
         [DiagramCommands.Cut, DiagramCommands.Copy, DiagramCommands.Duplicate, DiagramCommands.Delete, DiagramCommands.DeleteAndReconnect],
         [DiagramCommands.EditText],
+        [DiagramCommands.ToggleCollapse, DiagramCommands.ExpandAll, DiagramCommands.CollapseAll],
         [DiagramCommands.Group, DiagramCommands.Ungroup, DiagramCommands.CreateOverlayGroup, DiagramCommands.AddMembers, DiagramCommands.RemoveMembers],
         [DiagramCommands.BringToFront, DiagramCommands.BringForward, DiagramCommands.SendBackward, DiagramCommands.SendToBack],
         [DiagramCommands.ToggleLock, DiagramCommands.ResetLabels, DiagramCommands.ZoomToSelection]
@@ -18,6 +19,7 @@ public sealed partial class DiagramMenuItems
         [DiagramCommands.Paste, DiagramCommands.PasteInPlace, DiagramCommands.QuickAdd],
         [DiagramCommands.Undo, DiagramCommands.Redo],
         [DiagramCommands.SelectAll],
+        [DiagramCommands.ExpandAll, DiagramCommands.CollapseAll],
         [DiagramCommands.ZoomToFit, DiagramCommands.ResetZoom]
     ];
 
@@ -47,10 +49,13 @@ public sealed partial class DiagramMenuItems
     public RenderFragment? ChildContent { get; set; }
 
     [Parameter]
+    public IReadOnlyList<string> Leading { get; set; } = [];
+
+    [Parameter]
     public EventCallback Ran { get; set; }
 
     private IEnumerable<IReadOnlyList<Entry>> Groups =>
-        (SelectedIds.Count == 0 ? BackgroundGroups : SelectionGroups)
+        ((IReadOnlyList<string>[])[Leading, .. SelectedIds.Count == 0 ? BackgroundGroups : SelectionGroups])
             .Select(x => (IReadOnlyList<Entry>)[.. x.Select(Find).OfType<Entry>()])
             .Where(static x => x.Count > 0);
 

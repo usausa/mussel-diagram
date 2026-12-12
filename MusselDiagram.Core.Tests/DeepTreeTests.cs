@@ -45,7 +45,7 @@ public sealed class DeepTreeTests
                 var snapshot = diagram.Snapshot;
                 var all = Enumerable.Range(0, Depth).Select(static i => $"g{Depth - 1 - i}").ToList();
 
-                var deletable = Deletion.Deletable(snapshot, diagram.Index, all);
+                var deletable = Deletion.Deletable(snapshot, diagram.Index, all, true);
                 var arrangeable = Arrangement.Arrangeable(snapshot, diagram.Index, all);
                 var (pasted, reason) = Clipboard.Paste(snapshot, diagram.Index, Clipboard.Copy(snapshot, diagram.Index, all)!, new DiagramPoint(20, 20));
 

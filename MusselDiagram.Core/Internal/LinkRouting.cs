@@ -89,14 +89,15 @@ internal static class LinkRouting
         return builder.MoveToImmutable();
     }
 
-    public static (LinkAnchor Start, LinkAnchor End) Anchors(DiagramRect source, PortPlacement? sourcePort, DiagramRect target, PortPlacement? targetPort)
+    public static (LinkAnchor Start, LinkAnchor End) Anchors(DiagramRect source, PortPlacement? sourcePort, DiagramRect target, PortPlacement? targetPort, IDiagramTreeLayout? tree = null)
     {
         var sourceToward = targetPort?.PositionIn(target) ?? target.Center;
         var targetToward = sourcePort?.PositionIn(source) ?? source.Center;
-        return (Anchor(source, sourcePort, sourceToward), Anchor(target, targetPort, targetToward));
+        var sides = tree is null ? null : TreeSides(tree, source, target);
+        return (Anchor(source, sourcePort, sourceToward, sides?.Source), Anchor(target, targetPort, targetToward, sides?.Target));
     }
 
-    public static LinkAnchor Anchor(DiagramRect bounds, PortPlacement? port, DiagramPoint toward)
+    public static LinkAnchor Anchor(DiagramRect bounds, PortPlacement? port, DiagramPoint toward, DiagramSide? fixedSide = null)
     {
         if (port is not null)
         {
@@ -106,11 +107,21 @@ internal static class LinkRouting
         var center = bounds.Center;
         var dx = toward.X - center.X;
         var dy = toward.Y - center.Y;
-        var side = (Math.Abs(dx) * bounds.Height) >= (Math.Abs(dy) * bounds.Width)
+        var side = fixedSide ?? ((Math.Abs(dx) * bounds.Height) >= (Math.Abs(dy) * bounds.Width)
             ? (dx >= 0 ? DiagramSide.Right : DiagramSide.Left)
-            : (dy >= 0 ? DiagramSide.Bottom : DiagramSide.Top);
+            : (dy >= 0 ? DiagramSide.Bottom : DiagramSide.Top));
         return new LinkAnchor(PortPosition(bounds, side, 0.5, 0), side);
     }
+
+    public static (DiagramSide Source, DiagramSide Target)? TreeSides(IDiagramTreeLayout tree, DiagramRect source, DiagramRect target) => tree switch
+    {
+        DiagramTreeLayout { Direction: DiagramLayoutDirection.Right } => (DiagramSide.Right, DiagramSide.Left),
+        DiagramTreeLayout { Direction: DiagramLayoutDirection.Left } => (DiagramSide.Left, DiagramSide.Right),
+        DiagramTreeLayout { Direction: DiagramLayoutDirection.Up } => (DiagramSide.Top, DiagramSide.Bottom),
+        DiagramTreeLayout => (DiagramSide.Bottom, DiagramSide.Top),
+        DiagramMindMapLayout => target.Center.X < source.Center.X ? (DiagramSide.Left, DiagramSide.Right) : (DiagramSide.Right, DiagramSide.Left),
+        _ => null
+    };
 
     public static DiagramLineForm FormOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.Form ?? linkType?.Form ?? DiagramLineForm.Orthogonal;
 
