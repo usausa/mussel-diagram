@@ -1,0 +1,7692 @@
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const LINE_HEIGHT = 1.2;
+const ELLIPSIS = '…';
+const NO_LINE_START = new Set([
+    0x3001, 0x3002, 0xFF0C, 0xFF0E, 0x002C, 0x002E, 0x003A, 0x003B, 0x0021, 0x003F, 0x0029, 0x005D,
+    0x007D, 0x300D, 0x300F, 0xFF09, 0x3011, 0x3009, 0x300B, 0x3015, 0xFF5D, 0x30FB, 0x30FC, 0x2026,
+    0x2025, 0xFF01, 0xFF1F, 0xFF1A, 0xFF1B, 0xFF3D, 0x201D, 0x2019, 0x3041, 0x3043, 0x3045, 0x3047,
+    0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E, 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3,
+    0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30F5, 0x30F6,
+].map((code) => String.fromCharCode(code)));
+const LABEL_ATTRIBUTES = ['data-label', 'data-width', 'data-lines', 'data-keep', 'data-valign', 'data-stack', 'style', 'x'];
+const NBSP = String.fromCharCode(0xA0);
+const CURVE_STEPS = 24;
+const LINK_LABEL_PADDING = 2;
+const LABEL_PADDING = 6;
+const LINK_LABEL_GAP = 2;
+const LINK_EDITOR_WIDTH = 80;
+
+const segmenters = new Map();
+
+function segmentsOf(text, granularity) {
+    if ((typeof Intl === 'undefined') || (typeof Intl.Segmenter !== 'function')) {
+        return granularity === 'word' ? text.split(/(\s+)/).filter((s) => s.length > 0) : [...text];
+    }
+    let segmenter = segmenters.get(granularity);
+    if (!segmenter) {
+        segmenter = new Intl.Segmenter(undefined, { granularity });
+        segmenters.set(granularity, segmenter);
+    }
+    return [...segmenter.segment(text)].map((s) => s.segment);
+}
+
+function isSpace(text) {
+    return /^\s+$/.test(text);
+}
+
+function joinKept(segments, keep) {
+    const units = [];
+    for (let i = 0; i < segments.length; i++) {
+        const last = units[units.length - 1];
+        const segment = segments[i];
+        const next = segments[i + 1];
+        if (last && isSpace(segment) && (next !== undefined) && !isSpace(next) && (segment.includes(NBSP) || keep.has(last.parts ? last.parts[last.parts.length - 1] : last.text))) {
+            last.parts = [...(last.parts ?? [last.text]), segment, next];
+            last.text += segment + next;
+            i++;
+            continue;
+        }
+        units.push({ text: segment });
+    }
+    return units;
+}
+
+function wrapParagraph(text, width, measure, lines, keep) {
+    let line = '';
+    const push = () => {
+        lines.push(line.trimEnd());
+        line = '';
+    };
+    const units = joinKept(segmentsOf(text, 'word'), keep);
+    for (let i = 0; i < units.length; i++) {
+        const segment = units[i].text;
+        if ((line === '') && isSpace(segment)) {
+            continue;
+        }
+        const candidate = line + segment;
+        if (measure(candidate.trimEnd()) <= width) {
+            line = candidate;
+            continue;
+        }
+        if (units[i].parts && (measure(segment) > width)) {
+            units.splice(i + 1, 0, ...units[i].parts.map((part) => ({ text: part })));
+            continue;
+        }
+        if ((line !== '') && NO_LINE_START.has(segment[0])) {
+            line = candidate;
+            continue;
+        }
+        if (line !== '') {
+            push();
+            if (isSpace(segment)) {
+                continue;
+            }
+        }
+        if (measure(segment) <= width) {
+            line = segment;
+            continue;
+        }
+        for (const grapheme of segmentsOf(segment, 'grapheme')) {
+            const next = line + grapheme;
+            if ((line !== '') && (measure(next) > width) && !NO_LINE_START.has(grapheme)) {
+                push();
+                line = grapheme;
+            } else {
+                line = next;
+            }
+        }
+    }
+    push();
+}
+
+function fitWithEllipsis(line, width, measure) {
+    let graphemes = segmentsOf(line, 'grapheme');
+    while ((graphemes.length > 0) && (measure(graphemes.join('') + ELLIPSIS) > width)) {
+        graphemes = graphemes.slice(0, -1);
+    }
+    return graphemes.join('').trimEnd() + ELLIPSIS;
+}
+
+export function wrapLabel(text, width, maxLines, measure, keepWithNext = []) {
+    const lines = [];
+    const keep = new Set(keepWithNext);
+    for (const paragraph of String(text).split(/\r?\n/)) {
+        wrapParagraph(paragraph, width, measure, lines, keep);
+    }
+    if ((maxLines > 0) && (lines.length > maxLines)) {
+        const kept = lines.slice(0, maxLines);
+        kept[maxLines - 1] = fitWithEllipsis(kept[maxLines - 1], width, measure);
+        return { lines: kept, truncated: true };
+    }
+    return { lines, truncated: false };
+}
+
+function linkLabelGroup(label) {
+    const body = label.parentElement;
+    return body?.classList?.contains('mussel-diagram-link-label-body') ? body.parentElement : null;
+}
+
+function linkLabelX(anchor, width) {
+    return anchor === 'start' ? -width / 2 : (anchor === 'end' ? width / 2 : 0);
+}
+
+export function firstLineOffset(lineCount, verticalAlign) {
+    if (verticalAlign === 'top') {
+        return 0.8;
+    }
+    if (verticalAlign === 'bottom') {
+        return -0.2 - ((lineCount - 1) * LINE_HEIGHT);
+    }
+    return 0.35 - (((lineCount - 1) * LINE_HEIGHT) / 2);
+}
+
+export function stackOffsets(labels) {
+    const heights = labels.map((label) => label.lines * LINE_HEIGHT * label.size);
+    const total = heights.reduce((sum, h) => sum + h, 0);
+    let before = 0;
+    return labels.map((label, i) => {
+        const after = total - before - heights[i];
+        const dy = label.valign === 'top'
+            ? before + (0.8 * label.size)
+            : (label.valign === 'bottom' ? -after - (0.2 * label.size) - ((label.lines - 1) * LINE_HEIGHT * label.size) : (-total / 2) + before + (0.95 * label.size));
+        before += heights[i];
+        return dy;
+    });
+}
+
+export function contentSize(labels, padding, minWidth, minHeight) {
+    const cells = new Map();
+    for (const label of labels) {
+        const key = `${label.row} ${label.column}`;
+        const cell = cells.get(key) ?? { width: 0, height: 0 };
+        cell.width = Math.max(cell.width, label.width);
+        cell.height += label.height;
+        cells.set(key, cell);
+    }
+    const at = (row, column) => cells.get(`${row} ${column}`) ?? { width: 0, height: 0 };
+    const span = (start, middle, end) => (middle > 0 ? middle + (2 * Math.max(start, end)) : start + end);
+    const rows = ['top', 'middle', 'bottom'];
+    const columns = ['start', 'middle', 'end'];
+    const width = Math.max(...rows.map((row) => span(...columns.map((column) => at(row, column).width))));
+    const height = span(...rows.map((row) => Math.max(...columns.map((column) => at(row, column).height))));
+    return {
+        width: Math.ceil(Math.max(width + (2 * padding), minWidth ?? 0)),
+        height: Math.ceil(Math.max(height + (2 * padding), minHeight ?? 0)),
+    };
+}
+
+class LabelWriter {
+    constructor(svg) {
+        this.svg = svg;
+        this.tooltips = true;
+        this.context = document.createElement('canvas').getContext('2d');
+        this.pending = new Set();
+        this.fits = new Set();
+        this.observer = new MutationObserver((records) => this.observe(records));
+        this.observer.observe(svg, { subtree: true, childList: true, attributes: true, attributeFilter: [...LABEL_ATTRIBUTES, 'data-tangent', 'data-offset', 'data-fit'] });
+        this.refresh = () => this.writeAll(true);
+        document.fonts?.addEventListener('loadingdone', this.refresh);
+        this.writeAll(false);
+    }
+
+    observe(records) {
+        const groups = new Set();
+        const emptied = new Set();
+        for (const record of records) {
+            if (record.type === 'attributes') {
+                if (record.attributeName === 'data-fit') {
+                    this.fits.add(record.target);
+                } else if (record.target.classList?.contains('mussel-diagram-label')) {
+                    this.pending.add(record.target);
+                } else if (record.target.classList?.contains('mussel-diagram-link-label')) {
+                    groups.add(record.target);
+                }
+                continue;
+            }
+            for (const node of record.addedNodes) {
+                if (node.nodeType !== Node.ELEMENT_NODE) {
+                    continue;
+                }
+                if (node.hasAttribute('data-fit')) {
+                    this.fits.add(node);
+                }
+                if (node.classList.contains('mussel-diagram-label')) {
+                    this.pending.add(node);
+                }
+                for (const label of node.querySelectorAll('.mussel-diagram-label')) {
+                    this.pending.add(label);
+                }
+            }
+            for (const node of record.removedNodes) {
+                if ((node.nodeType === Node.ELEMENT_NODE) && node.classList.contains('mussel-diagram-link-label')) {
+                    emptied.add(record.target);
+                }
+            }
+        }
+        for (const label of this.pending) {
+            this.write(label, false);
+        }
+        this.pending.clear();
+        for (const group of groups) {
+            this.placeLink(group);
+        }
+        for (const link of emptied) {
+            this.onLinkLabel?.(link.getAttribute?.('data-id'));
+        }
+        this.flushFits();
+    }
+
+    writeAll(force) {
+        for (const label of this.svg.querySelectorAll('.mussel-diagram-label')) {
+            this.write(label, force);
+        }
+        this.flushFits();
+    }
+
+    flushFits() {
+        if ((this.fits.size === 0) || !this.onFit) {
+            return;
+        }
+        const groups = [...this.fits];
+        this.fits.clear();
+        this.onFit(groups);
+    }
+
+    measure(label, text) {
+        const { lines, measure, size } = this.wrap(label, text);
+        return { width: Math.max(0, ...lines.map((line) => measure(line))), lines: lines.length, size };
+    }
+
+    wrap(label, text) {
+        const style = getComputedStyle(label);
+        const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const measure = (value) => {
+            this.context.font = font;
+            return this.context.measureText(value).width;
+        };
+        const width = Number(label.getAttribute('data-width')) || Number.POSITIVE_INFINITY;
+        const maxLines = Number(label.getAttribute('data-lines')) || 0;
+        const keep = (label.getAttribute('data-keep') ?? '').split(' ').filter((word) => word.length > 0);
+        return { ...wrapLabel(text, width, maxLines, measure, keep), measure, size: parseFloat(style.fontSize) || 12 };
+    }
+
+    write(label, force) {
+        const key = LABEL_ATTRIBUTES.map((name) => label.getAttribute(name)).join('\u0001');
+        if (!force && (label.musselLabelKey === key) && label.hasChildNodes()) {
+            return;
+        }
+        label.musselLabelKey = key;
+        const text = label.getAttribute('data-label') ?? '';
+        const { lines, truncated, measure, size } = this.wrap(label, text);
+        const group = linkLabelGroup(label);
+        const lineWidth = group ? Math.max(0, ...lines.map((line) => measure(line))) : 0;
+        const x = group ? formatNumber(linkLabelX(label.getAttribute('text-anchor'), lineWidth)) : (label.getAttribute('x') ?? '0');
+        const first = firstLineOffset(lines.length, label.getAttribute('data-valign'));
+        const nodes = lines.map((line, i) => {
+            const span = document.createElementNS(SVG_NS, 'tspan');
+            span.setAttribute('x', x);
+            span.setAttribute('dy', `${i === 0 ? first : LINE_HEIGHT}em`);
+            span.textContent = line;
+            return span;
+        });
+        if (truncated && this.tooltips && !label.parentElement?.querySelector(':scope > title')) {
+            const title = document.createElementNS(SVG_NS, 'title');
+            title.textContent = text;
+            nodes.unshift(title);
+        }
+        label.replaceChildren(...nodes);
+        label.musselLines = lines.length;
+        label.musselFontSize = size;
+        label.musselWidth = lineWidth;
+        if (label.hasAttribute('data-stack')) {
+            this.stack(label);
+        }
+        if (group) {
+            this.placeLink(group);
+        }
+        if (label.parentElement?.hasAttribute('data-fit')) {
+            this.fits.add(label.parentElement);
+        }
+    }
+
+    placeLink(group) {
+        const body = group.querySelector(':scope > .mussel-diagram-link-label-body');
+        const members = [...(body?.children ?? [])].filter((e) => e.classList?.contains('mussel-diagram-label'));
+        if ((members.length === 0) || members.some((m) => m.musselLines === undefined)) {
+            return;
+        }
+        const box = {
+            w: Math.max(...members.map((m) => m.musselWidth ?? 0)) + (LINK_LABEL_PADDING * 2),
+            h: members.reduce((sum, m) => sum + (m.musselLines * LINE_HEIGHT * m.musselFontSize), 0) + (LINK_LABEL_PADDING * 2),
+        };
+        group.musselBox = box;
+        const background = body.querySelector(':scope > .mussel-diagram-link-label-background');
+        if (background) {
+            background.setAttribute('x', formatNumber(-box.w / 2));
+            background.setAttribute('y', formatNumber(-box.h / 2));
+            background.setAttribute('width', formatNumber(box.w));
+            background.setAttribute('height', formatNumber(box.h));
+        }
+        if (group.hasAttribute('data-offset')) {
+            const [x, y] = group.getAttribute('data-offset').split(' ').map(Number);
+            body.setAttribute('transform', linkLabelTransform({ x: x || 0, y: y || 0 }));
+        } else {
+            const [tx, ty] = (group.getAttribute('data-tangent') ?? '').split(' ').map(Number);
+            body.setAttribute('transform', linkLabelTransform(linkLabelOffset(group.getAttribute('data-placement'), group.getAttribute('data-side'), tx || 0, ty || 0, box.w, box.h)));
+        }
+        if ((group.getAttribute('data-placement') === 'middle') && !group.hasAttribute('data-side')) {
+            this.onLinkLabel?.(group.parentElement?.getAttribute('data-id'));
+        }
+    }
+
+    stack(label) {
+        const name = label.getAttribute('data-stack');
+        const members = [...(label.parentElement?.children ?? [])].filter((e) => e.classList?.contains('mussel-diagram-label') && (e.getAttribute('data-stack') === name));
+        if (members.some((m) => m.musselLines === undefined)) {
+            return;
+        }
+        const offsets = stackOffsets(members.map((m) => ({ lines: m.musselLines, size: m.musselFontSize, valign: m.getAttribute('data-valign') })));
+        members.forEach((member, i) => member.querySelector(':scope > tspan')?.setAttribute('dy', `${formatNumber(offsets[i])}px`));
+    }
+
+    dispose() {
+        this.observer.disconnect();
+        document.fonts?.removeEventListener('loadingdone', this.refresh);
+    }
+}
+
+const BADGE_SIZE = 16;
+const BADGE_GAP = 4;
+
+export function linkBadgeStart(total, labelWidth) {
+    return labelWidth > 0 ? (labelWidth / 2) + BADGE_GAP : -total / 2;
+}
+
+class BadgeWriter {
+    constructor(layer) {
+        this.layer = layer;
+        this.context = document.createElement('canvas').getContext('2d');
+        this.observer = new MutationObserver((records) => this.observe(records));
+        this.observer.observe(layer, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-w', 'data-h'] });
+        this.refresh = () => this.writeAll();
+        document.fonts?.addEventListener('loadingdone', this.refresh);
+        this.writeAll();
+    }
+
+    observe(records) {
+        const sets = new Set();
+        for (const record of records) {
+            const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+            const set = target?.closest?.('.mussel-diagram-badge-set');
+            if (set) {
+                sets.add(set);
+            }
+            for (const node of record.addedNodes) {
+                if ((node.nodeType === Node.ELEMENT_NODE) && node.classList.contains('mussel-diagram-badge-set')) {
+                    sets.add(node);
+                }
+            }
+        }
+        for (const set of sets) {
+            if (set.isConnected) {
+                this.write(set);
+            }
+        }
+    }
+
+    writeAll() {
+        for (const set of this.layer.querySelectorAll(':scope > .mussel-diagram-badge-set')) {
+            this.write(set);
+        }
+    }
+
+    write(set) {
+        const w = Number(set.getAttribute('data-w')) || 0;
+        const h = Number(set.getAttribute('data-h')) || 0;
+        const link = set.hasAttribute('data-link');
+        const corners = new Map();
+        for (const badge of set.querySelectorAll(':scope > .mussel-diagram-badge')) {
+            const corner = link ? 'link' : (badge.getAttribute('data-corner') ?? 'top-right');
+            let list = corners.get(corner);
+            if (!list) {
+                list = [];
+                corners.set(corner, list);
+            }
+            list.push({ badge, width: this.size(badge) });
+        }
+        for (const [corner, list] of corners) {
+            const total = list.reduce((sum, item) => sum + item.width, 0) + (BADGE_GAP * (list.length - 1));
+            const right = corner.endsWith('right');
+            const y = corner.startsWith('bottom') ? h : 0;
+            let x = corner === 'link' ? linkBadgeStart(total, this.labelWidth(set)) : (right ? w + (BADGE_SIZE / 2) : -(BADGE_SIZE / 2));
+            for (const item of list) {
+                const left = right ? x - item.width : x;
+                item.badge.setAttribute('transform', `translate(${formatNumber(left)},${formatNumber(y)})`);
+                x = right ? left - BADGE_GAP : left + item.width + BADGE_GAP;
+            }
+        }
+    }
+
+    writeFor(id) {
+        const set = id ? this.layer.querySelector(`:scope > .mussel-diagram-badge-set[data-for="${CSS.escape(id)}"]`) : null;
+        if (set) {
+            this.write(set);
+        }
+    }
+
+    labelWidth(set) {
+        const id = set.getAttribute('data-for');
+        const link = id ? this.layer.ownerSVGElement?.querySelector(`.mussel-diagram-links > [data-id="${CSS.escape(id)}"]`) : null;
+        return link?.querySelector(':scope > .mussel-diagram-link-label[data-placement="middle"]:not([data-side])')?.musselBox?.w ?? 0;
+    }
+
+    size(badge) {
+        const text = badge.querySelector(':scope > .mussel-diagram-badge-text');
+        let width = BADGE_SIZE;
+        if (text) {
+            const style = getComputedStyle(text);
+            this.context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const start = Number(text.getAttribute('x')) || 4;
+            width = Math.max(BADGE_SIZE, Math.ceil(start + this.context.measureText(text.textContent ?? '').width + 4));
+        }
+        badge.querySelector(':scope > .mussel-diagram-badge-frame')?.setAttribute('width', String(width));
+        return width;
+    }
+
+    dispose() {
+        this.observer.disconnect();
+        document.fonts?.removeEventListener('loadingdone', this.refresh);
+    }
+}
+
+const SETTLE_DELAY = 180;
+const WHEEL_ZOOM_RATE = 0.0015;
+const MOUSE_THRESHOLD = 4;
+const TOUCH_THRESHOLD = 8;
+const LONG_PRESS_DELAY = 400;
+const REASON_DURATION = 3000;
+const RETURN_DURATION = 200;
+const ANSWER_LIMIT = 60000;
+const ALL_REJECTIONS = 2147483647;
+const SELECTION_PADDING = 4;
+const HANDLE_SIZE = 8;
+const PORT_RADIUS = 4;
+const ARROW_DELAY = 140;
+const ARROW_OFFSET = 16;
+const ARROW_SIZE = 7;
+const COLLAPSE_SIZE = 16;
+const BAR_GAP = 32;
+const BAR_MARGIN = 8;
+const KEY_MENU_WINDOW = 1000;
+const ATTACH_DISTANCE = 16;
+const EDGE_ZONE = 40;
+const EDGE_SPEED = 16;
+const GRID_MINIMUM = 8;
+const PAGE_MINIMUM = 4;
+const MIN_SIZE = 10;
+const NO_SNAP = Object.freeze({ delta: 0, line: null });
+const MAX_CURVE_REACH = 1e12;
+const ROUTE_RANGE = 2e12;
+const GUIDE_EPSILON = 0.01;
+const GRID_EPSILON = 1e-6;
+const KEY_MOVE_DELAY = 400;
+const KEY_MOVE_LARGE = 5;
+const KEY_MOVE_PIXELS = 10;
+const ELEMENT_SELECTOR = '.mussel-diagram-node, .mussel-diagram-group, .mussel-diagram-link';
+const INPUT_SELECTOR = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false" i])';
+const TEXT_SELECTOR = 'input, textarea, [contenteditable]:not([contenteditable="false" i])';
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'number']);
+const NO_DRAG_SELECTOR = `${INPUT_SELECTOR}, .mussel-diagram-nodrag`;
+const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const SIDES = ['top', 'right', 'bottom', 'left'];
+const DEFAULT_LINK_TYPE = { allowSelf: false, allowDuplicate: false, allowCrossParent: true, allowCycles: true, form: 'orthogonal', stub: 20, sourceCut: 0, targetCut: 10 };
+const TYPING_KEYS = new Set(['Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V']);
+const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+const KEY_MOVES = new Map([
+    ['MoveLeft', { x: -1, y: 0, size: 'step' }],
+    ['MoveRight', { x: 1, y: 0, size: 'step' }],
+    ['MoveUp', { x: 0, y: -1, size: 'step' }],
+    ['MoveDown', { x: 0, y: 1, size: 'step' }],
+    ['MoveLeftLarge', { x: -1, y: 0, size: 'large' }],
+    ['MoveRightLarge', { x: 1, y: 0, size: 'large' }],
+    ['MoveUpLarge', { x: 0, y: -1, size: 'large' }],
+    ['MoveDownLarge', { x: 0, y: 1, size: 'large' }],
+    ['MoveLeftByPixel', { x: -1, y: 0, size: 'pixel' }],
+    ['MoveRightByPixel', { x: 1, y: 0, size: 'pixel' }],
+    ['MoveUpByPixel', { x: 0, y: -1, size: 'pixel' }],
+    ['MoveDownByPixel', { x: 0, y: 1, size: 'pixel' }],
+]);
+const KEY_SELECTS = new Set(['SelectNext', 'SelectPrevious', 'SelectLeft', 'SelectRight', 'SelectUp', 'SelectDown', 'SelectParent', 'SelectFirstChild', 'SelectPreviousSibling', 'SelectNextSibling']);
+const SELECT_DIRECTIONS = new Map([['SelectLeft', 'left'], ['SelectRight', 'right'], ['SelectUp', 'up'], ['SelectDown', 'down']]);
+const READING_ROW = 100;
+const READING_ANGLE = 20;
+const NEIGHBOR_TIE = 0.1;
+const NEIGHBOR_SIDEWAYS = 1.5;
+const REVEAL_MARGIN = 40;
+const COMPOSITION_ENTER_GUARD = 30;
+const REVEAL_EPSILON = 0.01;
+const ZOOM_STEP = 1.2;
+const MIN_GRID_ZOOM = 0.05;
+const ASCII_TEXT = /^[\x00-\x7F]*$/;
+const WHITE_SPACE = /[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+const controllers = new WeakMap();
+
+function upperText(text) {
+    if (ASCII_TEXT.test(text)) {
+        return text.toUpperCase();
+    }
+    return Array.from(text, (letter) => {
+        const upper = letter.toUpperCase();
+        return upper.length === letter.length ? upper : letter;
+    }).join('');
+}
+
+function trimText(text) {
+    let start = 0;
+    let end = text.length;
+    while ((start < end) && WHITE_SPACE.test(text[start])) {
+        start++;
+    }
+    while ((end > start) && WHITE_SPACE.test(text[end - 1])) {
+        end--;
+    }
+    return text.slice(start, end);
+}
+
+export function keyName(event, mac) {
+    let key = event.key;
+    let pressed = false;
+    if (!key || ['Control', 'Shift', 'Alt', 'Meta', 'Unidentified', 'Process', 'Dead'].includes(key)) {
+        return null;
+    }
+    const ctrl = mac ? event.metaKey : event.ctrlKey;
+    if (mac ? event.ctrlKey : event.metaKey) {
+        return null;
+    }
+    if ((key === '+') || (ctrl && (key === '='))) {
+        key = 'Plus';
+    } else if ((key === '-') || (ctrl && (key === '_'))) {
+        key = 'Minus';
+    } else if (key === ' ') {
+        key = 'Space';
+    } else if (key.length === 1) {
+        if (event.altKey && /^Key[A-Z]$/.test(event.code ?? '')) {
+            key = event.code.slice(3);
+        } else if (event.altKey && /^Digit[0-9]$/.test(event.code ?? '')) {
+            key = event.code.slice(5);
+            pressed = true;
+        } else {
+            key = upperText(key);
+        }
+    }
+    const parts = [];
+    if (ctrl) {
+        parts.push('Ctrl');
+    }
+    if (event.altKey) {
+        parts.push('Alt');
+    }
+    if (event.shiftKey && (pressed || ((key.length === 1) && (key.toLowerCase() !== key.toUpperCase())) || ((key.length > 1) && (key !== 'Plus') && (key !== 'Minus')))) {
+        parts.push('Shift');
+    }
+    parts.push(key);
+    return parts.join('+');
+}
+
+export function commandKey(name) {
+    return name.toLowerCase();
+}
+
+export function nextZoom(zoom, direction, minZoom, maxZoom) {
+    let next = direction > 0 ? zoom * ZOOM_STEP : zoom / ZOOM_STEP;
+    if (next >= MIN_GRID_ZOOM) {
+        next = Math.round(next * 20) / 20;
+        if (direction > 0 ? next <= zoom : next >= zoom) {
+            next = (Math.round(zoom * 20) + direction) / 20;
+        }
+    }
+    if (((zoom < 1) && (next > 1)) || ((zoom > 1) && (next < 1))) {
+        next = 1;
+    }
+    return Math.min(Math.max(next, minZoom), maxZoom);
+}
+
+export function zoomAround(view, factor, point) {
+    return {
+        zoom: view.zoom * factor,
+        x: point.x - ((point.x - view.x) * factor),
+        y: point.y - ((point.y - view.y) * factor),
+    };
+}
+
+export function limitFactor(zoom, factor, minZoom, maxZoom) {
+    const target = Math.min(maxZoom, Math.max(minZoom, zoom * factor));
+    return target / zoom;
+}
+
+export function fitView(bounds, width, height, margin, minZoom, maxZoom) {
+    if ((bounds.width <= 0) || (bounds.height <= 0) || (width <= 0) || (height <= 0)) {
+        return { zoom: 1, x: margin - bounds.x, y: margin - bounds.y };
+    }
+    const fit = Math.min((width - (margin * 2)) / bounds.width, (height - (margin * 2)) / bounds.height);
+    const zoom = Math.min(maxZoom, Math.max(minZoom, fit < MIN_GRID_ZOOM ? fit : Math.floor(fit * 100) / 100));
+    return {
+        zoom,
+        x: ((width - (bounds.width * zoom)) / 2) - (bounds.x * zoom),
+        y: ((height - (bounds.height * zoom)) / 2) - (bounds.y * zoom),
+    };
+}
+
+export function roundZoom(view, point, minZoom, maxZoom) {
+    const rounded = view.zoom < MIN_GRID_ZOOM ? view.zoom : Math.round(view.zoom * 100) / 100;
+    const zoom = Math.min(maxZoom, Math.max(minZoom, rounded));
+    return zoomAround(view, zoom / view.zoom, point);
+}
+
+function sameBounds(a, b) {
+    return (!a && !b) || (Boolean(a) && Boolean(b) && (a.x === b.x) && (a.y === b.y) && (a.width === b.width) && (a.height === b.height));
+}
+
+export function limitView(view, width, height, bounds) {
+    if (!bounds) {
+        return view;
+    }
+    const axis = (offset, size, start, length) => {
+        const span = length * view.zoom;
+        return span <= size
+            ? ((size - span) / 2) - (start * view.zoom)
+            : Math.min(-start * view.zoom, Math.max(size - ((start + length) * view.zoom), offset));
+    };
+    const x = axis(view.x, width, bounds.x, bounds.width);
+    const y = axis(view.y, height, bounds.y, bounds.height);
+    return (x === view.x) && (y === view.y) ? view : { ...view, x, y };
+}
+
+export function wheelDelta(event, pageHeight) {
+    const scale = event.deltaMode === 1 ? 16 : (event.deltaMode === 2 ? pageHeight : 1);
+    return { x: event.deltaX * scale, y: event.deltaY * scale };
+}
+
+export function elementBounds(table, ids) {
+    const boxes = [];
+    for (const id of ids) {
+        const link = table.links.get(id);
+        for (const part of link ? [link.source, link.target] : [id]) {
+            const found = table.boxes.get(part);
+            for (const member of found?.kind === 'overlay' ? (found.members ?? []) : [part]) {
+                const inner = table.boxes.get(member);
+                if (inner && (inner.kind !== 'overlay')) {
+                    boxes.push(inner);
+                }
+            }
+        }
+    }
+    if (boxes.length === 0) {
+        return null;
+    }
+    const left = Math.min(...boxes.map((b) => b.x));
+    const top = Math.min(...boxes.map((b) => b.y));
+    return { x: left, y: top, width: Math.max(...boxes.map((b) => b.x + b.w)) - left, height: Math.max(...boxes.map((b) => b.y + b.h)) - top };
+}
+
+export function nearestOnFrame(frame, point) {
+    const ratioX = frame.w > 0 ? Math.min(Math.max((point.x - frame.x) / frame.w, 0), 1) : 0.5;
+    const ratioY = frame.h > 0 ? Math.min(Math.max((point.y - frame.y) / frame.h, 0), 1) : 0.5;
+    const x = frame.x + (frame.w * ratioX);
+    const y = frame.y + (frame.h * ratioY);
+    let best = null;
+    for (const option of [
+        { side: 'top', ratio: ratioX, x, y: frame.y },
+        { side: 'right', ratio: ratioY, x: frame.x + frame.w, y },
+        { side: 'bottom', ratio: ratioX, x, y: frame.y + frame.h },
+        { side: 'left', ratio: ratioY, x: frame.x, y },
+    ]) {
+        const distance = Math.hypot(point.x - option.x, point.y - option.y);
+        if (!best || (distance < best.distance)) {
+            best = { ...option, distance };
+        }
+    }
+    return best;
+}
+
+export function previewBox(width, height) {
+    let w = 18;
+    let h = 12;
+    if ((width > 0) && (height > 0) && Number.isFinite(width) && Number.isFinite(height)) {
+        if ((width * 12) >= (height * 18)) {
+            h = Math.max(18 * height / width, 2);
+        } else {
+            w = Math.max(12 * width / height, 2);
+        }
+    }
+    return { x: 12 - (w / 2), y: 12 - (h / 2), w, h };
+}
+
+export function attachmentPoint(frame, side, ratio) {
+    switch (side) {
+        case 'top':
+            return { x: frame.x + (frame.w * ratio), y: frame.y };
+        case 'right':
+            return { x: frame.x + frame.w, y: frame.y + (frame.h * ratio) };
+        case 'bottom':
+            return { x: frame.x + (frame.w * ratio), y: frame.y + frame.h };
+        default:
+            return { x: frame.x, y: frame.y + (frame.h * ratio) };
+    }
+}
+
+export function isMenuKey(name) {
+    return (name === 'ContextMenu') || (name === 'Shift+F10');
+}
+
+export function isTextField(target) {
+    const field = target?.closest?.(TEXT_SELECTOR);
+    return Boolean(field) && ((field.localName !== 'input') || TEXT_INPUT_TYPES.has(field.type));
+}
+
+export function screenRect(bounds, view, gesture) {
+    const k = gesture?.k ?? 1;
+    const x = gesture?.x ?? 0;
+    const y = gesture?.y ?? 0;
+    return {
+        left: (((bounds.x * view.zoom) + view.x) * k) + x,
+        top: (((bounds.y * view.zoom) + view.y) * k) + y,
+        right: ((((bounds.x + bounds.w) * view.zoom) + view.x) * k) + x,
+        bottom: ((((bounds.y + bounds.h) * view.zoom) + view.y) * k) + y,
+    };
+}
+
+export function clipRect(rect, size) {
+    const left = Math.max(0, rect.left);
+    const top = Math.max(0, rect.top);
+    const right = Math.min(size.width, rect.right);
+    const bottom = Math.min(size.height, rect.bottom);
+    return (left <= right) && (top <= bottom) ? { left, top, right, bottom } : null;
+}
+
+export function barPlacement(rect, width, height, size) {
+    const left = Math.max(BAR_MARGIN, Math.min(((rect.left + rect.right) / 2) - (width / 2), size.width - width - BAR_MARGIN));
+    const above = rect.top - BAR_GAP - height;
+    if (above >= BAR_MARGIN) {
+        return { left, top: above };
+    }
+    const below = rect.bottom + BAR_GAP;
+    return { left, top: (below + height) <= (size.height - BAR_MARGIN) ? below : BAR_MARGIN };
+}
+
+export function wheelAction(event, options) {
+    if (event.ctrlKey || event.altKey || ((options.wheelMode === 'zoom') && !event.shiftKey)) {
+        return options.zoomEnabled ? 'zoom' : null;
+    }
+    return options.panEnabled ? 'pan' : null;
+}
+
+function portPosition(box, side, ratio, offset, along) {
+    const fixed = (along ?? null) !== null;
+    switch (side) {
+        case 'top':
+            return { x: box.x + (fixed ? along : box.w * ratio), y: box.y - offset };
+        case 'right':
+            return { x: box.x + box.w + offset, y: box.y + (fixed ? along : box.h * ratio) };
+        case 'bottom':
+            return { x: box.x + (fixed ? along : box.w * ratio), y: box.y + box.h + offset };
+        default:
+            return { x: box.x - offset, y: box.y + (fixed ? along : box.h * ratio) };
+    }
+}
+
+function centerOf(box) {
+    return { x: box.x + (box.w / 2), y: box.y + (box.h / 2) };
+}
+
+function contains(box, point) {
+    return (point.x >= box.x) && (point.x <= box.x + box.w) && (point.y >= box.y) && (point.y <= box.y + box.h);
+}
+
+function anchorOf(box, port, toward, fixedSide) {
+    if (port) {
+        return { ...portPosition(box, port.side, port.ratio, port.offset, port.along), side: port.side };
+    }
+    const center = centerOf(box);
+    const dx = toward.x - center.x;
+    const dy = toward.y - center.y;
+    const side = fixedSide ?? ((Math.abs(dx) * box.h) >= (Math.abs(dy) * box.w)
+        ? (dx >= 0 ? 'right' : 'left')
+        : (dy >= 0 ? 'bottom' : 'top'));
+    return { ...portPosition(box, side, 0.5, 0), side };
+}
+
+function treeSides(flow, source, target) {
+    switch (flow) {
+        case 'right':
+            return ['right', 'left'];
+        case 'left':
+            return ['left', 'right'];
+        case 'up':
+            return ['top', 'bottom'];
+        case 'down':
+            return ['bottom', 'top'];
+        case 'mindmap':
+            return centerOf(target).x < centerOf(source).x ? ['left', 'right'] : ['right', 'left'];
+        default:
+            return null;
+    }
+}
+
+function isHorizontal(side) {
+    return (side === 'left') || (side === 'right');
+}
+
+function stepOut(point, side, length) {
+    switch (side) {
+        case 'top':
+            return { x: point.x, y: point.y - length };
+        case 'right':
+            return { x: point.x + length, y: point.y };
+        case 'bottom':
+            return { x: point.x, y: point.y + length };
+        default:
+            return { x: point.x - length, y: point.y };
+    }
+}
+
+function simplify(points) {
+    const result = [];
+    for (const point of points) {
+        const last = result[result.length - 1];
+        if (last && (last.x === point.x) && (last.y === point.y)) {
+            continue;
+        }
+        if (result.length >= 2) {
+            const before = result[result.length - 2];
+            if (((before.x === last.x) && (last.x === point.x)) || ((before.y === last.y) && (last.y === point.y))) {
+                result[result.length - 1] = point;
+                continue;
+            }
+        }
+        result.push(point);
+    }
+    return result;
+}
+
+export function gridMiddle(a, b, grid) {
+    const middle = (a + b) / 2;
+    if (!(grid > 0)) {
+        return middle;
+    }
+    const first = Math.ceil(Math.min(a, b) / grid) * grid;
+    const last = Math.floor(Math.max(a, b) / grid) * grid;
+    return first > last ? middle : Math.min(Math.max(Math.round(middle / grid) * grid, first), last);
+}
+
+function orthogonalRoute(start, end, stub, grid = 0) {
+    const startOut = stepOut(start, start.side, stub);
+    const endOut = stepOut(end, end.side, stub);
+    const points = [{ x: start.x, y: start.y }, startOut];
+    if (isHorizontal(start.side) && isHorizontal(end.side)) {
+        const middle = gridMiddle(startOut.x, endOut.x, grid);
+        points.push({ x: middle, y: startOut.y }, { x: middle, y: endOut.y });
+    } else if (!isHorizontal(start.side) && !isHorizontal(end.side)) {
+        const middle = gridMiddle(startOut.y, endOut.y, grid);
+        points.push({ x: startOut.x, y: middle }, { x: endOut.x, y: middle });
+    } else if (isHorizontal(start.side)) {
+        points.push({ x: endOut.x, y: startOut.y });
+    } else {
+        points.push({ x: startOut.x, y: endOut.y });
+    }
+    points.push(endOut, { x: end.x, y: end.y });
+    return simplify(points);
+}
+
+function curveRoute(start, end, stub) {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const reach = Math.min(Math.max(stub, Math.sqrt((dx * dx) + (dy * dy)) / 2), MAX_CURVE_REACH);
+    return [{ x: start.x, y: start.y }, curveReach(start, reach), curveReach(end, reach), { x: end.x, y: end.y }];
+}
+
+function curveReach(point, reach) {
+    const along = (point.side === 'top') || (point.side === 'bottom') ? point.y : point.x;
+    return stepOut(point, point.side, Math.min(Math.max(ROUTE_RANGE - Math.abs(along), 0), reach));
+}
+
+function routeBetween(start, end, form, stub, grid = 0) {
+    if (form === 'straight') {
+        return [{ x: start.x, y: start.y }, { x: end.x, y: end.y }];
+    }
+    return form === 'curved' ? curveRoute(start, end, stub) : orthogonalRoute(start, end, stub, grid);
+}
+
+function findPort(box, id) {
+    return id ? (box?.ports ?? []).find((p) => p.id === id) : undefined;
+}
+
+function linkAnchors(link, source, target, flow) {
+    const sourcePort = findPort(source, link.sourcePort);
+    const targetPort = findPort(target, link.targetPort);
+    const sourceToward = targetPort ? portPosition(target, targetPort.side, targetPort.ratio, targetPort.offset, targetPort.along) : centerOf(target);
+    const targetToward = sourcePort ? portPosition(source, sourcePort.side, sourcePort.ratio, sourcePort.offset, sourcePort.along) : centerOf(source);
+    const sides = treeSides(flow, source, target);
+    return { start: anchorOf(source, sourcePort, sourceToward, sides?.[0]), end: anchorOf(target, targetPort, targetToward, sides?.[1]) };
+}
+
+export function routeLink(link, source, target, grid = 0, flow = null) {
+    const { start, end } = linkAnchors(link, source, target, flow);
+    return routeBetween(start, end, link.form ?? 'orthogonal', link.stub ?? DEFAULT_LINK_TYPE.stub, grid);
+}
+
+export function formatNumber(value) {
+    return String(Math.round(value * 100) / 100);
+}
+
+function cutPoint(end, toward, length) {
+    if (!(length > 0)) {
+        return end;
+    }
+    const dx = toward.x - end.x;
+    const dy = toward.y - end.y;
+    const distance = Math.sqrt((dx * dx) + (dy * dy));
+    if (distance <= 0) {
+        return end;
+    }
+    const ratio = Math.min(length, distance) / distance;
+    return { x: end.x + (dx * ratio), y: end.y + (dy * ratio) };
+}
+
+export function toPath(points, form = 'orthogonal', sourceCut = 0, targetCut = 0, radius = 0) {
+    if (points.length < 2) {
+        return '';
+    }
+    const text = (point) => `${formatNumber(point.x)},${formatNumber(point.y)}`;
+    const first = cutPoint(points[0], points[1], sourceCut);
+    const last = cutPoint(points[points.length - 1], points[points.length - 2], targetCut);
+    if ((form === 'curved') && (points.length === 4)) {
+        return `M${text(first)}C${text(points[1])} ${text(points[2])} ${text(last)}`;
+    }
+    let path = `M${text(first)}`;
+    for (let i = 1; i < points.length - 1; i++) {
+        const corner = points[i];
+        const previous = i === 1 ? first : points[i - 1];
+        const next = i === points.length - 2 ? last : points[i + 1];
+        const bend = radius > 0 ? Math.min(radius, Math.min(distanceBetween(previous, corner), distanceBetween(corner, next)) / 2) : 0;
+        path += bend > 0
+            ? `L${text(cutPoint(corner, previous, bend))}Q${text(corner)} ${text(cutPoint(corner, next, bend))}`
+            : `L${text(corner)}`;
+    }
+    return `${path}L${text(last)}`;
+}
+
+function distanceBetween(from, to) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    return Math.sqrt((dx * dx) + (dy * dy));
+}
+
+export function collectLines(boxes) {
+    const x = [];
+    const y = [];
+    for (const box of boxes) {
+        x.push({ value: box.x, box }, { value: box.x + (box.w / 2), box }, { value: box.x + box.w, box });
+        y.push({ value: box.y, box }, { value: box.y + (box.h / 2), box }, { value: box.y + box.h, box });
+    }
+    x.sort((a, b) => a.value - b.value);
+    y.sort((a, b) => a.value - b.value);
+    return { x, y };
+}
+
+function lowerBound(lines, value) {
+    let low = 0;
+    let high = lines.length;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (lines[middle].value < value) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+function nearestLine(lines, value, tolerance) {
+    const index = lowerBound(lines, value);
+    let best = null;
+    for (const line of [lines[index - 1], lines[index]]) {
+        if (line && (Math.abs(line.value - value) <= tolerance) && (!best || (Math.abs(line.value - value) < Math.abs(best.value - value)))) {
+            best = line;
+        }
+    }
+    return best;
+}
+
+export function snapAxis(lines, values, tolerance) {
+    let best = null;
+    for (const value of values) {
+        const line = nearestLine(lines, value, tolerance);
+        if (line && (!best || (Math.abs(line.value - value) < Math.abs(best.delta)))) {
+            best = { delta: line.value - value, value: line.value };
+        }
+    }
+    return best;
+}
+
+export function matchingLines(lines, values) {
+    const result = [];
+    for (const value of values) {
+        for (let i = lowerBound(lines, value - GUIDE_EPSILON); (i < lines.length) && (lines[i].value <= value + GUIDE_EPSILON); i++) {
+            result.push(lines[i]);
+        }
+    }
+    return result;
+}
+
+export function gridSnap(value, size) {
+    return size > 0 ? Math.round(value / size) * size : value;
+}
+
+export function gridAnchor(bounds, centered) {
+    return centered ? { x: bounds.x + (bounds.w / 2), y: bounds.y + (bounds.h / 2) } : { x: bounds.x, y: bounds.y };
+}
+
+export function keyStep(value, sign, size, grid) {
+    if (size === 'pixel') {
+        return sign;
+    }
+    if (!(grid > 0)) {
+        return sign * (size === 'large' ? KEY_MOVE_PIXELS : 1);
+    }
+    const cells = value / grid;
+    const near = Math.round(cells);
+    const start = Math.abs(cells - near) < GRID_EPSILON ? near : (sign > 0 ? Math.floor(cells) : Math.ceil(cells));
+    return ((start + (sign * (size === 'large' ? KEY_MOVE_LARGE : 1))) * grid) - value;
+}
+
+function compareIds(a, b) {
+    return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+function distanceSquared(from, to) {
+    return ((to.x - from.x) * (to.x - from.x)) + ((to.y - from.y) * (to.y - from.y));
+}
+
+export function readingOrder(items) {
+    const rows = [];
+    for (const item of [...items].sort((a, b) => (a.y - b.y) || compareIds(a.id, b.id))) {
+        const row = rows[rows.length - 1];
+        if (row && ((item.y - row[row.length - 1].y) < READING_ROW)) {
+            row.push(item);
+        } else {
+            rows.push([item]);
+        }
+    }
+    const order = [];
+    for (const row of rows) {
+        row.sort((a, b) => (a.x - b.x) || compareIds(a.id, b.id));
+        for (let i = 0; i < row.length - 2; i++) {
+            const current = row[i];
+            const next = row[i + 1];
+            const after = row[i + 2];
+            if ((distanceSquared(current, after) < (distanceSquared(current, next) * 0.9)) &&
+                (Math.abs(Math.atan2(after.y - current.y, after.x - current.x) * 180 / Math.PI) <= READING_ANGLE)) {
+                row[i + 1] = after;
+                row[i + 2] = next;
+            }
+        }
+        for (const item of row) {
+            order.push(item.id);
+        }
+    }
+    return order;
+}
+
+export function neighborInDirection(from, candidates, direction, cone = false) {
+    const horizontal = (direction === 'left') || (direction === 'right');
+    const sign = (direction === 'right') || (direction === 'down') ? 1 : -1;
+    const axes = (box) => (horizontal ? { start: box.x, size: box.w, cross: box.y, crossSize: box.h } : { start: box.y, size: box.h, cross: box.x, crossSize: box.w });
+    const own = axes(from);
+    const ownCenter = own.start + (own.size / 2);
+    const ownCross = own.cross + (own.crossSize / 2);
+    const scored = [];
+    let nearest = Infinity;
+    for (const candidate of candidates) {
+        const other = axes(candidate);
+        const cross = other.cross + (other.crossSize / 2);
+        const forward = (((other.start + (other.size / 2)) - ownCenter) * sign) - (Math.abs(other.size - own.size) / 2);
+        if (forward <= (Math.min(other.size, own.size) / 2)) {
+            continue;
+        }
+        const sideways = Math.max(Math.abs(cross - ownCross) - (Math.abs(other.crossSize - own.crossSize) / 2), 0);
+        if (cone && (sideways > forward)) {
+            continue;
+        }
+        const distance = forward + (((NEIGHBOR_SIDEWAYS * sideways) ** 2) / forward);
+        nearest = Math.min(nearest, distance);
+        scored.push({ candidate, cross, offset: Math.abs(cross - ownCross), distance });
+    }
+    if (scored.length === 0) {
+        return null;
+    }
+    const limit = nearest + Math.max(nearest * NEIGHBOR_TIE, 1);
+    const offsets = (a, b) => (Math.abs(a.offset - b.offset) > 1 ? a.offset - b.offset : 0);
+    return scored
+        .filter((item) => item.distance <= limit)
+        .sort((a, b) => ((a.candidate.rank ?? 2) - (b.candidate.rank ?? 2)) || offsets(a, b) || (a.cross - b.cross) || (a.distance - b.distance) || compareIds(a.candidate.id, b.candidate.id))[0].candidate.id;
+}
+
+export function typedCharacter(event, mac) {
+    const typing = event.getModifierState?.('AltGraph') || (!event.ctrlKey && !event.metaKey && (!event.altKey || mac));
+    return typing && ([...(event.key ?? '')].length === 1) ? event.key : null;
+}
+
+export function typingState(command, asking, waiting) {
+    if (!command || (command.appCanExecute && !asking && !command.enabled)) {
+        return null;
+    }
+    return waiting || (command.appCanExecute && asking) ? 'wait' : 'start';
+}
+
+export function revealShift(view, width, height, rect, margin, center) {
+    const axis = (offset, size, start, length) => {
+        const low = (start * view.zoom) + offset;
+        const high = low + (length * view.zoom);
+        let shift;
+        if ((high - low) > (size - (margin * 2))) {
+            if (center) {
+                shift = ((size - (high - low)) / 2) - low;
+            } else {
+                shift = low > margin ? margin - low : (high < size - margin ? size - margin - high : 0);
+            }
+        } else {
+            shift = low < margin ? margin - low : (high > size - margin ? size - margin - high : 0);
+        }
+        return Math.abs(shift) < REVEAL_EPSILON ? 0 : shift;
+    };
+    return { x: axis(view.x, width, rect.x, rect.width), y: axis(view.y, height, rect.y, rect.height) };
+}
+
+export function followShift(view, width, height, before, after, margin) {
+    const was = revealShift(view, width, height, before, margin, false);
+    const now = revealShift(view, width, height, after, margin, false);
+    const axis = (a, b) => ((Math.abs(b) > Math.abs(a)) && ((a === 0) || (Math.sign(a) === Math.sign(b))) ? b - a : 0);
+    return { x: axis(was.x, now.x), y: axis(was.y, now.y) };
+}
+
+export function gridTile(style, spacing, zoom, interval, majorWidth) {
+    const count = interval > 0 ? interval : 1;
+    const size = spacing * count;
+    const half = spacing / 2;
+    const shapes = [];
+    if (style === 'lines') {
+        const line = (i) => `M${half + (i * spacing)},0V${size}M0,${half + (i * spacing)}H${size}`;
+        if (interval > 0) {
+            shapes.push({ tag: 'path', class: 'mussel-diagram-grid-major', d: line(0), 'stroke-width': majorWidth / zoom });
+        }
+        const minor = [];
+        for (let i = interval > 0 ? 1 : 0; i < count; i++) {
+            minor.push(line(i));
+        }
+        if (minor.length > 0) {
+            shapes.push({ tag: 'path', class: 'mussel-diagram-grid-minor', d: minor.join(''), 'stroke-width': 1 / zoom });
+        }
+    } else {
+        for (let i = 0; i < count; i++) {
+            for (let j = 0; j < count; j++) {
+                const major = (interval > 0) && (i === 0) && (j === 0);
+                shapes.push({ tag: 'circle', class: major ? 'mussel-diagram-grid-major' : 'mussel-diagram-grid-minor', cx: half + (i * spacing), cy: half + (j * spacing), r: 1 / zoom });
+            }
+        }
+    }
+    return { size, offset: -half, shapes };
+}
+
+export function dashPeriod(value) {
+    const parts = String(value ?? '').split(/[\s,]+/).map(parseFloat).filter((x) => Number.isFinite(x) && (x >= 0));
+    const sum = parts.reduce((total, x) => total + x, 0);
+    return sum > 0 ? sum * ((parts.length % 2) + 1) : 0;
+}
+
+export function pagePath(extent, page, area, zoom, period) {
+    const { width, height } = page;
+    const left = Math.min(0, Math.floor(extent.left / width));
+    const top = Math.min(0, Math.floor(extent.top / height));
+    const right = Math.max(1, Math.ceil(extent.right / width));
+    const bottom = Math.max(1, Math.ceil(extent.bottom / height));
+    const outer = (width * zoom < PAGE_MINIMUM) || (height * zoom < PAGE_MINIMUM);
+    const step = period / zoom;
+    const span = (from, to, low, high) => {
+        const start = (step > 0) && (low > from) ? from + (Math.floor((low - from) / step) * step) : Math.max(from, low);
+        const end = Math.min(to, high);
+        return start < end ? [start, end] : null;
+    };
+    const lines = (first, last, size, low, high) => {
+        const from = Math.max(first, Math.ceil(low / size));
+        const to = Math.min(last, Math.floor(high / size));
+        if (outer) {
+            return [first, last].filter((index) => (index >= from) && (index <= to));
+        }
+        const picked = [];
+        for (let i = 0; i <= to - from; i++) {
+            picked.push(from + i);
+        }
+        return picked;
+    };
+    let d = '';
+    const vertical = span(top * height, bottom * height, area.y, area.y + area.h);
+    if (vertical) {
+        for (const column of lines(left, right, width, area.x, area.x + area.w)) {
+            d += `M${formatNumber(column * width)},${formatNumber(vertical[0])}V${formatNumber(vertical[1])}`;
+        }
+    }
+    const horizontal = span(left * width, right * width, area.x, area.x + area.w);
+    if (horizontal) {
+        for (const row of lines(top, bottom, height, area.y, area.y + area.h)) {
+            d += `M${formatNumber(horizontal[0])},${formatNumber(row * height)}H${formatNumber(horizontal[1])}`;
+        }
+    }
+    return d;
+}
+
+export function resizeEdges(box, handle, dx, dy) {
+    return {
+        left: box.x + (handle.includes('w') ? dx : 0),
+        top: box.y + (handle.includes('n') ? dy : 0),
+        right: box.x + box.w + (handle.includes('e') ? dx : 0),
+        bottom: box.y + box.h + (handle.includes('s') ? dy : 0),
+    };
+}
+
+export function limitResize(edges, handle, limits) {
+    let { left, top, right, bottom } = edges;
+    const inner = limits.inner;
+    if (handle.includes('w')) {
+        left = Math.min(left, right - limits.minW, inner ? inner.left : Number.POSITIVE_INFINITY);
+    }
+    if (handle.includes('e')) {
+        right = Math.max(right, left + limits.minW, inner ? inner.right : Number.NEGATIVE_INFINITY);
+    }
+    if (handle.includes('n')) {
+        top = Math.min(top, bottom - limits.minH, inner ? inner.top : Number.POSITIVE_INFINITY);
+    }
+    if (handle.includes('s')) {
+        bottom = Math.max(bottom, top + limits.minH, inner ? inner.bottom : Number.NEGATIVE_INFINITY);
+    }
+    return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+export function moveLock(dx, dy, lock, shift) {
+    const fixed = { x: !!lock?.x, y: !!lock?.y };
+    if (shift && !fixed.x && !fixed.y) {
+        if (Math.abs(dx) > Math.abs(dy)) {
+            fixed.y = true;
+        } else {
+            fixed.x = true;
+        }
+    }
+    return fixed;
+}
+
+export function axisLock(table, schema, roots) {
+    const starts = new Set(roots.flatMap((id) => {
+        const box = table.boxes.get(id);
+        return box?.kind === 'overlay' ? (box.members ?? []) : [id];
+    }));
+    const axes = [...starts].map((id) => table.boxes.get(id)).filter((b) => b && !starts.has(b.parent)).map((b) => schema.types.get(b.type)?.axis);
+    return { x: axes.includes('y'), y: axes.includes('x') };
+}
+
+export function aspectAxis(box, handle, edges) {
+    if ((handle === 'n') || (handle === 's')) {
+        return 'y';
+    }
+    if ((handle === 'e') || (handle === 'w')) {
+        return 'x';
+    }
+    return ((edges.right - edges.left) / box.w) >= ((edges.bottom - edges.top) / box.h) ? 'x' : 'y';
+}
+
+export function aspectResize(box, handle, edges, limits, axis) {
+    const fromRight = handle.includes('w');
+    const fromBottom = handle.includes('n');
+    const ax = fromRight ? box.x + box.w : box.x;
+    const ay = fromBottom ? box.y + box.h : box.y;
+    const inner = limits.inner;
+    const needW = inner ? (fromRight ? ax - inner.left : inner.right - ax) : 0;
+    const needH = inner ? (fromBottom ? ay - inner.top : inner.bottom - ay) : 0;
+    const driven = axis === 'x' ? (edges.right - edges.left) / box.w : (edges.bottom - edges.top) / box.h;
+    const scale = Math.max(driven, limits.minW / box.w, limits.minH / box.h, needW / box.w, needH / box.h);
+    const w = box.w * scale;
+    const h = box.h * scale;
+    return { x: fromRight ? ax - w : ax, y: fromBottom ? ay - h : ay, w, h };
+}
+
+function resolvePoint(box, portId) {
+    if (!box || !box.registered) {
+        return null;
+    }
+    if (portId) {
+        const port = findPort(box, portId);
+        return port ? { box, port } : null;
+    }
+    return box.whole ? { box, port: null } : null;
+}
+
+function linksAt(table, element, portId, exceptLinkId) {
+    let count = 0;
+    for (const link of table.linksByBox.get(element) ?? []) {
+        if (link.id === exceptLinkId) {
+            continue;
+        }
+        if (((link.source === element) && ((link.sourcePort ?? null) === portId)) || ((link.target === element) && ((link.targetPort ?? null) === portId))) {
+            count++;
+        }
+    }
+    return count;
+}
+
+function accepts(port, type) {
+    return !port || ((!port.accepts || port.accepts.includes(type)) && (!port.rejects || !port.rejects.includes(type)));
+}
+
+function makesCycle(table, sourceId, targetId, linkType, exceptLinkId) {
+    if (sourceId === targetId) {
+        return true;
+    }
+    const seen = new Set([targetId]);
+    const queue = [targetId];
+    while (queue.length > 0) {
+        const current = queue.shift();
+        for (const link of table.linksByBox.get(current) ?? []) {
+            if ((link.source !== current) || (link.type !== linkType) || (link.id === exceptLinkId)) {
+                continue;
+            }
+            if (link.target === sourceId) {
+                return true;
+            }
+            if (!seen.has(link.target)) {
+                seen.add(link.target);
+                queue.push(link.target);
+            }
+        }
+    }
+    return false;
+}
+
+export function checkConnection(table, schema, sourceEnd, targetEnd, linkTypeName, exceptLinkId) {
+    const source = resolvePoint(table.boxes.get(sourceEnd.element), sourceEnd.port);
+    const target = resolvePoint(table.boxes.get(targetEnd.element), targetEnd.port);
+    if (!source || !target) {
+        return 'noConnectionPoint';
+    }
+    if ((source.port?.direction === 'in') || (target.port?.direction === 'out')) {
+        return 'direction';
+    }
+    if (source.port?.kind && target.port?.kind && (source.port.kind !== target.port.kind)) {
+        return 'portKind';
+    }
+    if (!source.box.connectable || !target.box.connectable) {
+        return 'permission';
+    }
+    const sourcePort = sourceEnd.port ?? null;
+    const targetPort = targetEnd.port ?? null;
+    if (((source.port?.max ?? null) !== null) && (linksAt(table, sourceEnd.element, sourcePort, exceptLinkId) >= source.port.max)) {
+        return 'limit';
+    }
+    if (((target.port?.max ?? null) !== null) && (linksAt(table, targetEnd.element, targetPort, exceptLinkId) >= target.port.max)) {
+        return 'limit';
+    }
+    const type = schema.linkTypes.get(linkTypeName) ?? DEFAULT_LINK_TYPE;
+    if (!type.allowSelf && (sourceEnd.element === targetEnd.element)) {
+        return 'selfOrDuplicate';
+    }
+    if (!type.allowDuplicate) {
+        for (const link of table.linksByBox.get(sourceEnd.element) ?? []) {
+            if ((link.id !== exceptLinkId) && (link.source === sourceEnd.element) && ((link.sourcePort ?? null) === sourcePort) &&
+                (link.target === targetEnd.element) && ((link.targetPort ?? null) === targetPort)) {
+                return 'selfOrDuplicate';
+            }
+        }
+    }
+    if (!accepts(source.port, target.box.type) || !accepts(target.port, source.box.type)) {
+        return 'peerType';
+    }
+    if (!type.allowCrossParent && ((source.box.parent ?? null) !== (target.box.parent ?? null))) {
+        return 'crossParent';
+    }
+    if (!type.allowCycles && makesCycle(table, sourceEnd.element, targetEnd.element, linkTypeName, exceptLinkId)) {
+        return 'cycle';
+    }
+    return null;
+}
+
+export function canNest(schema, typeName, parent) {
+    const type = schema.types.get(typeName);
+    if (!parent) {
+        return !type || (type.topLevel !== false);
+    }
+    if (!type || (parent.kind !== 'group') || parent.locked || !parent.registered) {
+        return false;
+    }
+    const parentType = schema.types.get(parent.type);
+    return (!parentType?.children || parentType.children.includes(typeName)) && (!type.parents || type.parents.includes(parent.type));
+}
+
+export function recentFirst(items, names) {
+    const first = [];
+    for (const name of names) {
+        const item = items.find((x) => x.type.name === name);
+        if (item && !first.includes(item)) {
+            first.push(item);
+        }
+    }
+    return { shown: [...first, ...items.filter((x) => !first.includes(x))], recent: first.length };
+}
+
+export function searchTypes(types, query) {
+    const text = upperText(trimText(query));
+    const words = text.split(WHITE_SPACE).filter((w) => w.length > 0);
+    if (words.length === 0) {
+        return types;
+    }
+    const ranked = [];
+    types.forEach((type, order) => {
+        const haystack = upperText([type.label, type.name, type.categoryLabel ?? type.category ?? '', ...(type.search ?? [])].join('\u0001'));
+        if (words.every((word) => haystack.includes(word))) {
+            const label = upperText(type.label);
+            ranked.push({ type, order, rank: label === text ? 0 : (label.startsWith(text) ? 1 : 2) });
+        }
+    });
+    return ranked.sort((a, b) => (a.rank - b.rank) || (a.order - b.order)).map((x) => x.type);
+}
+
+export function placeBeside(box, side, size, spacing, along) {
+    switch (side) {
+        case 'top':
+            return { x: (along ?? centerOf(box).x) - (size.w / 2), y: box.y - spacing - size.h, w: size.w, h: size.h };
+        case 'bottom':
+            return { x: (along ?? centerOf(box).x) - (size.w / 2), y: box.y + box.h + spacing, w: size.w, h: size.h };
+        case 'left':
+            return { x: box.x - spacing - size.w, y: (along ?? centerOf(box).y) - (size.h / 2), w: size.w, h: size.h };
+        default:
+            return { x: box.x + box.w + spacing, y: (along ?? centerOf(box).y) - (size.h / 2), w: size.w, h: size.h };
+    }
+}
+
+function isTreeBox(box) {
+    return Boolean(box) && !box.attachment && (box.kind !== 'overlay');
+}
+
+function pushTo(map, key, value) {
+    const list = map.get(key);
+    if (list) {
+        list.push(value);
+    } else {
+        map.set(key, [value]);
+    }
+}
+
+export class DiagramTable {
+    constructor(data) {
+        this.set(data);
+    }
+
+    set(data) {
+        this.version = data.version;
+        this.boxes = new Map(data.boxes.map((b) => [b.id, b]));
+        this.links = new Map(data.links.map((l) => [l.id, l]));
+        this.index();
+    }
+
+    apply(changes) {
+        this.version = Math.max(this.version, changes.version);
+        for (const id of changes.removed) {
+            this.boxes.delete(id);
+            this.links.delete(id);
+        }
+        for (const box of changes.boxes) {
+            this.boxes.set(box.id, box);
+        }
+        for (const link of changes.links) {
+            this.links.set(link.id, link);
+        }
+        this.index();
+    }
+
+    index() {
+        this.children = new Map();
+        this.linksByBox = new Map();
+        for (const box of this.boxes.values()) {
+            if (box.parent) {
+                pushTo(this.children, box.parent, box.id);
+            }
+        }
+        for (const link of this.links.values()) {
+            pushTo(this.linksByBox, link.source, link);
+            if (link.target !== link.source) {
+                pushTo(this.linksByBox, link.target, link);
+            }
+        }
+    }
+
+    descendants(id) {
+        const result = [];
+        const stack = [id];
+        while (stack.length > 0) {
+            for (const child of this.children.get(stack.pop()) ?? []) {
+                result.push(child);
+                stack.push(child);
+            }
+        }
+        return result;
+    }
+
+    ancestors(id) {
+        const result = [];
+        let current = this.boxes.get(id)?.parent;
+        while (current && (result.length <= this.boxes.size)) {
+            result.push(current);
+            current = this.boxes.get(current)?.parent;
+        }
+        return result;
+    }
+
+    depth(id, memo) {
+        const chain = [];
+        let current = id;
+        while (current && !memo.has(current) && (chain.length <= this.boxes.size)) {
+            chain.push(current);
+            current = this.boxes.get(current)?.parent;
+        }
+        let depth = memo.has(current) ? memo.get(current) + 1 : 0;
+        for (let i = chain.length - 1; i >= 0; i--) {
+            memo.set(chain[i], depth);
+            depth += 1;
+        }
+        return memo.get(id);
+    }
+
+    outermost(ids, selected) {
+        const memo = new Map();
+        const covered = (start) => {
+            const chain = [];
+            let found = false;
+            for (let current = start; current && (chain.length <= this.boxes.size); current = this.boxes.get(current)?.parent) {
+                if (memo.has(current)) {
+                    found = memo.get(current);
+                    break;
+                }
+                chain.push(current);
+                if (selected.has(current)) {
+                    found = true;
+                    break;
+                }
+            }
+            for (const visited of chain) {
+                memo.set(visited, found);
+            }
+            return found;
+        };
+        return ids.filter((id) => !covered(this.boxes.get(id)?.parent));
+    }
+
+    ancestorsOf(ids) {
+        const result = new Set();
+        for (const id of ids) {
+            for (let current = this.boxes.get(id)?.parent; current && !result.has(current); current = this.boxes.get(current)?.parent) {
+                result.add(current);
+            }
+        }
+        return result;
+    }
+
+    movingSet(roots) {
+        const result = new Set();
+        const stack = [];
+        const visit = (start) => {
+            stack.push(start);
+            while (stack.length > 0) {
+                const id = stack.pop();
+                const box = this.boxes.get(id);
+                if (!box || result.has(id)) {
+                    continue;
+                }
+                result.add(id);
+                const children = this.children.get(id) ?? [];
+                for (let i = children.length - 1; i >= 0; i--) {
+                    stack.push(children[i]);
+                }
+                if (!box.attachment) {
+                    for (const link of this.linksByBox.get(id) ?? []) {
+                        if (link.tree && (link.source === id) && !this.boxes.get(link.target)?.attachment) {
+                            stack.push(link.target);
+                        }
+                    }
+                }
+            }
+        };
+        for (const id of roots) {
+            const box = this.boxes.get(id);
+            for (const start of box?.kind === 'overlay' ? (box.members ?? []) : [id]) {
+                visit(start);
+            }
+        }
+        for (const box of this.boxes.values()) {
+            if ((box.kind === 'overlay') && (box.members?.length > 0) && box.members.every((id) => result.has(id))) {
+                result.add(box.id);
+            }
+        }
+        return result;
+    }
+
+    linksOf(ids) {
+        const result = new Set();
+        for (const id of ids) {
+            for (const link of this.linksByBox.get(id) ?? []) {
+                result.add(link);
+            }
+        }
+        return result;
+    }
+
+    parentOf(id) {
+        for (const link of this.linksByBox.get(id) ?? []) {
+            if (link.tree && (link.target === id) && (link.source !== id) && this.boxes.has(link.source)) {
+                return { id: link.source, tree: true };
+            }
+        }
+        const parent = this.boxes.get(id)?.parent;
+        return parent && this.boxes.has(parent) ? { id: parent, tree: false } : null;
+    }
+
+    treeParent(id) {
+        if (!isTreeBox(this.boxes.get(id))) {
+            return null;
+        }
+        for (const link of this.linksByBox.get(id) ?? []) {
+            if (link.tree && (link.target === id) && (link.source !== id) && isTreeBox(this.boxes.get(link.source))) {
+                return link;
+            }
+        }
+        return null;
+    }
+
+    treeRoot(id) {
+        let current = id;
+        const seen = new Set([id]);
+        for (let link = this.treeParent(current); link && !seen.has(link.source); link = this.treeParent(current)) {
+            current = link.source;
+            seen.add(current);
+        }
+        return current;
+    }
+
+    treeChildren(id) {
+        const result = [];
+        for (const link of this.linksByBox.get(id) ?? []) {
+            if (link.tree && (link.source === id) && (link.target !== id) && this.boxes.has(link.target) && !result.includes(link.target)) {
+                result.push(link.target);
+            }
+        }
+        return result;
+    }
+
+    orderBoxes(ids, keep) {
+        const items = [];
+        for (const id of ids) {
+            const box = this.boxes.get(id);
+            if (box && (box.selectable || (id === keep))) {
+                items.push({ id, x: box.x + (box.w / 2), y: box.y + (box.h / 2) });
+            }
+        }
+        return readingOrder(items);
+    }
+
+    familyTarget(id, name) {
+        const parent = this.parentOf(id);
+        if (name === 'SelectParent') {
+            return parent && this.boxes.get(parent.id)?.selectable ? parent.id : null;
+        }
+        if (name === 'SelectFirstChild') {
+            const tree = this.orderBoxes(this.treeChildren(id));
+            return (tree.length > 0 ? tree : this.orderBoxes(this.children.get(id) ?? []))[0] ?? null;
+        }
+        let siblings;
+        if (parent?.tree) {
+            siblings = this.treeChildren(parent.id);
+        } else if (parent) {
+            siblings = this.children.get(parent.id) ?? [];
+        } else {
+            siblings = [...this.boxes.keys()].filter((box) => !this.parentOf(box));
+        }
+        const order = this.orderBoxes(siblings, id);
+        const index = order.indexOf(id);
+        const at = index + (name === 'SelectNextSibling' ? 1 : -1);
+        return (index >= 0) && (at >= 0) && (at < order.length) ? order[at] : null;
+    }
+
+    linkMiddle(link) {
+        const source = this.boxes.get(link.source);
+        const target = this.boxes.get(link.target);
+        return source && target ? { x: ((source.x + (source.w / 2)) + (target.x + (target.w / 2))) / 2, y: ((source.y + (source.h / 2)) + (target.y + (target.h / 2))) / 2 } : null;
+    }
+
+    tabOrder(keep) {
+        const items = new Map();
+        for (const box of this.boxes.values()) {
+            pushTo(items, box.parent && this.boxes.has(box.parent) ? box.parent : null, { id: box.id, x: box.x + (box.w / 2), y: box.y + (box.h / 2) });
+        }
+        for (const link of this.links.values()) {
+            const middle = link.selectable || (link.id === keep) ? this.linkMiddle(link) : null;
+            if (middle) {
+                const above = new Set(this.ancestors(link.source));
+                pushTo(items, this.ancestors(link.target).find((id) => above.has(id)) ?? null, { id: link.id, x: middle.x, y: middle.y });
+            }
+        }
+        const order = [];
+        const visit = (key) => {
+            for (const id of readingOrder(items.get(key) ?? [])) {
+                const box = this.boxes.get(id);
+                if (!box || box.selectable || (id === keep)) {
+                    order.push(id);
+                }
+                if (box) {
+                    visit(id);
+                }
+            }
+        };
+        visit(null);
+        return order;
+    }
+
+    neighborOf(selected, center, direction) {
+        const first = selected.find((id) => this.boxes.has(id));
+        const link = first ? null : selected.map((id) => this.links.get(id)).find(Boolean);
+        const ranks = new Map();
+        const excluded = new Set();
+        let from;
+        if (first) {
+            from = this.boxes.get(first);
+            excluded.add(first);
+            for (const id of [...this.ancestors(first), ...this.descendants(first)]) {
+                excluded.add(id);
+            }
+            for (const item of this.linksByBox.get(first) ?? []) {
+                if ((item.source === first) && (item.target !== first)) {
+                    ranks.set(item.target, 0);
+                } else if ((item.target === first) && (item.source !== first) && !ranks.has(item.source)) {
+                    ranks.set(item.source, 1);
+                }
+            }
+        } else if (link) {
+            const middle = this.linkMiddle(link);
+            if (!middle) {
+                return null;
+            }
+            from = { x: middle.x, y: middle.y, w: 0, h: 0 };
+            ranks.set(link.source, 2);
+            ranks.set(link.target, 2);
+        } else if (selected.length === 0) {
+            from = { x: center.x, y: center.y, w: 0, h: 0 };
+        } else {
+            return null;
+        }
+        const linked = [];
+        const all = [];
+        for (const box of this.boxes.values()) {
+            if (box.selectable && !excluded.has(box.id)) {
+                const candidate = { id: box.id, x: box.x, y: box.y, w: box.w, h: box.h };
+                all.push(candidate);
+                if (ranks.has(box.id)) {
+                    linked.push({ ...candidate, rank: ranks.get(box.id) });
+                }
+            }
+        }
+        return neighborInDirection(from, linked, direction, true) ?? neighborInDirection(from, all, direction);
+    }
+
+    countOfType(type) {
+        let count = 0;
+        for (const box of this.boxes.values()) {
+            if (box.registered && (box.type === type)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    innerBounds(id, padding) {
+        const children = (this.children.get(id) ?? []).map((child) => this.boxes.get(child)).filter((b) => b && !b.attachment);
+        if (children.length === 0) {
+            return null;
+        }
+        const [left, top, right, bottom] = padding ?? [0, 0, 0, 0];
+        return {
+            left: Math.min(...children.map((b) => b.x)) - left,
+            top: Math.min(...children.map((b) => b.y)) - top,
+            right: Math.max(...children.map((b) => b.x + b.w)) + right,
+            bottom: Math.max(...children.map((b) => b.y + b.h)) + bottom,
+        };
+    }
+}
+
+function svg(name, attributes) {
+    const element = document.createElementNS(SVG_NS, name);
+    for (const [key, value] of Object.entries(attributes ?? {})) {
+        element.setAttribute(key, String(value));
+    }
+    return element;
+}
+
+function iconUses(type, attributes) {
+    if (!type.darkIcon) {
+        return [svg('use', { href: `#${type.icon}`, ...attributes })];
+    }
+    return [
+        svg('use', { class: 'mussel-diagram-icon-light', href: `#${type.icon}`, ...attributes }),
+        svg('use', { class: 'mussel-diagram-icon-dark', href: `#${type.icon}-dark`, ...attributes }),
+    ];
+}
+
+function shapeElement(type, bounds, attributes) {
+    const { x, y, w, h } = bounds;
+    switch (type?.shape) {
+        case 'ellipse':
+            return svg('ellipse', { ...attributes, cx: x + (w / 2), cy: y + (h / 2), rx: w / 2, ry: h / 2 });
+        case 'diamond':
+            return svg('polygon', { ...attributes, points: `${x + (w / 2)},${y} ${x + w},${y + (h / 2)} ${x + (w / 2)},${y + h} ${x},${y + (h / 2)}` });
+        case 'path':
+            if (type.path) {
+                return svg('path', { ...attributes, class: `${attributes.class ?? ''} mussel-diagram-shape-path`.trim(), d: type.path, transform: `translate(${x} ${y}) scale(${w} ${h})` });
+            }
+            break;
+        default:
+            break;
+    }
+    return svg('rect', { ...attributes, x, y, width: w, height: h });
+}
+
+export function linePoints(points, form) {
+    if ((form !== 'curved') || (points.length !== 4)) {
+        return points;
+    }
+    const line = [];
+    for (let i = 0; i <= CURVE_STEPS; i++) {
+        const t = i / CURVE_STEPS;
+        const u = 1 - t;
+        const a = u * u * u;
+        const b = 3 * u * u * t;
+        const c = 3 * u * t * t;
+        const d = t * t * t;
+        line.push({
+            x: (a * points[0].x) + (b * points[1].x) + (c * points[2].x) + (d * points[3].x),
+            y: (a * points[0].y) + (b * points[1].y) + (c * points[2].y) + (d * points[3].y),
+        });
+    }
+    return line;
+}
+
+function pointOn(from, to, t) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.sqrt((dx * dx) + (dy * dy));
+    return { x: from.x + (dx * t), y: from.y + (dy * t), tx: dx / length, ty: dy / length };
+}
+
+export function pointAlong(points, placement, distance, ratio = 0.5) {
+    if (points.length === 0) {
+        return { x: 0, y: 0, tx: 0, ty: 0 };
+    }
+    const lengths = [];
+    let total = 0;
+    for (let i = 1; i < points.length; i++) {
+        const dx = points[i].x - points[i - 1].x;
+        const dy = points[i].y - points[i - 1].y;
+        lengths.push(Math.sqrt((dx * dx) + (dy * dy)));
+        total += lengths[i - 1];
+    }
+    let at = placement === 'source' ? Math.min(distance, total) : (placement === 'target' ? Math.max(total - distance, 0) : total * ratio);
+    let last = -1;
+    for (let i = 1; i < points.length; i++) {
+        const length = lengths[i - 1];
+        if (length <= 0) {
+            continue;
+        }
+        if (at <= length) {
+            return pointOn(points[i - 1], points[i], at / length);
+        }
+        at -= length;
+        last = i;
+    }
+    return last < 0 ? { x: points[0].x, y: points[0].y, tx: 0, ty: 0 } : pointOn(points[last - 1], points[last], 1);
+}
+
+export function linkLabelOffset(placement, side, tx, ty, width, height) {
+    const reach = (x, y) => ((width / 2) * Math.abs(x)) + ((height / 2) * Math.abs(y));
+    const sign = placement === 'source' ? 1 : (placement === 'target' ? -1 : 0);
+    const along = sign * reach(tx, ty);
+    const offset = { x: tx * along, y: ty * along };
+    if (side === 'beside') {
+        const flip = Math.abs(tx) >= Math.abs(ty) ? (tx > 0) : (ty > 0);
+        const nx = flip ? ty : -ty;
+        const ny = flip ? -tx : tx;
+        const away = reach(nx, ny) + LINK_LABEL_GAP;
+        offset.x += nx * away;
+        offset.y += ny * away;
+    }
+    return offset;
+}
+
+function linkLabelTransform(offset) {
+    return `translate(${formatNumber(offset.x)},${formatNumber(offset.y)})`;
+}
+
+export function translateOf(value) {
+    const inside = (value ?? '').startsWith('translate(') ? value.slice(10, -1).split(',') : [];
+    return { x: Number(inside[0]) || 0, y: Number(inside[1]) || 0 };
+}
+
+export function routePoints(path) {
+    return (path ?? '').replace(/[MLCQ]/g, ' ').trim().split(' ').filter((pair) => pair.length > 0).map((pair) => {
+        const [x, y] = pair.split(',');
+        return { x: Number(x), y: Number(y) };
+    });
+}
+
+export function nearestAlong(points, x, y) {
+    let best = { x: points[0]?.x ?? 0, y: points[0]?.y ?? 0, distance: 0 };
+    let bestSquare = Number.POSITIVE_INFINITY;
+    let walked = 0;
+    for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const square = (dx * dx) + (dy * dy);
+        const length = Math.sqrt(square);
+        const t = square > 0 ? Math.min(Math.max((((x - a.x) * dx) + ((y - a.y) * dy)) / square, 0), 1) : 0;
+        const px = a.x + (dx * t);
+        const py = a.y + (dy * t);
+        const away = ((x - px) * (x - px)) + ((y - py) * (y - py));
+        if (away < bestSquare) {
+            bestSquare = away;
+            best = { x: px, y: py, distance: walked + (length * t) };
+        }
+        walked += length;
+    }
+    return { ...best, total: walked };
+}
+
+export function labelAlong(placement, distance, total) {
+    if (placement === 'source') {
+        return Math.round(distance * 100) / 100;
+    }
+    if (placement === 'target') {
+        return Math.round((total - distance) * 100) / 100;
+    }
+    return total > 0 ? Math.round((distance / total) * 10000) / 10000 : 0.5;
+}
+
+function movedPoint(line, group) {
+    const placement = group.getAttribute('data-placement') ?? 'middle';
+    const along = Number(group.getAttribute('data-along')) || 0;
+    return placement === 'middle' ? pointAlong(line, 'middle', 0, Math.min(Math.max(along, 0), 1)) : pointAlong(line, placement, Math.max(along, 0));
+}
+
+export function applyEntry(table, id, change) {
+    const current = table.get(id);
+    if (current === undefined) {
+        return null;
+    }
+    table.set(id, { ...current, ...change });
+    return new Map([[id, current]]);
+}
+
+export function scrollToShow(scrollTop, viewHeight, top, height) {
+    if (top < scrollTop) {
+        return top;
+    }
+    return top + height > scrollTop + viewHeight ? top + height - viewHeight : scrollTop;
+}
+
+export function changedSelection(ids, sent) {
+    const list = [...ids];
+    return sent && (list.length === sent.size) && list.every((id) => sent.has(id)) ? null : list;
+}
+
+export function writeAttribute(written, element, attribute, value, saved) {
+    let entry = written.get(element);
+    if (!entry) {
+        entry = new Map();
+        written.set(element, entry);
+    }
+    const previous = entry.has(attribute) ? entry.get(attribute) : saved.get(element)?.get(attribute);
+    if (previous !== undefined) {
+        const shown = element.getAttribute(attribute);
+        if (shown !== previous) {
+            saved.get(element)?.set(attribute, shown);
+        }
+    }
+    entry.set(attribute, value);
+    element.setAttribute(attribute, value);
+}
+
+export function restore(saved, written) {
+    for (const [element, value] of saved) {
+        const current = written.get(element);
+        if (!current || changedSince(element, value, current)) {
+            continue;
+        }
+        for (const [attribute, old] of value) {
+            if (old === null) {
+                element.removeAttribute(attribute);
+            } else {
+                element.setAttribute(attribute, old);
+            }
+        }
+    }
+}
+
+export function restoreTexts(texts, written) {
+    for (const [node, text] of texts ?? []) {
+        if (node.nodeValue === written.get(node)) {
+            node.nodeValue = text;
+        }
+    }
+}
+
+export function keepWritten(entry, later) {
+    for (const [element, attributes] of entry.written) {
+        if (later.has(element)) {
+            continue;
+        }
+        let rendered = false;
+        for (const [attribute, value] of attributes) {
+            rendered ||= element.getAttribute(attribute) !== value;
+        }
+        if (!rendered) {
+            continue;
+        }
+        const saved = entry.saved.get(element);
+        for (const [attribute, value] of attributes) {
+            saved?.set(attribute, element.getAttribute(attribute));
+            if (value === null) {
+                element.removeAttribute(attribute);
+            } else {
+                element.setAttribute(attribute, value);
+            }
+        }
+    }
+    for (const pair of entry.texts ?? []) {
+        const written = entry.writtenTexts.get(pair[0]);
+        if (!later.has(pair[0]) && (pair[0].nodeValue !== written)) {
+            pair[1] = pair[0].nodeValue;
+            pair[0].nodeValue = written;
+        }
+    }
+}
+
+export function revertSaved(saved, entry) {
+    for (const [element, attributes] of entry.written) {
+        const current = saved.get(element);
+        for (const [attribute, value] of current ? attributes : []) {
+            if (current.get(attribute) === value) {
+                current.set(attribute, entry.saved.get(element).get(attribute));
+            }
+        }
+    }
+}
+
+export function firstById(elements, key) {
+    const found = new Map();
+    for (const element of elements) {
+        const id = element.dataset[key];
+        if (!found.has(id)) {
+            found.set(id, element);
+        }
+    }
+    return found;
+}
+
+export function settleWritten(entries, dragged) {
+    const later = new Set(dragged?.keys());
+    for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i];
+        if (!entry.sent || (entry.version !== null)) {
+            keepWritten(entry, later);
+        }
+        for (const element of entry.written.keys()) {
+            later.add(element);
+        }
+        for (const node of entry.writtenTexts.keys()) {
+            later.add(node);
+        }
+    }
+}
+
+function changedSince(element, value, current) {
+    for (const attribute of value.keys()) {
+        if (current.has(attribute) && (element.getAttribute(attribute) !== current.get(attribute))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const EXPORT_PROPERTIES = [
+    ['fill', true, 'rgb(0, 0, 0)'],
+    ['fill-opacity', true, '1'],
+    ['fill-rule', true, 'nonzero'],
+    ['stroke', true, 'none'],
+    ['stroke-width', true, '1px'],
+    ['stroke-dasharray', true, 'none'],
+    ['stroke-dashoffset', true, '0px'],
+    ['stroke-opacity', true, '1'],
+    ['stroke-linecap', true, 'butt'],
+    ['stroke-linejoin', true, 'miter'],
+    ['font-family', true, null],
+    ['font-size', true, null],
+    ['font-weight', true, '400'],
+    ['font-style', true, 'normal'],
+    ['letter-spacing', true, 'normal'],
+    ['text-anchor', true, 'start'],
+    ['dominant-baseline', true, 'auto'],
+    ['visibility', true, 'visible'],
+    ['color', true, null],
+    ['opacity', false, '1'],
+    ['vector-effect', false, 'none'],
+];
+const EXPORT_HTML_PROPERTIES = ['display', 'box-sizing', 'width', 'height', 'margin', 'padding', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'text-align', 'white-space', 'overflow', 'opacity'];
+const EXPORT_KEPT_ATTRIBUTES = new Set(['data-id', 'data-type']);
+const EXPORT_DEFINITIONS = 'defs, marker, symbol, clipPath, mask, pattern, linearGradient, radialGradient, filter';
+const EXPORT_MARKS = ['data-selected', 'data-pending', 'data-candidate', 'data-drop-target', 'data-not-allowed', 'data-editing', 'data-split-target', 'data-reconnecting'];
+const EXPORT_MARKER_COLOR = 'var(--mussel-diagram-marker-color, var(--mussel-diagram-link-color))';
+const EXPORT_CLIP = 'mussel-diagram-export-clip';
+const EXPORT_REACH = 32;
+const EXPORT_PARTS = `${ELEMENT_SELECTOR}, .mussel-diagram-badge-set`;
+
+export function exportArea(box, margin) {
+    const pad = Math.max(0, margin);
+    return { x: box.x - pad, y: box.y - pad, width: box.width + (pad * 2), height: box.height + (pad * 2) };
+}
+
+export function isOutside(box, area, reach) {
+    return ((box.x + box.width) < (area.x - reach)) || (box.x > (area.x + area.width + reach))
+        || ((box.y + box.height) < (area.y - reach)) || (box.y > (area.y + area.height + reach));
+}
+
+function keepExported(viewport, ids) {
+    for (const element of viewport.querySelectorAll(EXPORT_PARTS)) {
+        if (!ids.has(element.getAttribute(element.classList.contains('mussel-diagram-badge-set') ? 'data-for' : 'data-id'))) {
+            element.remove();
+        }
+    }
+}
+
+function measureExport(viewport, elementsOnly) {
+    const layer = elementsOnly ? viewport.querySelector(':scope > .mussel-diagram-background') : null;
+    if (!layer) {
+        return viewport.getBBox();
+    }
+    const next = layer.nextSibling;
+    layer.remove();
+    const box = viewport.getBBox();
+    viewport.insertBefore(layer, next);
+    return box;
+}
+
+function cullExport(viewport, area) {
+    const base = viewport.getCTM()?.inverse();
+    if (!base) {
+        return;
+    }
+    const outside = [];
+    for (const element of viewport.querySelectorAll(EXPORT_PARTS)) {
+        const matrix = element.getCTM();
+        if (matrix && isOutside(transformBox(element.getBBox(), base.multiply(matrix)), area, EXPORT_REACH)) {
+            outside.push(element);
+        }
+    }
+    for (const element of outside) {
+        element.remove();
+    }
+}
+
+function transformBox(box, matrix) {
+    const points = [[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height], [box.x + box.width, box.y + box.height]]
+        .map(([x, y]) => new DOMPoint(x, y).matrixTransform(matrix));
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+}
+
+function normalizeFamily(name) {
+    return name.trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+}
+
+function localUrl(value) {
+    return value.replace(/url\(\s*(['"]?)[^#'")]*#([^'")]+)\1\s*\)/g, 'url(#$2)');
+}
+
+function renameIds(root, suffix) {
+    const names = new Map();
+    for (const element of root.querySelectorAll('[id]')) {
+        const id = element.getAttribute('id');
+        names.set(id, `${id}${suffix}`);
+        element.setAttribute('id', `${id}${suffix}`);
+    }
+    if (names.size === 0) {
+        return;
+    }
+    for (const element of [root, ...root.querySelectorAll('*')]) {
+        for (const attribute of [...element.attributes]) {
+            const value = attribute.value;
+            if (!value.includes('#')) {
+                continue;
+            }
+            let next = value.replace(/url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g, (whole, quote, id) => (names.has(id) ? `url(#${names.get(id)})` : whole));
+            if (((attribute.name === 'href') || (attribute.name === 'xlink:href')) && next.startsWith('#') && names.has(next.slice(1))) {
+                next = `#${names.get(next.slice(1))}`;
+            }
+            if (next !== value) {
+                element.setAttribute(attribute.name, next);
+            }
+        }
+    }
+}
+
+function inlineIcons(clone) {
+    const symbols = new Map([...clone.querySelectorAll('symbol[id]')].map((symbol) => [symbol.getAttribute('id'), symbol]));
+    let copy = 0;
+    for (const use of [...clone.querySelectorAll('use')]) {
+        const href = use.getAttribute('href') ?? use.getAttribute('xlink:href') ?? '';
+        const symbol = href.startsWith('#') ? symbols.get(href.slice(1)) : null;
+        if (!symbol || use.closest('symbol')) {
+            continue;
+        }
+        const inner = document.createElementNS(SVG_NS, 'svg');
+        for (const name of ['x', 'y', 'width', 'height', 'class']) {
+            const value = use.getAttribute(name);
+            if (value !== null) {
+                inner.setAttribute(name, value);
+            }
+        }
+        for (const name of ['viewBox', 'preserveAspectRatio']) {
+            const value = symbol.getAttribute(name);
+            if (value !== null) {
+                inner.setAttribute(name, value);
+            }
+        }
+        for (const child of symbol.childNodes) {
+            inner.append(child.cloneNode(true));
+        }
+        copy++;
+        renameIds(inner, `-e${copy}`);
+        use.replaceWith(inner);
+    }
+    for (const symbol of symbols.values()) {
+        symbol.remove();
+    }
+    const ids = new Set([...clone.querySelectorAll('[id]')].map((element) => element.getAttribute('id')));
+    for (const use of [...clone.querySelectorAll('use')]) {
+        const href = use.getAttribute('href') ?? use.getAttribute('xlink:href') ?? '';
+        if (!href.startsWith('#') || !ids.has(href.slice(1))) {
+            use.remove();
+        }
+    }
+}
+
+async function readDataUrl(url, base, cache) {
+    const key = new URL(url, base).href;
+    if (!cache.has(key)) {
+        cache.set(key, (async () => {
+            try {
+                const response = await fetch(key, { mode: 'cors', credentials: 'same-origin' });
+                if (!response.ok) {
+                    return null;
+                }
+                const blob = await response.blob();
+                return await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => resolve(null);
+                    reader.readAsDataURL(blob);
+                });
+            } catch {
+                return null;
+            }
+        })());
+    }
+    return cache.get(key);
+}
+
+async function embedImages(clone, cache) {
+    const missing = new Map();
+    for (const image of [...clone.querySelectorAll('image')]) {
+        const href = image.getAttribute('href') ?? image.getAttribute('xlink:href') ?? '';
+        if (!href || href.startsWith('data:')) {
+            continue;
+        }
+        const data = await readDataUrl(href, document.baseURI, cache);
+        if (data) {
+            image.removeAttribute('xlink:href');
+            image.setAttribute('href', data);
+            continue;
+        }
+        const id = image.closest('[data-id]')?.getAttribute('data-id') ?? image.closest('[data-for]')?.getAttribute('data-for');
+        let ids = missing.get(href);
+        if (!ids) {
+            ids = new Set();
+            missing.set(href, ids);
+        }
+        if (id) {
+            ids.add(id);
+        }
+        image.remove();
+    }
+    return [...missing].map(([url, ids]) => ({ url, ids: [...ids] }));
+}
+
+function inlineStyles(root) {
+    const families = new Set();
+    const entries = [];
+    const walk = (element, parent) => {
+        const style = getComputedStyle(element);
+        const definition = element.closest(EXPORT_DEFINITIONS);
+        if ((style.display === 'none') && !definition) {
+            entries.push({ element, remove: true });
+            return;
+        }
+        const html = element.namespaceURI !== SVG_NS;
+        const values = new Map();
+        const attributes = [];
+        if (html) {
+            attributes.push(['style', EXPORT_HTML_PROPERTIES.map((name) => `${name}:${style.getPropertyValue(name)}`).join(';')]);
+        } else {
+            for (const [name, inherited, initial] of EXPORT_PROPERTIES) {
+                const value = localUrl(style.getPropertyValue(name));
+                values.set(name, value);
+                const base = inherited ? (parent?.get(name) ?? initial) : initial;
+                if (value !== base) {
+                    attributes.push([name, value]);
+                }
+            }
+        }
+        if (html || (element.localName === 'text')) {
+            for (const family of style.fontFamily.split(',')) {
+                families.add(normalizeFamily(family));
+            }
+        }
+        entries.push({ element, attributes });
+        for (const child of element.children) {
+            walk(child, html ? parent : values);
+        }
+    };
+    walk(root, null);
+    for (const entry of entries) {
+        const element = entry.element;
+        if (entry.remove) {
+            element.remove();
+            continue;
+        }
+        for (const attribute of [...element.attributes]) {
+            const name = attribute.name;
+            if ((name === 'class') || (name === 'style') || (name.startsWith('data-') && !EXPORT_KEPT_ATTRIBUTES.has(name))) {
+                element.removeAttribute(name);
+            }
+        }
+        for (const [name, value] of entry.attributes) {
+            element.setAttribute(name, value);
+        }
+    }
+    return families;
+}
+
+async function fontFaceRules() {
+    const result = [];
+    const visit = (rules, base) => {
+        for (const rule of rules) {
+            if (rule instanceof CSSFontFaceRule) {
+                result.push({ rule, base });
+            } else if (rule instanceof CSSImportRule) {
+                try {
+                    if (rule.styleSheet) {
+                        visit(rule.styleSheet.cssRules, rule.styleSheet.href ?? base);
+                    }
+                } catch {
+                }
+            } else if (rule.cssRules) {
+                visit(rule.cssRules, base);
+            }
+        }
+    };
+    for (const sheet of document.styleSheets) {
+        const base = sheet.href ?? document.baseURI;
+        let rules = null;
+        try {
+            rules = sheet.cssRules;
+        } catch {
+            rules = null;
+        }
+        if (rules) {
+            visit(rules, base);
+            continue;
+        }
+        if (!sheet.href) {
+            continue;
+        }
+        try {
+            const response = await fetch(sheet.href, { mode: 'cors' });
+            if (response.ok) {
+                const parsed = new CSSStyleSheet();
+                parsed.replaceSync((await response.text()).replace(/@import[^;]*;/g, ''));
+                visit(parsed.cssRules, sheet.href);
+            }
+        } catch {
+        }
+    }
+    return result;
+}
+
+async function embedFonts(families, cache) {
+    if (families.size === 0) {
+        return '';
+    }
+    const ranges = (value) => (value || 'U+0-10FFFF').replace(/\s+/g, '').toLowerCase();
+    const loaded = new Set();
+    for (const face of document.fonts ?? []) {
+        if (face.status === 'loaded') {
+            loaded.add(`${normalizeFamily(face.family)}|${ranges(face.unicodeRange)}`);
+        }
+    }
+    const faces = [];
+    for (const { rule, base } of await fontFaceRules()) {
+        const family = rule.style.getPropertyValue('font-family');
+        const range = rule.style.getPropertyValue('unicode-range');
+        if (!families.has(normalizeFamily(family)) || !loaded.has(`${normalizeFamily(family)}|${ranges(range)}`)) {
+            continue;
+        }
+        const sources = [...rule.style.getPropertyValue('src').matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*(?:format\(\s*(['"]?)(.*?)\3\s*\))?/g)]
+            .map((match) => ({ url: match[2], format: match[4] ?? '' }));
+        const source = sources.find((x) => x.format === 'woff2') ?? sources[0];
+        const data = source ? await readDataUrl(source.url, base, cache) : null;
+        if (!data) {
+            continue;
+        }
+        const descriptors = ['font-weight', 'font-style', 'font-stretch', 'unicode-range']
+            .map((name) => [name, rule.style.getPropertyValue(name)])
+            .filter(([, value]) => value)
+            .map(([name, value]) => `${name}:${value};`)
+            .join('');
+        faces.push(`@font-face{font-family:${family};src:url(${data})${source.format ? ` format("${source.format}")` : ''};${descriptors}}`);
+    }
+    return faces.join('');
+}
+
+export function canDrawAt(context, x, y) {
+    try {
+        context.fillStyle = '#010203';
+        context.fillRect(x, y, 1, 1);
+        const probe = context.getImageData(x, y, 1, 1).data;
+        context.clearRect(x, y, 1, 1);
+        return (probe[0] === 1) && (probe[1] === 2) && (probe[2] === 3);
+    } catch {
+        return false;
+    }
+}
+
+async function rasterize(text, width, height, options) {
+    const scale = options.scale > 0 ? options.scale : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d');
+    if (!context || (canvas.width !== Math.max(1, Math.round(width * scale))) || (canvas.height !== Math.max(1, Math.round(height * scale)))) {
+        return { tooLarge: true };
+    }
+    if (!canDrawAt(context, canvas.width - 1, canvas.height - 1)) {
+        return { tooLarge: true };
+    }
+    const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+    try {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, `image/${options.format}`, options.quality));
+    return blob ? { blob } : { tooLarge: true };
+}
+
+function returnGhost(ghost, item, from) {
+    const rect = item?.isConnected ? item.getBoundingClientRect() : null;
+    if (!from || !rect || (rect.width === 0) || (rect.height === 0) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        ghost.remove();
+        return;
+    }
+    ghost.hidden = false;
+    const x = rect.left + (rect.width / 2) - from.x;
+    const y = rect.top + (rect.height / 2) - from.y;
+    const animation = ghost.animate([{ translate: '0 0' }, { translate: `${x}px ${y}px` }], { duration: RETURN_DURATION, easing: 'ease-out' });
+    const remove = () => ghost.remove();
+    animation.onfinish = remove;
+    animation.oncancel = remove;
+}
+
+function ghostOf(item) {
+    const ghost = document.createElement('div');
+    ghost.className = 'mussel-diagram-drag-ghost';
+    const source = item.querySelector('svg');
+    const icon = source?.cloneNode(true);
+    if (icon) {
+        copyStyles(source, icon, '.mussel-diagram-palette-shape', ['fill', 'stroke']);
+        copyStyles(source, icon, '.mussel-diagram-icon-light, .mussel-diagram-icon-dark', ['display']);
+        ghost.append(icon);
+    }
+    document.body.append(ghost);
+    return ghost;
+}
+
+function copyStyles(from, to, selector, names) {
+    const copies = to.querySelectorAll(selector);
+    for (const [i, element] of [...from.querySelectorAll(selector)].entries()) {
+        const style = getComputedStyle(element);
+        for (const name of names) {
+            copies[i].style[name] = style[name];
+        }
+    }
+}
+
+function viewAt(x, y) {
+    const root = document.elementFromPoint(x, y)?.closest('.mussel-diagram');
+    return root ? (controllers.get(root) ?? null) : null;
+}
+
+class DiagramController {
+    constructor(root, dotnet, options, table, schema) {
+        this.root = root;
+        this.dotnet = dotnet;
+        this.options = options;
+        this.table = new DiagramTable(table);
+        this.setSchema(schema);
+        this.stage = root.querySelector('.mussel-diagram-stage');
+        this.canvas = root.querySelector('.mussel-diagram-canvas');
+        this.applyOptionClasses();
+        this.viewports = [...root.querySelectorAll('.mussel-diagram-viewport')];
+        this.overlay = root.querySelector('.mussel-diagram-overlay > .mussel-diagram-viewport');
+        this.gridLayer = root.querySelector('.mussel-diagram-grid');
+        this.pagesLayer = root.querySelector('.mussel-diagram-pages');
+        this.measurePages();
+        this.uid = Math.random().toString(36).slice(2, 10);
+        this.layers = {};
+        for (const name of ['candidates', 'guides', 'selection', 'pending', 'preview', 'handles', 'arrows']) {
+            const layer = svg('g', { class: `mussel-diagram-layer-${name}` });
+            this.overlay?.append(layer);
+            this.layers[name] = layer;
+        }
+        this.cover = document.createElement('div');
+        this.cover.className = 'mussel-diagram-cursor';
+        root.append(this.cover);
+        this.view = { x: 0, y: 0, zoom: Math.min(options.maxZoom, Math.max(options.minZoom, 1)) };
+        this.gesture = null;
+        this.pan = null;
+        this.press = null;
+        this.drag = null;
+        this.nudge = null;
+        this.hover = null;
+        this.picker = null;
+        this.marks = [];
+        this.selection = new Set();
+        this.marked = new Map();
+        this.drawnObserver = new MutationObserver(() => this.markSelection());
+        this.watchingDrawn = false;
+        this.commits = Promise.resolve();
+        this.pending = [];
+        this.rejections = 0;
+        this.sentSelection = null;
+        this.selectionSends = 0;
+        this.selectionNumber = 0;
+        this.answerLimit = ANSWER_LIMIT;
+        this.waiting = false;
+        this.reason = null;
+        this.spaceDown = false;
+        this.settleTimer = 0;
+        this.frameRequest = 0;
+        this.drawnZoom = null;
+        this.gridKey = '';
+        this.size = { width: root.clientWidth, height: root.clientHeight };
+        this.labels = new LabelWriter(this.canvas);
+        this.labels.tooltips = options.tooltipEnabled !== false;
+        this.badgeLayer = root.querySelector('.mussel-diagram-badges');
+        this.badges = this.badgeLayer ? new BadgeWriter(this.badgeLayer) : null;
+        this.labels.onLinkLabel = (id) => this.badges?.writeFor(id);
+        this.labels.onFit = (groups) => this.checkFits(groups);
+        this.commandMap = new Map();
+        this.commandNames = new Map();
+        this.editor = null;
+        this.external = null;
+        this.externalFrame = 0;
+        this.paletteTypes = null;
+        this.recentTypes = [];
+        this.selectWhenAdded = null;
+        this.lastPointer = null;
+        this.mac = /Mac|iPhone|iPad/.test(navigator.platform ?? '');
+        this.inFlight = new Set();
+        this.exports = new Map();
+        this.touches = new Map();
+        this.pinch = null;
+        this.commandsInFlight = new Set();
+        this.selectionsInFlight = new Set();
+        this.commandChain = Promise.resolve();
+        this.selectionMark = 0;
+        this.bar = null;
+        this.barBounds = undefined;
+        this.keyMenu = null;
+        this.listeners = [];
+        this.pointerInput = false;
+        this.touchInput = false;
+        this.typed = null;
+        this.compositionEnded = 0;
+        this.sinkPlaced = false;
+        this.sink = this.createSink();
+        root.prepend(this.sink);
+        this.listen(window, 'pointerdown', (e) => {
+            this.pointerInput = true;
+            this.touchInput = e.pointerType === 'touch';
+            this.flushNudge();
+        }, true);
+        this.listen(window, 'keydown', () => {
+            this.pointerInput = false;
+            this.showRing();
+        }, true);
+        this.listen(root, 'wheel', (e) => this.onWheel(e), { passive: false });
+        this.listen(root, 'pointerdown', (e) => this.onPointerDown(e));
+        this.listen(root, 'pointermove', (e) => this.onPointerMove(e));
+        this.listen(root, 'pointerup', (e) => this.onPointerUp(e));
+        this.listen(root, 'pointercancel', (e) => this.onPointerCancel(e));
+        this.listen(root, 'lostpointercapture', (e) => {
+            if (!this.cover.hasPointerCapture(e.pointerId)) {
+                this.onPointerCancel(e);
+            }
+        });
+        this.listen(root, 'pointerleave', (e) => {
+            if (e.pointerType !== 'touch') {
+                this.lastPointer = null;
+                this.clearHover();
+            }
+        });
+        this.listen(root, 'keydown', (e) => this.onKeyDown(e));
+        this.listen(root, 'keyup', (e) => this.onKeyUp(e));
+        this.listen(root, 'mousedown', (e) => {
+            if (!e.target?.closest?.(INPUT_SELECTOR) && !this.bar?.element.contains(e.target) && !this.picker?.element.contains(e.target)) {
+                e.preventDefault();
+            }
+        });
+        this.listen(root, 'focusout', (e) => {
+            if (!root.contains(e.relatedTarget)) {
+                this.setSpace(false);
+                this.flushNudge();
+            }
+        });
+        this.listen(root, 'dblclick', (e) => this.onDoubleClick(e));
+        this.listen(root, 'contextmenu', (e) => this.onContextMenu(e));
+        this.versionObserver = new MutationObserver(() => {
+            this.settlePending();
+            if (this.nudge?.live) {
+                this.placeMoved(this.nudge);
+            }
+            this.barBounds = undefined;
+            this.markSelection();
+            this.placeSelectionBar();
+        });
+        this.versionObserver.observe(root, { attributes: true, attributeFilter: ['data-version'] });
+        this.resizeObserver = new ResizeObserver(() => this.onResize());
+        this.resizeObserver.observe(root);
+        this.connectBar();
+        this.applyView();
+        this.notifyViewport();
+        controllers.set(root, this);
+        this.labels.flushFits();
+    }
+
+    ready() {
+        this.root.dataset.attached = '';
+    }
+
+    createSink() {
+        const sink = document.createElement('textarea');
+        sink.className = 'mussel-diagram-sink mussel-diagram-nowheel';
+        sink.rows = 1;
+        sink.spellcheck = false;
+        sink.readOnly = true;
+        sink.setAttribute('autocomplete', 'off');
+        sink.setAttribute('autocorrect', 'off');
+        sink.setAttribute('autocapitalize', 'off');
+        sink.addEventListener('keydown', (e) => {
+            if (this.editor) {
+                this.onEditorKey(e);
+            }
+        });
+        sink.addEventListener('input', (e) => this.onSinkInput(e));
+        sink.addEventListener('compositionend', () => {
+            this.compositionEnded = performance.now();
+            if (!this.editor) {
+                sink.value = '';
+            }
+        });
+        sink.addEventListener('focus', () => {
+            this.syncSink();
+            this.showRing();
+        });
+        sink.addEventListener('blur', () => {
+            if (this.editor) {
+                this.finishEdit(true);
+            }
+            this.showRing();
+        });
+        return sink;
+    }
+
+    listen(target, type, handler, options) {
+        target.addEventListener(type, handler, options);
+        this.listeners.push(() => target.removeEventListener(type, handler, options));
+    }
+
+    setOptions(options) {
+        const tooltips = options.tooltipEnabled !== false;
+        if (this.labels.tooltips !== tooltips) {
+            this.labels.tooltips = tooltips;
+            this.labels.writeAll(true);
+        }
+        const bounds = this.options.panBounds;
+        this.options = options;
+        this.connectBar();
+        this.syncSink();
+        this.applyDetail();
+        const zoom = this.view.zoom * (this.gesture?.k ?? 1);
+        if ((zoom < options.minZoom) || (zoom > options.maxZoom)) {
+            this.foldGesture();
+            const center = this.toWorld(this.centerPoint());
+            this.setView(this.view.zoom, center.x, center.y);
+        } else if (!sameBounds(bounds, options.panBounds)) {
+            const view = this.view;
+            this.foldGesture();
+            this.applyView();
+            if (this.view !== view) {
+                this.notifyViewport();
+            }
+        }
+        if (this.panTool()) {
+            this.clearHover();
+        }
+        this.applyOptionClasses();
+        this.gridKey = '';
+        this.updateGrid();
+        this.updatePages();
+        this.drawSelection();
+    }
+
+    applyOptionClasses() {
+        const options = this.options;
+        this.canvas?.style.setProperty('--mussel-diagram-link-hit-width', String(options.linkHitWidth ?? 10));
+        this.canvas?.classList.toggle('mussel-diagram-no-move', !options.moveEnabled || this.panTool());
+        this.canvas?.classList.toggle('mussel-diagram-no-connect', !options.connectEnabled || this.panTool());
+        this.canvas?.classList.toggle('mussel-diagram-pan-drag', (options.backgroundDrag === 'pan') && options.panEnabled);
+        this.canvas?.classList.toggle('mussel-diagram-pan-tool', this.panTool() && options.panEnabled);
+        this.canvas?.classList.toggle('mussel-diagram-connect-tool', this.connectTool() && options.connectEnabled);
+    }
+
+    panTool() {
+        return this.options.tool === 'pan';
+    }
+
+    connectTool() {
+        return this.options.tool === 'connect';
+    }
+
+    applyDetail() {
+        this.stage?.classList.toggle('mussel-diagram-low-detail', this.view.zoom < this.options.detailZoom);
+    }
+
+    setNotAllowed(on) {
+        this.root.classList.toggle('mussel-diagram-not-allowed', on);
+    }
+
+    setSchema(schema) {
+        const first = (list) => {
+            const map = new Map();
+            for (const item of list) {
+                if (!map.has(item.name)) {
+                    map.set(item.name, item);
+                }
+            }
+            return map;
+        };
+        this.schema = {
+            list: schema.types,
+            types: first(schema.types),
+            linkTypes: first(schema.linkTypes),
+            order: new Map((schema.order ?? []).map((name, i) => [name, i])),
+            defaultLinkType: schema.defaultLinkType ?? schema.linkTypes[0]?.name ?? null,
+            reasons: schema.reasons ?? {},
+            texts: schema.texts ?? { searchPlaceholder: '', noMatches: '' },
+        };
+        this.wantedIcons = new Set();
+    }
+
+    wantIcons(ids) {
+        const fresh = ids.filter((id) => id && !this.wantedIcons.has(id));
+        if ((fresh.length === 0) || !this.dotnet) {
+            return;
+        }
+        for (const id of fresh) {
+            this.wantedIcons.add(id);
+        }
+        this.dotnet.invokeMethodAsync('WantIcons', fresh).catch(() => { });
+    }
+
+    checkFits(groups) {
+        if (!this.dotnet) {
+            return;
+        }
+        const ids = [];
+        const widths = [];
+        const heights = [];
+        for (const group of groups) {
+            const id = group.getAttribute('data-id');
+            if (!group.isConnected || !id || !group.hasAttribute('data-fit') || this.pending.some((entry) => entry.fitId === id)) {
+                continue;
+            }
+            const size = this.fitSize(group, null);
+            const [width, height] = group.getAttribute('data-fit').split(' ').map(Number);
+            if ((Math.abs(size.width - width) < 0.5) && (Math.abs(size.height - height) < 0.5)) {
+                continue;
+            }
+            ids.push(id);
+            widths.push(size.width);
+            heights.push(size.height);
+        }
+        if (ids.length > 0) {
+            this.track(this.answered(this.dotnet.invokeMethodAsync('FitContentAsync', ids, widths, heights)).catch(() => { }));
+        }
+    }
+
+    fitSize(group, override) {
+        const type = this.schema.types.get(group.getAttribute('data-type'));
+        const outside = new Set((type?.slots ?? []).filter((slot) => slot.outside).map((slot) => slot.name));
+        const labels = [];
+        for (const label of group.querySelectorAll(':scope > .mussel-diagram-label')) {
+            if (outside.has(label.getAttribute('data-slot'))) {
+                continue;
+            }
+            const { width, lines, size } = this.labels.measure(label, override?.label === label ? override.text : (label.getAttribute('data-label') ?? ''));
+            labels.push({ row: label.getAttribute('data-valign') ?? 'middle', column: label.getAttribute('text-anchor') ?? 'middle', width, height: lines * LINE_HEIGHT * size });
+        }
+        return contentSize(labels, LABEL_PADDING, type?.minW ?? 0, type?.minH ?? 0);
+    }
+
+    setTable(table, replaced) {
+        if (replaced) {
+            this.cancelDrag(true);
+            this.cancelNudge();
+            this.loseExternal();
+            this.closePicker();
+            if (this.editor) {
+                this.closeEditor();
+                this.focusRoot();
+            }
+        }
+        if (replaced && (this.pending.length > 0)) {
+            this.revertFrom(this.pending[0]);
+        }
+        this.table.set(table);
+        this.pruneSelection();
+        this.afterTableChange();
+    }
+
+    applyChanges(changes) {
+        this.table.apply(changes);
+        this.pruneSelection();
+        this.afterTableChange();
+    }
+
+    afterTableChange() {
+        this.measurePages();
+        this.updatePages();
+        if (this.editor && !this.table.boxes.has(this.editor.id) && !this.table.links.has(this.editor.id)) {
+            this.closeEditor();
+        }
+        this.placeEditor();
+        this.syncSink();
+        const drag = this.drag;
+        if (drag && this.dragLost(drag)) {
+            if ((drag.kind === 'connect') || (drag.kind === 'reconnect')) {
+                this.cancelDrag(true);
+            } else {
+                this.rebaseDrag(drag);
+            }
+        }
+        const nudge = this.nudge;
+        if (nudge) {
+            if (this.dragLost(nudge)) {
+                this.cancelNudge();
+            } else if (this.dragSetsChanged(nudge)) {
+                this.flushNudge();
+            } else {
+                this.rebaseNudge();
+            }
+        }
+        if (this.awaitedSelection?.size) {
+            let added = false;
+            for (const id of [...this.awaitedSelection]) {
+                if (this.table.boxes.has(id) || this.table.links.has(id)) {
+                    this.awaitedSelection.delete(id);
+                    this.selection.add(id);
+                    added = true;
+                }
+            }
+            if (added) {
+                this.drawSelection();
+            }
+        }
+        const placed = this.selectWhenAdded;
+        if (placed && (this.table.boxes.has(placed.id) || this.table.links.has(placed.id))) {
+            this.selectWhenAdded = null;
+            this.selectNew(placed.id, placed.sends);
+        }
+    }
+
+    reasonText(kind) {
+        return this.schema.reasons[kind] ?? kind;
+    }
+
+    point(event) {
+        const rect = this.root.getBoundingClientRect();
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    }
+
+    toWorld(point) {
+        return { x: (point.x - this.view.x) / this.view.zoom, y: (point.y - this.view.y) / this.view.zoom };
+    }
+
+    visibleArea() {
+        const { x, y, zoom } = this.view;
+        return { x: -x / zoom, y: -y / zoom, w: this.size.width / zoom, h: this.size.height / zoom };
+    }
+
+    element(id) {
+        return this.canvas.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    }
+
+    applyView() {
+        this.view = limitView(this.view, this.size.width, this.size.height, this.options.panBounds);
+        const { x, y, zoom } = this.view;
+        const transform = `translate(${x},${y}) scale(${zoom})`;
+        for (const viewport of this.viewports) {
+            viewport.setAttribute('transform', transform);
+        }
+        this.applyDetail();
+        this.updateGrid();
+        this.updatePages();
+        if (this.drawnZoom !== zoom) {
+            this.drawSelection();
+        }
+        this.placeEditor();
+        this.placeSelectionBar();
+    }
+
+    updateGrid() {
+        if (!this.gridLayer) {
+            return;
+        }
+        if (!this.options.gridVisible || !(this.options.gridSize > 0)) {
+            if (this.gridKey !== 'off') {
+                this.gridLayer.replaceChildren();
+                this.gridKey = 'off';
+            }
+            return;
+        }
+        const zoom = this.view.zoom;
+        let spacing = this.options.gridSize;
+        while (spacing * zoom < GRID_MINIMUM) {
+            spacing *= 2;
+        }
+        const { gridStyle, gridMajorInterval, gridMajorLineWidth } = this.options;
+        const key = `${gridStyle}:${spacing}:${zoom}:${gridMajorInterval}:${gridMajorLineWidth}`;
+        if (key !== this.gridKey) {
+            this.gridKey = key;
+            const id = `mussel-diagram-${this.uid}-grid`;
+            const tile = gridTile(gridStyle, spacing, zoom, gridMajorInterval, gridMajorLineWidth);
+            const pattern = svg('pattern', { id, x: tile.offset, y: tile.offset, width: tile.size, height: tile.size, patternUnits: 'userSpaceOnUse' });
+            for (const { tag, ...attributes } of tile.shapes) {
+                pattern.append(svg(tag, attributes));
+            }
+            this.gridRect = svg('rect', { class: 'mussel-diagram-grid-fill', fill: `url(#${id})` });
+            this.gridLayer.replaceChildren(pattern, this.gridRect);
+        }
+        const area = this.visibleArea();
+        this.gridRect.setAttribute('x', String(area.x));
+        this.gridRect.setAttribute('y', String(area.y));
+        this.gridRect.setAttribute('width', String(area.w));
+        this.gridRect.setAttribute('height', String(area.h));
+    }
+
+    measurePages() {
+        let left = Infinity;
+        let top = Infinity;
+        let right = -Infinity;
+        let bottom = -Infinity;
+        for (const box of this.table.boxes.values()) {
+            left = Math.min(left, box.x);
+            top = Math.min(top, box.y);
+            right = Math.max(right, box.x + box.w);
+            bottom = Math.max(bottom, box.y + box.h);
+        }
+        this.pageExtent = { left, top, right, bottom };
+    }
+
+    updatePages() {
+        const layer = this.pagesLayer;
+        if (!layer) {
+            return;
+        }
+        const page = this.options.pageSize;
+        if (!page) {
+            layer.replaceChildren();
+            return;
+        }
+        let path = layer.firstElementChild;
+        if (!path) {
+            path = svg('path', {});
+            layer.append(path);
+        }
+        const period = dashPeriod(getComputedStyle(path).strokeDasharray);
+        path.setAttribute('d', pagePath(this.pageExtent, page, this.visibleArea(), this.view.zoom, period));
+    }
+
+    notifyViewport() {
+        const { x, y, zoom } = this.view;
+        this.dotnet?.invokeMethodAsync('OnViewportChanged', zoom, x, y, this.size.width, this.size.height).catch(() => { });
+    }
+
+    setView(zoom, centerX, centerY) {
+        this.foldGesture();
+        const limited = Math.min(this.options.maxZoom, Math.max(this.options.minZoom, zoom));
+        this.view = { zoom: limited, x: (this.size.width / 2) - (centerX * limited), y: (this.size.height / 2) - (centerY * limited) };
+        this.applyView();
+        this.notifyViewport();
+    }
+
+    fit(bounds, margin) {
+        this.fitTo(this.drawnBounds(bounds), margin);
+    }
+
+    fitTo(bounds, margin) {
+        this.foldGesture();
+        this.view = fitView(bounds, this.size.width, this.size.height, margin, this.options.minZoom, this.options.maxZoom);
+        this.applyView();
+        this.notifyViewport();
+    }
+
+    drawnBounds(bounds) {
+        let left = bounds.x;
+        let top = bounds.y;
+        let right = bounds.x + bounds.width;
+        let bottom = bounds.y + bounds.height;
+        const layers = this.canvas?.querySelectorAll(':scope > .mussel-diagram-viewport > :is(.mussel-diagram-groups, .mussel-diagram-overlay-groups, .mussel-diagram-links, .mussel-diagram-nodes, .mussel-diagram-badges)') ?? [];
+        for (const layer of layers) {
+            const box = layer.getBBox();
+            if ((box.width > 0) || (box.height > 0)) {
+                left = Math.min(left, box.x);
+                top = Math.min(top, box.y);
+                right = Math.max(right, box.x + box.width);
+                bottom = Math.max(bottom, box.y + box.height);
+            }
+        }
+        return { x: left, y: top, width: right - left, height: bottom - top };
+    }
+
+    onWheel(event) {
+        if (event.target.closest?.('.mussel-diagram-nowheel, .mussel-diagram-picker')) {
+            return;
+        }
+        const action = wheelAction(event, this.options);
+        if (!action) {
+            return;
+        }
+        event.preventDefault();
+        const delta = wheelDelta(event, this.size.height);
+        if (action === 'zoom') {
+            this.zoomBy(Math.exp(-delta.y * WHEEL_ZOOM_RATE), this.point(event));
+            if (this.drag || this.press || this.pan || this.external) {
+                this.foldGesture(false);
+            }
+        } else {
+            this.foldGesture();
+            const dx = event.shiftKey && (delta.x === 0) ? delta.y : delta.x;
+            const dy = event.shiftKey && (delta.x === 0) ? 0 : delta.y;
+            this.view = { ...this.view, x: this.view.x - dx, y: this.view.y - dy };
+            this.applyView();
+        }
+        this.scheduleSettle();
+    }
+
+    zoomBy(factor, point) {
+        const gesture = this.gesture ?? { k: 1, x: 0, y: 0 };
+        const allowed = limitFactor(this.view.zoom * gesture.k, factor, this.options.minZoom, this.options.maxZoom);
+        this.gesture = this.limitGesture({
+            k: gesture.k * allowed,
+            x: point.x - ((point.x - gesture.x) * allowed),
+            y: point.y - ((point.y - gesture.y) * allowed),
+            point,
+        });
+        this.stage.style.transform =`matrix(${this.gesture.k},0,0,${this.gesture.k},${this.gesture.x},${this.gesture.y})`;
+        this.placeSelectionBar();
+    }
+
+    limitGesture(gesture) {
+        const view = { zoom: this.view.zoom * gesture.k, x: (this.view.x * gesture.k) + gesture.x, y: (this.view.y * gesture.k) + gesture.y };
+        const limited = limitView(view, this.size.width, this.size.height, this.options.panBounds);
+        return limited === view ? gesture : { ...gesture, x: limited.x - (this.view.x * gesture.k), y: limited.y - (this.view.y * gesture.k) };
+    }
+
+    foldGesture(round = true) {
+        if (!this.gesture) {
+            if (round && this.unrounded) {
+                this.view = roundZoom(this.view, this.unrounded, this.options.minZoom, this.options.maxZoom);
+                this.unrounded = null;
+                this.applyView();
+            }
+            return;
+        }
+        const { k, x, y, point } = this.gesture;
+        this.gesture = null;
+        const view = { zoom: this.view.zoom * k, x: (this.view.x * k) + x, y: (this.view.y * k) + y };
+        this.view = round ? roundZoom(view, point, this.options.minZoom, this.options.maxZoom) : view;
+        this.unrounded = round ? null : point;
+        this.stage.style.transform = '';
+        this.applyView();
+    }
+
+    scheduleSettle() {
+        clearTimeout(this.settleTimer);
+        this.settleTimer = setTimeout(() => this.settle(), SETTLE_DELAY);
+    }
+
+    settle() {
+        clearTimeout(this.settleTimer);
+        this.foldGesture();
+        this.notifyViewport();
+    }
+
+    hit(event) {
+        if (!this.canvas.contains(event.target)) {
+            return null;
+        }
+        const badge = event.target.closest('.mussel-diagram-badge');
+        if (badge) {
+            const id = badge.parentElement?.getAttribute('data-for');
+            const box = this.table.boxes.has(id);
+            if (!box && !this.table.links.has(id)) {
+                return null;
+            }
+            return badge.hasAttribute('data-clickable') ? { kind: 'badge', id, index: Number(badge.getAttribute('data-index')) } : { kind: 'element', id, box };
+        }
+        const collapse = event.target.closest('.mussel-diagram-collapse');
+        if (collapse) {
+            const id = collapse.parentElement?.getAttribute('data-id');
+            if (this.table.boxes.has(id)) {
+                return { kind: 'collapse', id };
+            }
+        }
+        const target = event.target.closest(ELEMENT_SELECTOR);
+        if (!target || !this.canvas.contains(target)) {
+            return null;
+        }
+        const id = target.getAttribute('data-id');
+        if (this.table.boxes.has(id)) {
+            return { kind: 'element', id, box: true };
+        }
+        if (!this.table.links.has(id)) {
+            return null;
+        }
+        const label = event.target.closest('.mussel-diagram-link-label');
+        return (label && target.contains(label)) ? { kind: 'element', id, box: false, label } : { kind: 'element', id, box: false };
+    }
+
+    pressTarget(event) {
+        const target = event.target;
+        if (this.overlay?.contains(target)) {
+            const handle = target.closest('[data-handle]');
+            if (handle) {
+                return { kind: 'handle', id: handle.getAttribute('data-id'), handle: handle.getAttribute('data-handle') };
+            }
+            const end = target.closest('[data-end]');
+            if (end) {
+                return { kind: 'end', id: end.getAttribute('data-id'), side: end.getAttribute('data-end') };
+            }
+            const arrow = target.closest('[data-arrow]');
+            if (arrow) {
+                return { kind: 'arrow', id: arrow.getAttribute('data-id'), side: arrow.getAttribute('data-arrow') };
+            }
+        }
+        const port = target.closest?.('.mussel-diagram-port');
+        if (port && this.canvas.contains(port) && this.options.connectEnabled && !this.panTool()) {
+            const id = port.closest(ELEMENT_SELECTOR)?.getAttribute('data-id');
+            const box = this.table.boxes.get(id);
+            const definition = findPort(box, port.getAttribute('data-port'));
+            const full = ((definition?.max ?? null) !== null) && (linksAt(this.table, id, definition.id, null) >= definition.max);
+            if (box?.connectable && definition && (definition.direction !== 'in') && !full) {
+                return { kind: 'port', id, port: definition.id };
+            }
+        }
+        return this.hit(event) ?? { kind: 'background' };
+    }
+
+    onPointerDown(event) {
+        if (this.bar?.element.contains(event.target)) {
+            return;
+        }
+        this.hideReason();
+        if (this.picker) {
+            if (this.picker.element.contains(event.target)) {
+                return;
+            }
+            this.closePicker();
+        }
+        if (this.editor?.input.contains(event.target)) {
+            return;
+        }
+        const defer = Boolean(this.editor) && this.mayPanWhileEditing(event);
+        if (!defer) {
+            this.focusRoot();
+        } else if (event.pointerType !== 'touch') {
+            event.preventDefault();
+        }
+        if (event.pointerType === 'touch') {
+            this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (this.touches.size > 1) {
+                this.startPinch(event);
+                return;
+            }
+        }
+        const pressed = event.target === this.cover ? this.underCover(event) : event.target;
+        if (pressed?.closest?.(NO_DRAG_SELECTOR)) {
+            return;
+        }
+        const panButton = (event.button === 1) || ((event.button === 0) && this.spaceDown);
+        if (panButton) {
+            if (this.options.panEnabled) {
+                event.preventDefault();
+                this.foldGesture();
+                this.root.setPointerCapture(event.pointerId);
+                this.pan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+                this.root.classList.add('mussel-diagram-panning');
+                this.captureCover(event.pointerId);
+            }
+            return;
+        }
+        if ((event.button !== 0) || this.press || this.drag) {
+            return;
+        }
+        this.root.setPointerCapture(event.pointerId);
+        this.foldGesture();
+        const point = this.point(event);
+        this.press = {
+            pointerId: event.pointerId,
+            hit: this.pressTarget(event),
+            x: event.clientX,
+            y: event.clientY,
+            point,
+            world: this.toWorld(point),
+            toggle: event.shiftKey || event.ctrlKey || event.metaKey,
+            shift: event.shiftKey,
+            keys: { shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey },
+            threshold: event.pointerType === 'touch' ? TOUCH_THRESHOLD : MOUSE_THRESHOLD,
+            touch: event.pointerType === 'touch',
+            focus: defer,
+        };
+        if (this.press.touch) {
+            const press = this.press;
+            press.timer = setTimeout(() => this.longPress(press), LONG_PRESS_DELAY);
+        }
+    }
+
+    onPointerMove(event) {
+        this.lastPointer = this.point(event);
+        if (this.touches.has(event.pointerId)) {
+            this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (this.pinch) {
+                this.updatePinch();
+                return;
+            }
+        }
+        if (this.pan?.pointerId === event.pointerId) {
+            this.panTo(event);
+            return;
+        }
+        if (this.press?.pointerId !== event.pointerId) {
+            if (this.bar?.element.contains(event.target)) {
+                this.clearHover();
+            } else if (!this.press && !this.drag && !this.pan) {
+                this.updateHover(event);
+            }
+            return;
+        }
+        if (!this.drag) {
+            const press = this.press;
+            const distance = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+            if (distance < press.threshold) {
+                return;
+            }
+            clearTimeout(press.timer);
+            if (press.consumed) {
+                return;
+            }
+            if (this.panTool()) {
+                this.press = null;
+                if (press.touch) {
+                    this.startPan(event);
+                } else if (this.startPan(event, press)) {
+                    this.panTo(event);
+                }
+                return;
+            }
+            if (press.touch && (press.hit.kind === 'background') && !press.long) {
+                this.press = null;
+                this.startPan(event);
+                return;
+            }
+            if (!press.touch && (press.hit.kind === 'background') && (this.options.backgroundDrag !== 'boxSelect')) {
+                this.press = null;
+                if ((this.options.backgroundDrag === 'pan') && this.startPan(event, press)) {
+                    this.panTo(event);
+                }
+                return;
+            }
+            this.focusPressed(press);
+            if (!this.startDrag(press)) {
+                return;
+            }
+            this.clearHover();
+        }
+        this.drag.point = this.point(event);
+        this.drag.alt = event.altKey;
+        this.drag.shift = event.shiftKey;
+        this.requestFrame();
+    }
+
+    onPointerUp(event) {
+        if (this.touches.delete(event.pointerId) && this.pinch) {
+            if (this.touches.size < 2) {
+                this.endPinch();
+            }
+            return;
+        }
+        if (this.pan?.pointerId === event.pointerId) {
+            this.endPan();
+            return;
+        }
+        if (this.press?.pointerId !== event.pointerId) {
+            return;
+        }
+        const press = this.press;
+        this.press = null;
+        clearTimeout(press.timer);
+        if (this.drag) {
+            this.drag.point = this.point(event);
+            this.drag.alt = event.altKey;
+            this.drag.shift = event.shiftKey;
+            this.finishDrag();
+        } else if (!press.consumed) {
+            this.focusPressed(press);
+            if (press.long && (press.hit.kind === 'background') && this.options.contextMenu && this.dotnet) {
+                if (this.options.selectionEnabled) {
+                    this.setSelection([]);
+                }
+                this.requestMenu(null, { x: press.x, y: press.y }, 'touch');
+                return;
+            }
+            this.click(press);
+            this.notifyClick(press, false);
+        }
+    }
+
+    onPointerCancel(event) {
+        if (this.touches.delete(event.pointerId) && this.pinch) {
+            if (this.touches.size < 2) {
+                this.endPinch();
+            }
+            return;
+        }
+        if (this.pan?.pointerId === event.pointerId) {
+            this.endPan();
+        }
+        if (this.press?.pointerId === event.pointerId) {
+            clearTimeout(this.press.timer);
+            this.press = null;
+            this.cancelDrag();
+        }
+    }
+
+    mayPanWhileEditing(event) {
+        if ((event.button === 1) || (event.pointerType === 'touch')) {
+            return true;
+        }
+        return (event.button === 0) && this.options.panEnabled && (this.panTool() || ((this.options.backgroundDrag === 'pan') && (this.pressTarget(event).kind === 'background')));
+    }
+
+    focusPressed(press) {
+        if (press.focus) {
+            press.focus = false;
+            this.focusRoot();
+        }
+    }
+
+    startPan(event, from = null) {
+        if (!this.options.panEnabled) {
+            return false;
+        }
+        this.foldGesture();
+        this.pan = { pointerId: event.pointerId, x: from?.x ?? event.clientX, y: from?.y ?? event.clientY };
+        this.root.classList.add('mussel-diagram-panning');
+        this.captureCover(event.pointerId);
+        return true;
+    }
+
+    captureCover(pointerId) {
+        if (this.root.hasPointerCapture(pointerId)) {
+            this.cover.setPointerCapture(pointerId);
+        }
+    }
+
+    underCover(event) {
+        return document.elementsFromPoint(event.clientX, event.clientY).find((e) => e !== this.cover) ?? null;
+    }
+
+    endPan() {
+        this.pan = null;
+        this.root.classList.remove('mussel-diagram-panning');
+        this.settle();
+    }
+
+    panTo(event) {
+        this.view = { ...this.view, x: this.view.x + (event.clientX - this.pan.x), y: this.view.y + (event.clientY - this.pan.y) };
+        this.pan.x = event.clientX;
+        this.pan.y = event.clientY;
+        this.applyView();
+    }
+
+    longPress(press) {
+        if ((this.press !== press) || this.drag || this.panTool()) {
+            return;
+        }
+        press.long = true;
+        const hit = press.hit;
+        if ((hit.kind !== 'element') || !this.options.selectionEnabled) {
+            return;
+        }
+        const selectable = hit.box ? this.table.boxes.get(hit.id)?.selectable : this.table.links.get(hit.id)?.selectable;
+        if (!selectable) {
+            return;
+        }
+        press.consumed = true;
+        this.focusPressed(press);
+        const next = new Set(this.selection);
+        if (next.has(hit.id)) {
+            next.delete(hit.id);
+        } else {
+            next.add(hit.id);
+        }
+        this.setSelection([...next]);
+    }
+
+    startPinch(event) {
+        if (this.pinch) {
+            return;
+        }
+        this.root.setPointerCapture(event.pointerId);
+        if (this.press) {
+            clearTimeout(this.press.timer);
+            this.press = null;
+        }
+        if (this.drag) {
+            this.cancelDrag();
+        }
+        if (this.pan) {
+            this.pan = null;
+            this.root.classList.remove('mussel-diagram-panning');
+        }
+        this.foldGesture();
+        const [first, second] = [...this.touches.values()];
+        const rect = this.root.getBoundingClientRect();
+        this.pinch = {
+            ids: [...this.touches.keys()].slice(0, 2),
+            distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
+            mid: { x: ((first.x + second.x) / 2) - rect.left, y: ((first.y + second.y) / 2) - rect.top },
+            rect,
+        };
+    }
+
+    updatePinch() {
+        const pinch = this.pinch;
+        const first = this.touches.get(pinch.ids[0]);
+        const second = this.touches.get(pinch.ids[1]);
+        if (!first || !second) {
+            return;
+        }
+        const mid = { x: ((first.x + second.x) / 2) - pinch.rect.left, y: ((first.y + second.y) / 2) - pinch.rect.top };
+        const factor = Math.hypot(second.x - first.x, second.y - first.y) / pinch.distance;
+        const k = this.options.zoomEnabled ? limitFactor(this.view.zoom, factor, this.options.minZoom, this.options.maxZoom) : 1;
+        const to = this.options.panEnabled ? mid : pinch.mid;
+        this.gesture = this.limitGesture({ k, x: to.x - (pinch.mid.x * k), y: to.y - (pinch.mid.y * k), point: to });
+        this.stage.style.transform = `matrix(${k},0,0,${k},${this.gesture.x},${this.gesture.y})`;
+        this.placeSelectionBar();
+    }
+
+    endPinch() {
+        this.pinch = null;
+        this.settle();
+        const rest = [...this.touches][0];
+        if (rest && this.options.panEnabled) {
+            this.pan = { pointerId: rest[0], x: rest[1].x, y: rest[1].y };
+            this.root.classList.add('mussel-diagram-panning');
+        }
+    }
+
+    onContextMenu(event) {
+        if (this.press?.touch || this.pinch || (this.touches.size > 0) || (event.pointerType === 'touch')) {
+            event.preventDefault();
+            return;
+        }
+        const target = event.target;
+        if (!this.options.contextMenu || !this.dotnet || this.bar?.element.contains(target) || this.picker?.element.contains(target) || (!this.isSurface(target) && target?.closest?.(INPUT_SELECTOR))) {
+            return;
+        }
+        event.preventDefault();
+        if (this.drag || this.pan || this.external || (target === this.cover)) {
+            return;
+        }
+        if (this.press) {
+            clearTimeout(this.press.timer);
+            this.press = null;
+        }
+        const hit = this.pressTarget(event);
+        const id = hit.kind === 'background' ? null : hit.id;
+        if (this.options.selectionEnabled) {
+            const selectable = (id !== null) && (this.table.boxes.get(id) ?? this.table.links.get(id))?.selectable;
+            if (!selectable) {
+                this.setSelection([]);
+            } else if (!this.selection.has(id)) {
+                this.setSelection([id]);
+            }
+        }
+        this.requestMenu(id, { x: event.clientX, y: event.clientY }, event.pointerType === 'pen' ? 'pen' : 'mouse');
+    }
+
+    swallowKeyMenu() {
+        this.releaseKeyMenu();
+        const swallow = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.releaseKeyMenu();
+        };
+        document.addEventListener('contextmenu', swallow, true);
+        this.keyMenu = { swallow, timer: setTimeout(() => this.releaseKeyMenu(), KEY_MENU_WINDOW) };
+    }
+
+    releaseKeyMenu() {
+        const keyMenu = this.keyMenu;
+        if (!keyMenu) {
+            return;
+        }
+        this.keyMenu = null;
+        clearTimeout(keyMenu.timer);
+        document.removeEventListener('contextmenu', keyMenu.swallow, true);
+    }
+
+    requestMenu(id, client, input) {
+        this.foldGesture();
+        const origin = this.root.getBoundingClientRect();
+        this.sendMenu(id, this.toWorld({ x: client.x - origin.left, y: client.y - origin.top }), { left: client.x, top: client.y, width: 0, height: 0 }, input);
+    }
+
+    requestKeyMenu() {
+        this.foldGesture();
+        const origin = this.root.getBoundingClientRect();
+        const bounds = this.selection.size > 0 ? this.selectionBounds() : null;
+        if (bounds) {
+            const visible = clipRect(screenRect(bounds, this.view, null), this.size);
+            const center = this.centerPoint();
+            const anchor = visible
+                ? { left: origin.left + visible.left, top: origin.top + visible.top, width: visible.right - visible.left, height: visible.bottom - visible.top }
+                : { left: origin.left + center.x, top: origin.top + center.y, width: 0, height: 0 };
+            this.sendMenu(null, { x: bounds.x + (bounds.w / 2), y: bounds.y + (bounds.h / 2) }, anchor, 'keyboard');
+            return;
+        }
+        const point = this.pointerInView() ?? this.centerPoint();
+        this.sendMenu(null, this.toWorld(point), { left: origin.left + point.x, top: origin.top + point.y, width: 0, height: 0 }, 'keyboard');
+    }
+
+    sendMenu(id, world, anchor, input) {
+        const selection = this.selectionArgument();
+        this.selectionNumber++;
+        this.answered(this.dotnet.invokeMethodAsync('OnContextMenuAsync', id, selection, this.selectionNumber, world.x, world.y, anchor.left, anchor.top, anchor.width, anchor.height, input)).catch(() => {
+            this.sentSelection = null;
+        });
+    }
+
+    selectionBounds() {
+        if (this.barBounds === undefined) {
+            this.barBounds = this.measureSelection();
+        }
+        return this.barBounds;
+    }
+
+    measureSelection() {
+        let left = Number.POSITIVE_INFINITY;
+        let top = Number.POSITIVE_INFINITY;
+        let right = Number.NEGATIVE_INFINITY;
+        let bottom = Number.NEGATIVE_INFINITY;
+        const include = (x, y, w, h) => {
+            left = Math.min(left, x);
+            top = Math.min(top, y);
+            right = Math.max(right, x + w);
+            bottom = Math.max(bottom, y + h);
+        };
+        for (const id of this.selection) {
+            const box = this.table.boxes.get(id);
+            if (box) {
+                include(box.x, box.y, box.w, box.h);
+                continue;
+            }
+            if (!this.table.links.has(id)) {
+                continue;
+            }
+            const known = this.marked.get(id);
+            const element = known?.isConnected ? known : this.element(id);
+            const points = routePoints(element?.querySelector('.mussel-diagram-link-line')?.getAttribute('d'));
+            if (points.length > 0) {
+                for (const point of points) {
+                    include(point.x, point.y, 0, 0);
+                }
+                continue;
+            }
+            const ends = elementBounds(this.table, [id]);
+            if (ends) {
+                include(ends.x, ends.y, ends.width, ends.height);
+            }
+        }
+        return left <= right ? { x: left, y: top, w: right - left, h: bottom - top } : null;
+    }
+
+    connectBar() {
+        const element = this.options.selectionBar ? this.root.querySelector(':scope > .mussel-diagram-selection-bar') : null;
+        if (element === (this.bar?.element ?? null)) {
+            return;
+        }
+        this.disconnectBar();
+        if (!element) {
+            return;
+        }
+        const bar = { element, width: 0, height: 0, shown: false, transform: '', mutations: null, sizes: null };
+        bar.mutations = new MutationObserver(() => this.placeSelectionBar());
+        bar.mutations.observe(element, { attributes: true, attributeFilter: ['data-selection'], childList: true, subtree: true });
+        bar.sizes = new ResizeObserver((entries) => {
+            const size = entries[entries.length - 1].borderBoxSize?.[0];
+            bar.width = size ? size.inlineSize : element.offsetWidth;
+            bar.height = size ? size.blockSize : element.offsetHeight;
+            this.placeSelectionBar();
+        });
+        bar.sizes.observe(element);
+        this.bar = bar;
+    }
+
+    disconnectBar() {
+        const bar = this.bar;
+        if (!bar) {
+            return;
+        }
+        this.bar = null;
+        bar.mutations.disconnect();
+        bar.sizes.disconnect();
+        bar.element.style.transform = '';
+        bar.element.style.visibility = '';
+    }
+
+    placeSelectionBar() {
+        if (this.options.selectionBar && !this.bar?.element.isConnected) {
+            this.connectBar();
+        }
+        const bar = this.bar;
+        if (!bar) {
+            return;
+        }
+        const ready = (bar.width > 0) && (bar.height > 0) && (Number(bar.element.getAttribute('data-selection')) >= this.selectionMark);
+        const idle = !this.drag && !this.nudge && !this.editor && !this.picker && !this.external;
+        const bounds = ready && idle && (this.selection.size > 0) ? this.selectionBounds() : null;
+        const rect = bounds ? screenRect(bounds, this.view, this.gesture) : null;
+        const shown = Boolean(rect) && (clipRect(rect, this.size) !== null);
+        if (shown) {
+            const { left, top } = barPlacement(rect, bar.width, bar.height, this.size);
+            const transform = `translate(${left}px,${top}px)`;
+            if (bar.transform !== transform) {
+                bar.transform = transform;
+                bar.element.style.transform = transform;
+            }
+        }
+        if (bar.shown !== shown) {
+            bar.shown = shown;
+            bar.element.style.visibility = shown ? 'visible' : '';
+        }
+    }
+
+    click(press) {
+        const hit = press.hit;
+        if (press.touch && (hit.kind !== 'arrow')) {
+            this.clearHover();
+        }
+        if (hit.kind === 'badge') {
+            if (this.dotnet) {
+                this.track(this.answered(this.dotnet.invokeMethodAsync('OnBadgeClickedAsync', hit.id, hit.index)).catch(() => { }));
+            }
+            return;
+        }
+        if (hit.kind === 'collapse') {
+            if (this.dotnet) {
+                this.track(this.answered(this.dotnet.invokeMethodAsync('ToggleCollapseAsync', hit.id)).catch(() => { }));
+            }
+            return;
+        }
+        if (this.panTool()) {
+            return;
+        }
+        if ((hit.kind === 'port') || (hit.kind === 'arrow')) {
+            const box = this.table.boxes.get(hit.id);
+            const port = findPort(box, hit.port);
+            const side = hit.kind === 'arrow' ? hit.side : port?.side;
+            if (box && side) {
+                this.openPicker({ element: hit.id, port: hit.port ?? null }, { kind: 'beside', box, side, port }, press.point);
+            }
+            return;
+        }
+        if ((hit.kind === 'handle') || (hit.kind === 'end') || !this.options.selectionEnabled) {
+            return;
+        }
+        const selectable = (hit.kind === 'element') && (hit.box ? this.table.boxes.get(hit.id)?.selectable : this.table.links.get(hit.id)?.selectable);
+        if (!selectable) {
+            if (!press.toggle) {
+                this.setSelection([]);
+            }
+            return;
+        }
+        if (press.toggle) {
+            const next = new Set(this.selection);
+            if (next.has(hit.id)) {
+                next.delete(hit.id);
+            } else {
+                next.add(hit.id);
+            }
+            this.setSelection([...next]);
+        } else {
+            this.setSelection([hit.id]);
+            if (press.touch) {
+                this.showTouchArrows(hit.id);
+            }
+        }
+    }
+
+    showTouchArrows(id) {
+        const box = this.table.boxes.get(id);
+        if (!this.options.connectEnabled || this.waiting || !box?.whole || !box.connectable || (box.kind === 'overlay')) {
+            return;
+        }
+        this.hover = { id, shown: true, timer: 0 };
+        this.drawSelection();
+    }
+
+    select(ids, seen) {
+        if (seen < this.selectionNumber) {
+            return;
+        }
+        if (changedSelection(ids, this.selection)) {
+            this.flushNudge();
+        }
+        this.selectionMark = seen;
+        const known = (id) => this.table.boxes.has(id) || this.table.links.has(id);
+        this.selection = new Set(ids.filter(known));
+        this.awaitedSelection = new Set(ids.filter((id) => !known(id)));
+        this.selectWhenAdded = null;
+        for (const entry of this.pending) {
+            entry.sends = null;
+        }
+        this.drawSelection();
+        this.syncSink();
+    }
+
+    setSelection(ids) {
+        const awaiting = Boolean(this.awaitedSelection?.size);
+        this.awaitedSelection = null;
+        const next = new Set(ids);
+        if (!awaiting && (next.size === this.selection.size) && [...next].every((id) => this.selection.has(id))) {
+            return;
+        }
+        this.flushNudge();
+        this.selection = next;
+        this.drawSelection();
+        if (this.dotnet) {
+            this.sentSelection = new Set(next);
+            this.selectionSends++;
+            this.sendSelection([...next]);
+        }
+        this.syncSink();
+    }
+
+    sendSelection(ids) {
+        this.selectionNumber++;
+        this.selectionMark = this.selectionNumber;
+        this.track(this.answered(this.dotnet.invokeMethodAsync('OnSelectionChangedAsync', ids, this.selectionNumber)).catch(() => {
+            this.sentSelection = null;
+        }), this.selectionsInFlight).then(() => this.afterAnswer());
+    }
+
+    pruneSelection() {
+        const kept = [...this.selection].filter((id) => this.table.boxes.has(id) || this.table.links.has(id));
+        if (kept.length !== this.selection.size) {
+            this.selection = new Set(kept);
+        }
+        this.drawSelection();
+    }
+
+    markSelection() {
+        const next = new Map();
+        for (const id of this.selection) {
+            const known = this.marked.get(id);
+            const element = known?.isConnected ? known : this.element(id);
+            if (element) {
+                next.set(id, element);
+                if (!element.hasAttribute('data-selected')) {
+                    element.setAttribute('data-selected', '');
+                }
+            }
+        }
+        for (const [id, element] of this.marked) {
+            if (next.get(id) !== element) {
+                element.removeAttribute('data-selected');
+            }
+        }
+        this.marked = next;
+        const missing = next.size < this.selection.size;
+        if (missing !== this.watchingDrawn) {
+            this.watchingDrawn = missing;
+            if (missing) {
+                this.drawnObserver.observe(this.canvas, { childList: true, subtree: true });
+            } else {
+                this.drawnObserver.disconnect();
+            }
+        }
+    }
+
+    drawSelection() {
+        if (!this.overlay) {
+            return;
+        }
+        const zoom = this.view.zoom;
+        this.drawnZoom = zoom;
+        const drag = this.drag;
+        const nudge = this.nudge;
+        const shifted = drag?.kind === 'move' ? drag : nudge;
+        if (!drag) {
+            this.markSelection();
+        }
+        const pad = SELECTION_PADDING / zoom;
+        const frames = [];
+        const handles = [];
+        for (const id of this.selection) {
+            const box = this.table.boxes.get(id);
+            if (!box) {
+                const link = this.table.links.get(id);
+                if (link && !drag && !nudge && link.connectable && this.options.connectEnabled && !this.panTool()) {
+                    handles.push(...this.endHandles(link));
+                }
+                continue;
+            }
+            const overlay = box.kind === 'overlay';
+            const moved = shifted?.live && (shifted.moving.has(id) || (overlay && (box.members?.length > 0) && box.members.every((m) => shifted.moving.has(m))));
+            frames.push(svg('rect', {
+                class: overlay ? 'mussel-diagram-selection mussel-diagram-selection-overlay' : 'mussel-diagram-selection',
+                x: (box.x + (moved ? shifted.dx : 0)) - pad,
+                y: (box.y + (moved ? shifted.dy : 0)) - pad,
+                width: box.w + (pad * 2),
+                height: box.h + (pad * 2),
+            }));
+            if (!drag && !nudge && box.resizable && this.options.resizeEnabled && !this.panTool()) {
+                handles.push(...this.resizeHandles(box));
+            }
+        }
+        if (shifted && !shifted.live) {
+            const { bounds } = shifted;
+            shifted.frame = svg('rect', { class: 'mussel-diagram-drag-frame', x: bounds.x + shifted.dx, y: bounds.y + shifted.dy, width: bounds.w, height: bounds.h });
+            frames.push(shifted.frame);
+        }
+        this.layers.selection.replaceChildren(...frames);
+        this.layers.handles.replaceChildren(...handles);
+        this.drawArrows();
+        this.barBounds = undefined;
+        this.placeSelectionBar();
+    }
+
+    drawArrows() {
+        this.layers.arrows.replaceChildren(...this.arrowElements());
+    }
+
+    resizeHandles(box) {
+        const size = HANDLE_SIZE / this.view.zoom;
+        return HANDLES.map((handle) => {
+            const x = handle.includes('w') ? box.x : (handle.includes('e') ? box.x + box.w : box.x + (box.w / 2));
+            const y = handle.includes('n') ? box.y : (handle.includes('s') ? box.y + box.h : box.y + (box.h / 2));
+            return svg('rect', {
+                class: `mussel-diagram-handle mussel-diagram-handle-${handle}`,
+                'data-id': box.id,
+                'data-handle': handle,
+                x: x - (size / 2),
+                y: y - (size / 2),
+                width: size,
+                height: size,
+            });
+        });
+    }
+
+    endHandles(link) {
+        const source = this.table.boxes.get(link.source);
+        const target = this.table.boxes.get(link.target);
+        if (!source?.connectable || !target?.connectable) {
+            return [];
+        }
+        const { start, end } = linkAnchors(link, source, target, this.treeFlow(link));
+        const radius = HANDLE_SIZE / 2 / this.view.zoom;
+        return [['source', start], ['target', end]].map(([side, point]) => svg('circle', {
+            class: 'mussel-diagram-handle mussel-diagram-end-handle',
+            'data-id': link.id,
+            'data-end': side,
+            cx: point.x,
+            cy: point.y,
+            r: radius,
+        }));
+    }
+
+    arrowElements() {
+        if (!this.hover?.shown) {
+            return [];
+        }
+        const box = this.table.boxes.get(this.hover.id);
+        if (!box) {
+            return [];
+        }
+        const offset = ARROW_OFFSET / this.view.zoom;
+        const size = ARROW_SIZE / this.view.zoom;
+        const collapse = this.element(box.id)?.querySelector(':scope > .mussel-diagram-collapse')?.getAttribute('data-side');
+        return SIDES.map((side) => {
+            const base = portPosition(box, side, 0.5, offset + (side === collapse ? COLLAPSE_SIZE : 0));
+            const tip = stepOut(base, side, size);
+            const across = isHorizontal(side) ? { x: 0, y: size } : { x: size, y: 0 };
+            const d = `M${tip.x},${tip.y}L${base.x + across.x},${base.y + across.y}L${base.x - across.x},${base.y - across.y}Z`;
+            return svg('path', { class: 'mussel-diagram-arrow', 'data-id': box.id, 'data-arrow': side, d });
+        });
+    }
+
+    boxAt(point, filter, overlays) {
+        let best = null;
+        let bestRank = -1;
+        let bestDepth = -1;
+        const depths = new Map();
+        for (const box of this.table.boxes.values()) {
+            if (((box.kind === 'overlay') && !overlays) || !contains(box, point) || (filter && !filter(box))) {
+                continue;
+            }
+            const rank = box.kind === 'node' ? 2 : (box.kind === 'overlay' ? 1 : 0);
+            const depth = rank === 0 ? this.table.depth(box.id, depths) : 0;
+            if ((rank > bestRank) || ((rank === bestRank) && (depth >= bestDepth))) {
+                best = box;
+                bestRank = rank;
+                bestDepth = depth;
+            }
+        }
+        return best;
+    }
+
+    hitBoxAt(point, filter, overlays) {
+        const edge = (SELECTION_PADDING + 2) / this.view.zoom;
+        return this.boxAt(point, (box) => {
+            if (filter && !filter(box)) {
+                return false;
+            }
+            if (box.kind === 'node') {
+                return true;
+            }
+            const header = this.schema.types.get(box.type)?.padding?.[1] ?? 0;
+            return (point.x - box.x <= edge) || (box.x + box.w - point.x <= edge) || (point.y - box.y <= Math.max(edge, header)) || (box.y + box.h - point.y <= edge);
+        }, overlays);
+    }
+
+    updateHover(event) {
+        if (!this.options.connectEnabled || this.waiting || this.panTool()) {
+            this.clearHover();
+            return;
+        }
+        const world = this.toWorld(this.point(event));
+        const current = this.hover ? this.table.boxes.get(this.hover.id) : null;
+        if (current) {
+            const margin = (ARROW_OFFSET + (ARROW_SIZE * 2)) / this.view.zoom;
+            if (contains({ x: current.x - margin, y: current.y - margin, w: current.w + (margin * 2), h: current.h + (margin * 2) }, world)) {
+                return;
+            }
+        }
+        const box = this.hitBoxAt(world, (b) => b.whole && b.connectable);
+        if (box?.id === this.hover?.id) {
+            return;
+        }
+        this.clearHover();
+        if (box) {
+            this.hover = { id: box.id, shown: false, timer: setTimeout(() => this.showArrows(), ARROW_DELAY) };
+        }
+    }
+
+    showArrows() {
+        if (!this.hover || this.drag || this.nudge || this.press) {
+            return;
+        }
+        this.hover.shown = true;
+        this.drawArrows();
+    }
+
+    clearHover() {
+        if (!this.hover) {
+            return;
+        }
+        clearTimeout(this.hover.timer);
+        const shown = this.hover.shown;
+        this.hover = null;
+        if (shown) {
+            this.drawArrows();
+        }
+    }
+
+    requestFrame() {
+        if (!this.frameRequest) {
+            this.frameRequest = requestAnimationFrame(() => {
+                this.frameRequest = 0;
+                this.renderDrag();
+            });
+        }
+    }
+
+    edgeSpeed(point) {
+        if (!this.options.panEnabled) {
+            return { x: 0, y: 0 };
+        }
+        const axis = (value, size) => {
+            if (value < EDGE_ZONE) {
+                return -EDGE_SPEED * Math.min(1, (EDGE_ZONE - value) / EDGE_ZONE);
+            }
+            if (value > size - EDGE_ZONE) {
+                return EDGE_SPEED * Math.min(1, (value - (size - EDGE_ZONE)) / EDGE_ZONE);
+            }
+            return 0;
+        };
+        return { x: axis(point.x, this.size.width), y: axis(point.y, this.size.height) };
+    }
+
+    startDrag(press) {
+        const hit = press.hit;
+        const editing = hit.kind !== 'background';
+        if (editing && this.waiting) {
+            return false;
+        }
+        let started = false;
+        switch (hit.kind) {
+            case 'element':
+                if (hit.box && this.connectTool()) {
+                    started = this.startConnectFrom(press);
+                } else {
+                    started = hit.box ? this.startMove(press) : (Boolean(hit.label) && this.startLabelMove(press));
+                }
+                break;
+            case 'handle':
+                started = this.startResize(press);
+                break;
+            case 'port':
+                started = this.startConnect(press, { element: hit.id, port: hit.port }, null);
+                break;
+            case 'arrow':
+                started = this.startConnect(press, { element: hit.id, port: null }, hit.side);
+                break;
+            case 'end':
+                started = this.startReconnect(press);
+                break;
+            case 'badge':
+            case 'collapse':
+                break;
+            default:
+                started = this.startBoxSelection(press);
+                break;
+        }
+        if (started) {
+            this.drag.point = press.point;
+            this.drag.cursor = this.drag.copy ? 'mussel-diagram-copying' : ({ move: 'mussel-diagram-dragging', label: 'mussel-diagram-dragging', resize: `mussel-diagram-resizing-${this.drag.handle}`, select: 'mussel-diagram-selecting' }[this.drag.kind] ?? null);
+            if (this.drag.cursor) {
+                this.root.classList.add(this.drag.cursor);
+            }
+            this.captureCover(press.pointerId);
+            this.placeSelectionBar();
+        }
+        return started;
+    }
+
+    renderDrag() {
+        const drag = this.drag;
+        if (!drag) {
+            return;
+        }
+        const speed = this.edgeSpeed(drag.point);
+        if ((speed.x !== 0) || (speed.y !== 0)) {
+            this.view = { ...this.view, x: this.view.x - speed.x, y: this.view.y - speed.y };
+            drag.panned = true;
+            this.applyView();
+            this.requestFrame();
+        }
+        drag.world = this.toWorld(drag.point);
+        switch (drag.kind) {
+            case 'move':
+                this.updateMove(drag);
+                break;
+            case 'label':
+                this.updateLabelMove(drag);
+                break;
+            case 'resize':
+                this.updateResize(drag);
+                break;
+            case 'connect':
+            case 'reconnect':
+                this.updateConnect(drag);
+                break;
+            default:
+                this.updateBoxSelection(drag);
+                break;
+        }
+    }
+
+    finishDrag() {
+        const drag = this.drag;
+        if (!drag) {
+            return;
+        }
+        this.drag = null;
+        cancelAnimationFrame(this.frameRequest);
+        this.frameRequest = 0;
+        drag.world = this.toWorld(drag.point);
+        switch (drag.kind) {
+            case 'move':
+                this.updateMove(drag);
+                break;
+            case 'label':
+                this.updateLabelMove(drag);
+                break;
+            case 'resize':
+                this.updateResize(drag);
+                break;
+            case 'connect':
+            case 'reconnect':
+                this.updateConnect(drag);
+                break;
+            default:
+                break;
+        }
+        this.endDragState(drag);
+        this.clearMarks();
+        this.layers.guides.replaceChildren();
+        this.layers.candidates.replaceChildren();
+        this.hideReason();
+        switch (drag.kind) {
+            case 'move':
+                this.finishMove(drag);
+                break;
+            case 'label':
+                this.finishLabelMove(drag);
+                break;
+            case 'resize':
+                this.finishResize(drag);
+                break;
+            case 'connect':
+            case 'reconnect':
+                this.finishConnect(drag);
+                break;
+            default:
+                this.finishBoxSelection(drag);
+                break;
+        }
+        this.drawSelection();
+    }
+
+    cancelDrag(hold = false) {
+        const drag = this.drag;
+        if (!drag) {
+            return;
+        }
+        this.markSplit(drag, null);
+        cancelAnimationFrame(this.frameRequest);
+        this.frameRequest = 0;
+        this.drag = null;
+        if (hold && this.press) {
+            this.press.consumed = true;
+        } else {
+            this.press = null;
+        }
+        if (drag.written) {
+            this.restoreDrag(drag);
+        }
+        this.endDragState(drag);
+        this.clearMarks();
+        this.layers.guides.replaceChildren();
+        this.layers.candidates.replaceChildren();
+        this.layers.preview.replaceChildren();
+        this.hideReason();
+        this.drawSelection();
+    }
+
+    endDragState(drag) {
+        this.root.classList.remove('mussel-diagram-connecting');
+        if (drag.cursor) {
+            this.root.classList.remove(drag.cursor);
+        }
+        this.setNotAllowed(false);
+        for (const element of drag.revealed ?? []) {
+            element.removeAttribute('data-revealed');
+        }
+        drag.reconnecting?.removeAttribute('data-reconnecting');
+        if (drag.panned) {
+            this.notifyViewport();
+        }
+    }
+
+    save(saved, element, attribute) {
+        if (!element) {
+            return;
+        }
+        let entry = saved.get(element);
+        if (!entry) {
+            entry = new Map();
+            saved.set(element, entry);
+        }
+        if (!entry.has(attribute)) {
+            entry.set(attribute, element.getAttribute(attribute));
+        }
+    }
+
+    mark(element, attribute) {
+        if (element && !element.hasAttribute(attribute)) {
+            element.setAttribute(attribute, '');
+            this.marks.push([element, attribute]);
+        }
+    }
+
+    clearMarks() {
+        for (const [element, attribute] of this.marks) {
+            element.removeAttribute(attribute);
+        }
+        this.marks = [];
+    }
+
+    snapLines(excluded) {
+        if (!this.options.snapToElements) {
+            return { x: [], y: [] };
+        }
+        const area = this.visibleArea();
+        const boxes = [];
+        for (const box of this.table.boxes.values()) {
+            if ((box.kind === 'overlay') || excluded.has(box.id)) {
+                continue;
+            }
+            if ((box.x + box.w < area.x) || (box.x > area.x + area.w) || (box.y + box.h < area.y) || (box.y > area.y + area.h)) {
+                continue;
+            }
+            boxes.push(box);
+        }
+        return collectLines(boxes);
+    }
+
+    snapAxisOrGrid(lines, values, anchor, alt) {
+        if (alt) {
+            return { delta: 0, line: null };
+        }
+        const element = this.options.snapToElements ? snapAxis(lines, values, this.options.snapTolerance / this.view.zoom) : null;
+        if (element) {
+            return { delta: element.delta, line: element.value };
+        }
+        if (this.options.snapToGrid && (anchor !== null)) {
+            return { delta: gridSnap(anchor, this.options.gridSize) - anchor, line: null };
+        }
+        return { delta: 0, line: null };
+    }
+
+    drawGuides(drag, rect) {
+        const guides = [];
+        if (!drag.alt) {
+            const xs = [rect.x, rect.x + (rect.w / 2), rect.x + rect.w];
+            const ys = [rect.y, rect.y + (rect.h / 2), rect.y + rect.h];
+            for (const line of drag.snappedX ? matchingLines(drag.lines.x, xs) : []) {
+                const top = Math.min(rect.y, line.box.y);
+                const bottom = Math.max(rect.y + rect.h, line.box.y + line.box.h);
+                guides.push(svg('line', { class: 'mussel-diagram-guide', x1: line.value, y1: top, x2: line.value, y2: bottom }));
+            }
+            for (const line of drag.snappedY ? matchingLines(drag.lines.y, ys) : []) {
+                const left = Math.min(rect.x, line.box.x);
+                const right = Math.max(rect.x + rect.w, line.box.x + line.box.w);
+                guides.push(svg('line', { class: 'mussel-diagram-guide', x1: left, y1: line.value, x2: right, y2: line.value }));
+            }
+        }
+        this.layers.guides.replaceChildren(...guides);
+    }
+
+    startMove(press) {
+        if (!this.options.moveEnabled) {
+            return false;
+        }
+        let ids = [...this.selection];
+        if (!this.selection.has(press.hit.id)) {
+            if (this.options.selectionEnabled && this.table.boxes.get(press.hit.id)?.selectable) {
+                this.setSelection([press.hit.id]);
+            }
+            ids = [press.hit.id];
+        }
+        const movable = ids.filter((id) => this.table.boxes.get(id)?.movable);
+        const outermost = this.table.outermost(movable, new Set(movable));
+        const roots = outermost.length > 1 ? outermost.filter((id) => !this.table.boxes.get(id)?.attachment) : outermost;
+        if (roots.length === 0) {
+            return false;
+        }
+        const copy = this.mac ? press.keys.meta : press.keys.ctrl;
+        const moving = this.table.movingSet(roots);
+        const live = !copy && (moving.size <= this.options.livePreviewLimit);
+        const links = this.table.linksOf(moving);
+        const basis = this.moveBasis(roots, moving, press.hit.id);
+        if (!basis) {
+            return false;
+        }
+        this.drag = {
+            kind: 'move',
+            copy,
+            roots,
+            moving,
+            live,
+            links,
+            pressed: press.hit.id,
+            ...basis,
+            startWorld: press.world,
+            dx: 0,
+            dy: 0,
+            saved: new Map(),
+            written: new Map(),
+            startVersion: this.table.version,
+            elements: new Map(),
+            badgeSets: new Map(),
+            paths: new Map(),
+            target: undefined,
+        };
+        this.collectMoved(this.drag);
+        return true;
+    }
+
+    collectMoved(state) {
+        const elements = firstById(this.canvas.querySelectorAll('[data-id]'), 'id');
+        const badgeSets = firstById(this.badgeLayer?.querySelectorAll(':scope > [data-for]') ?? [], 'for');
+        for (const id of state.moving) {
+            const element = elements.get(id);
+            if (element) {
+                state.elements.set(id, element);
+                this.save(state.saved, element, 'transform');
+            }
+            const set = badgeSets.get(id);
+            if (set) {
+                state.badgeSets.set(id, set);
+                this.save(state.saved, set, 'transform');
+            }
+        }
+        for (const link of state.links) {
+            state.paths.set(link.id, this.linkPaths(state.saved, elements.get(link.id) ?? null, badgeSets.get(link.id) ?? null));
+        }
+    }
+
+    moveBasis(roots, moving, pressedId) {
+        const boxes = [...moving].map((id) => this.table.boxes.get(id)).filter((b) => b && (b.kind !== 'overlay'));
+        if (boxes.length === 0) {
+            return null;
+        }
+        const left = Math.min(...boxes.map((b) => b.x));
+        const top = Math.min(...boxes.map((b) => b.y));
+        const bounds = { x: left, y: top, w: Math.max(...boxes.map((b) => b.x + b.w)) - left, h: Math.max(...boxes.map((b) => b.y + b.h)) - top };
+        const pressed = this.table.boxes.get(pressedId);
+        const representative = pressed && moving.has(pressed.id) ? pressed : roots.map((id) => this.table.boxes.get(id)).find((b) => b.kind !== 'overlay');
+        const anchor = representative ? gridAnchor(representative, representative.kind === 'node') : gridAnchor(bounds, false);
+        const excluded = new Set(moving);
+        for (const ancestor of this.table.ancestorsOf(roots)) {
+            excluded.add(ancestor);
+        }
+        const rootBoxes = roots.map((id) => this.table.boxes.get(id));
+        const parents = new Set(rootBoxes.map((b) => b.parent ?? null));
+        const types = rootBoxes.map((b) => this.schema.types.get(b.type));
+        const canReparent = (parents.size === 1) && rootBoxes.every((b, i) => (b.kind !== 'overlay') && b.registered && !types[i]?.stay);
+        return {
+            bounds,
+            anchor,
+            excluded,
+            lines: this.snapLines(excluded),
+            canReparent,
+            attachable: (rootBoxes.length === 1) && (boxes.length === 1) && (rootBoxes[0].kind === 'node') && rootBoxes[0].registered && !!types[0]?.attachable,
+            parent: canReparent ? [...parents][0] : undefined,
+            rootTypes: rootBoxes.map((b) => b.type),
+            stays: rootBoxes.filter((b, i) => types[i]?.stay && b.parent).map((b) => ({ box: b, parent: this.table.boxes.get(b.parent) })).filter((x) => x.parent && !this.schema.types.get(x.parent.type)?.content),
+            lock: axisLock(this.table, this.schema, roots),
+            treeLinks: this.treeMovers(roots),
+        };
+    }
+
+    treeMovers(roots) {
+        const chosen = new Set(roots);
+        const links = [];
+        for (const id of roots) {
+            if (this.treeCovered(id, chosen)) {
+                continue;
+            }
+            const link = this.table.treeParent(id);
+            if (!link) {
+                return null;
+            }
+            links.push(link);
+        }
+        return links.length > 0 ? links : null;
+    }
+
+    treeCovered(id, chosen) {
+        const seen = new Set([id]);
+        const stack = [id];
+        while (stack.length > 0) {
+            const current = stack.pop();
+            for (const next of [this.table.treeParent(current)?.source, this.table.boxes.get(current)?.parent]) {
+                if (!next || seen.has(next)) {
+                    continue;
+                }
+                if (chosen.has(next)) {
+                    return true;
+                }
+                seen.add(next);
+                stack.push(next);
+            }
+        }
+        return false;
+    }
+
+    arrangedRoot(id) {
+        const root = this.table.boxes.get(this.table.treeRoot(id));
+        return root && (root.kind === 'node') && !root.attachment && this.schema.types.get(root.type)?.treeFlow ? root : null;
+    }
+
+    treeFlow(link) {
+        if (!link.tree || (this.table.treeParent(link.target)?.id !== link.id)) {
+            return null;
+        }
+        const root = this.arrangedRoot(link.target);
+        return root ? this.schema.types.get(root.type).treeFlow : null;
+    }
+
+    treeTargetAt(drag) {
+        if (!drag.treeLinks || drag.copy || drag.attach) {
+            return null;
+        }
+        const box = this.boxAt(drag.world, (b) => (b.kind === 'node') && !b.attachment && !drag.moving.has(b.id));
+        if (!box || drag.treeLinks.some((link) => link.source === box.id) || !this.arrangedRoot(box.id)) {
+            return null;
+        }
+        return box;
+    }
+
+    treeReason(drag, target) {
+        for (const link of drag.treeLinks) {
+            if (!link.connectable) {
+                return 'permission';
+            }
+            const port = findPort(target, link.sourcePort) ? link.sourcePort : null;
+            const reason = checkConnection(this.table, this.schema, { element: target.id, port }, { element: link.target, port: link.targetPort ?? null }, link.type, link.id);
+            if (reason) {
+                return reason;
+            }
+        }
+        return null;
+    }
+
+    updateTreeTarget(drag) {
+        const box = this.treeTargetAt(drag);
+        if (!box) {
+            if (drag.treeTarget) {
+                drag.treeTarget = null;
+                drag.treeReason = null;
+                drag.target = undefined;
+                this.clearMarks();
+                this.setNotAllowed(false);
+                this.hideReason();
+                this.layers.preview.replaceChildren();
+            }
+            return false;
+        }
+        if (drag.treeTarget !== box.id) {
+            drag.treeTarget = box.id;
+            drag.treeReason = this.treeReason(drag, box);
+            drag.target = undefined;
+            drag.nestBlocked = false;
+            this.clearMarks();
+            this.mark(this.element(box.id), drag.treeReason ? 'data-not-allowed' : 'data-drop-target');
+            this.setNotAllowed(Boolean(drag.treeReason));
+            if (drag.treeReason) {
+                this.showReason(this.reasonText(drag.treeReason), drag.point, true);
+            } else {
+                this.hideReason();
+            }
+        }
+        this.drawTreeLines(drag, box);
+        return true;
+    }
+
+    drawTreeLines(drag, target) {
+        if (drag.treeReason) {
+            this.layers.preview.replaceChildren();
+            return;
+        }
+        const lines = [];
+        const flow = this.schema.types.get(this.arrangedRoot(target.id)?.type)?.treeFlow ?? null;
+        for (const link of drag.treeLinks) {
+            const box = this.table.boxes.get(link.target);
+            if (box) {
+                const moved = { ...box, x: box.x + drag.dx, y: box.y + drag.dy };
+                const port = findPort(target, link.sourcePort) ? link.sourcePort : null;
+                const points = routeLink({ ...link, source: target.id, sourcePort: port }, target, moved, this.options.gridSize, flow);
+                lines.push(svg('path', { class: 'mussel-diagram-tree-preview', d: toPath(points, link.form, 0, 0, link.radius) }));
+            }
+        }
+        this.layers.preview.replaceChildren(...lines);
+    }
+
+    rebaseMove(drag) {
+        const basis = drag.roots.every((id) => this.table.boxes.has(id)) ? this.moveBasis(drag.roots, drag.moving, drag.pressed) : null;
+        if (!basis) {
+            this.cancelDrag(true);
+            return;
+        }
+        Object.assign(drag, basis, { target: undefined, nestBlocked: false, treeTarget: null, treeReason: null });
+        this.layers.preview.replaceChildren();
+        this.clearMarks();
+        this.setNotAllowed(false);
+        this.hideReason();
+        this.requestFrame();
+    }
+
+    linkPaths(saved, element, badges) {
+        const labels = [...(element?.querySelectorAll(':scope > .mussel-diagram-link-label') ?? [])].map((group) => ({ group, body: group.querySelector(':scope > .mussel-diagram-link-label-body') }));
+        const paths = { hit: element?.querySelector('.mussel-diagram-link-hit'), line: element?.querySelector('.mussel-diagram-link-line'), badges, labels };
+        this.save(saved, paths.hit, 'd');
+        this.save(saved, paths.line, 'd');
+        this.save(saved, paths.badges, 'transform');
+        for (const label of labels) {
+            this.save(saved, label.group, 'transform');
+            this.save(saved, label.body, 'transform');
+        }
+        return paths;
+    }
+
+    badgeSet(id) {
+        return this.badgeLayer?.querySelector(`:scope > [data-for="${CSS.escape(id)}"]`) ?? null;
+    }
+
+    updateMove(drag) {
+        const fixed = moveLock(drag.world.x - drag.startWorld.x, drag.world.y - drag.startWorld.y, drag.copy ? null : drag.lock, drag.shift);
+        const locked = fixed.x || fixed.y;
+        drag.at = locked ? { x: fixed.x ? drag.startWorld.x : drag.world.x, y: fixed.y ? drag.startWorld.y : drag.world.y } : drag.world;
+        let dx = drag.at.x - drag.startWorld.x;
+        let dy = drag.at.y - drag.startWorld.y;
+        const rect = { x: drag.bounds.x + dx, y: drag.bounds.y + dy, w: drag.bounds.w, h: drag.bounds.h };
+        const snapX = fixed.x ? NO_SNAP : this.snapAxisOrGrid(drag.lines.x, [rect.x, rect.x + (rect.w / 2), rect.x + rect.w], drag.anchor.x + dx, drag.alt);
+        const snapY = fixed.y ? NO_SNAP : this.snapAxisOrGrid(drag.lines.y, [rect.y, rect.y + (rect.h / 2), rect.y + rect.h], drag.anchor.y + dy, drag.alt);
+        dx += snapX.delta;
+        dy += snapY.delta;
+        ({ dx, dy } = this.clampStays(drag.stays, dx, dy));
+        drag.attach = drag.attachable && !drag.copy && !locked ? this.frameNear(drag.world, drag.rootTypes[0], drag.moving) : null;
+        if (drag.attach) {
+            const box = this.table.boxes.get(drag.roots[0]);
+            dx = drag.attach.x - (box.x + (box.w / 2));
+            dy = drag.attach.y - (box.y + (box.h / 2));
+        }
+        drag.dx = dx;
+        drag.dy = dy;
+        drag.snappedX = !drag.attach && (snapX.line !== null);
+        drag.snappedY = !drag.attach && (snapY.line !== null);
+        if (drag.live) {
+            this.placeMoved(drag);
+        }
+        this.updateDropTarget(drag);
+        this.updateSplit(drag);
+        this.drawGuides(drag, { x: drag.bounds.x + dx, y: drag.bounds.y + dy, w: drag.bounds.w, h: drag.bounds.h });
+        if (drag.live || !drag.frame) {
+            this.drawSelection();
+        } else {
+            drag.frame.setAttribute('x', drag.bounds.x + dx);
+            drag.frame.setAttribute('y', drag.bounds.y + dy);
+        }
+    }
+
+    clampStays(stays, x, y) {
+        let dx = x;
+        let dy = y;
+        for (const { box, parent } of stays) {
+            const padding = this.schema.types.get(parent.type)?.padding ?? [0, 0, 0, 0];
+            const minX = parent.x + padding[0] - box.x;
+            const maxX = parent.x + parent.w - padding[2] - box.x - box.w;
+            const minY = parent.y + padding[1] - box.y;
+            const maxY = parent.y + parent.h - padding[3] - box.y - box.h;
+            dx = Math.min(Math.max(dx, minX), Math.max(minX, maxX));
+            dy = Math.min(Math.max(dy, minY), Math.max(minY, maxY));
+        }
+        return { dx, dy };
+    }
+
+    updateSplit(drag) {
+        const root = drag.roots.length === 1 ? this.table.boxes.get(drag.roots[0]) : null;
+        const rect = this.root.getBoundingClientRect();
+        const point = drag.at === drag.world ? drag.point : { x: (drag.at.x * this.view.zoom) + this.view.x, y: (drag.at.y * this.view.zoom) + this.view.y };
+        const client = point ? { x: point.x + rect.left, y: point.y + rect.top } : null;
+        const split = !drag.copy && !drag.attach && !drag.treeTarget && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
+            ? this.spliceAt(client, { ...root, x: root.x + drag.dx, y: root.y + drag.dy, parent: drag.canReparent && (drag.target !== undefined) ? drag.target : root.parent }, root.id)
+            : null;
+        this.markSplit(drag, split);
+    }
+
+    markSplit(state, split) {
+        if (state.split?.linkId === split?.linkId) {
+            return;
+        }
+        state.split?.element?.removeAttribute('data-split-target');
+        state.split = split;
+        split?.element?.setAttribute('data-split-target', '');
+    }
+
+    updateDropTarget(drag) {
+        if (this.updateTreeTarget(drag)) {
+            return;
+        }
+        if (drag.attach) {
+            if (drag.nestBlocked) {
+                drag.nestBlocked = false;
+                this.setNotAllowed(false);
+                this.hideReason();
+            }
+            if (drag.target !== drag.attach.group) {
+                drag.target = drag.attach.group;
+                this.clearMarks();
+                this.mark(this.element(drag.target), 'data-drop-target');
+            }
+            drag.attachMarked = true;
+            return;
+        }
+        if (drag.attachMarked) {
+            drag.attachMarked = false;
+            drag.target = undefined;
+            this.clearMarks();
+        }
+        if (!drag.canReparent) {
+            drag.target = undefined;
+            return;
+        }
+        const group = this.boxAt(drag.at, (box) => (box.kind === 'group') && !drag.moving.has(box.id) && drag.rootTypes.every((type) => canNest(this.schema, type, box)));
+        const target = group?.id ?? null;
+        const blocked = (target === null) && (drag.parent !== null) && !drag.rootTypes.every((type) => canNest(this.schema, type, null));
+        if (blocked !== !!drag.nestBlocked) {
+            drag.nestBlocked = blocked;
+            this.setNotAllowed(blocked);
+            if (blocked) {
+                this.showReason(this.reasonText('nesting'), drag.point, true);
+            } else {
+                this.hideReason();
+            }
+        }
+        if (target === drag.target) {
+            return;
+        }
+        drag.target = target;
+        this.clearMarks();
+        if ((target !== null) && (target !== drag.parent)) {
+            this.mark(this.element(target), 'data-drop-target');
+        }
+    }
+
+    frameNear(point, typeName, excluded) {
+        const reach = ATTACH_DISTANCE / this.view.zoom;
+        let best = null;
+        for (const box of this.table.boxes.values()) {
+            if ((box.kind !== 'group') || excluded?.has(box.id) || !canNest(this.schema, typeName, box)) {
+                continue;
+            }
+            const near = nearestOnFrame(box, point);
+            if ((near.distance <= reach) && (!best || (near.distance < best.distance))) {
+                best = { ...near, group: box.id };
+            }
+        }
+        return best;
+    }
+
+    placeMoved(drag) {
+        const moved = (id) => {
+            const box = this.table.boxes.get(id);
+            return box && drag.moving.has(id) ? { ...box, x: box.x + drag.dx, y: box.y + drag.dy } : box;
+        };
+        for (const [id, element] of drag.elements) {
+            const box = this.table.boxes.get(id);
+            if (box) {
+                writeAttribute(drag.written, element, 'transform', `translate(${formatNumber(box.x + drag.dx)},${formatNumber(box.y + drag.dy)})`, drag.saved);
+            }
+        }
+        for (const [id, set] of drag.badgeSets) {
+            const box = this.table.boxes.get(id);
+            if (box) {
+                writeAttribute(drag.written, set, 'transform', `translate(${formatNumber(box.x + drag.dx)},${formatNumber(box.y + drag.dy)})`, drag.saved);
+            }
+        }
+        for (const link of drag.links) {
+            this.drawLink(link, moved(link.source), moved(link.target), drag.paths.get(link.id), drag.written, drag.saved);
+        }
+    }
+
+    drawLink(link, source, target, paths, written, saved) {
+        if (!source || !target || !paths) {
+            return;
+        }
+        const points = routeLink(link, source, target, this.options.gridSize, this.treeFlow(link));
+        if (paths.hit) {
+            writeAttribute(written, paths.hit, 'd', toPath(points, link.form, 0, 0, link.radius), saved);
+        }
+        if (paths.line) {
+            writeAttribute(written, paths.line, 'd', toPath(points, link.form, link.sourceCut, link.targetCut, link.radius), saved);
+        }
+        if (!paths.badges && !(paths.labels?.length > 0)) {
+            return;
+        }
+        const line = linePoints(points, link.form);
+        if (paths.badges) {
+            const middle = pointAlong(line, 'middle', 0);
+            writeAttribute(written, paths.badges, 'transform', `translate(${formatNumber(middle.x)},${formatNumber(middle.y)})`, saved);
+        }
+        if (paths.labels?.length > 0) {
+            for (const { group, body } of paths.labels) {
+                const placement = group.getAttribute('data-placement') ?? 'middle';
+                const moved = group.hasAttribute('data-offset');
+                const at = moved ? movedPoint(line, group) : pointAlong(line, placement, Number(group.getAttribute('data-distance')) || 0);
+                writeAttribute(written, group, 'transform', `translate(${formatNumber(at.x)},${formatNumber(at.y)})`, saved);
+                if (body && group.musselBox && !moved) {
+                    writeAttribute(written, body, 'transform', linkLabelTransform(linkLabelOffset(placement, group.getAttribute('data-side'), at.tx, at.ty, group.musselBox.w, group.musselBox.h)), saved);
+                }
+            }
+        }
+    }
+
+    finishMove(drag) {
+        const splitLinkId = drag.split?.linkId ?? null;
+        this.markSplit(drag, null);
+        this.layers.preview.replaceChildren();
+        if (drag.copy) {
+            this.finishCopy(drag);
+            return;
+        }
+        if ((drag.dx === 0) && (drag.dy === 0)) {
+            this.restoreDrag(drag);
+            return;
+        }
+        if (drag.nestBlocked) {
+            this.restoreDrag(drag);
+            this.showReason(this.reasonText('nesting'), drag.point);
+            return;
+        }
+        if (drag.treeTarget && drag.treeReason) {
+            this.restoreDrag(drag);
+            this.showReason(this.reasonText(drag.treeReason), drag.point);
+            return;
+        }
+        const treeTarget = drag.treeTarget ?? null;
+        const reparent = drag.canReparent && (drag.target !== undefined) && (drag.target !== drag.parent);
+        const parentId = reparent ? drag.target : null;
+        const attach = drag.attach;
+        const call = (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', drag.roots, drag.dx, drag.dy, reparent, parentId, splitLinkId, drag.startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0, treeTarget);
+        if ((treeTarget !== null) || drag.roots.some((id) => this.table.boxes.has(id) && this.arranged(this.table.boxes.get(id)))) {
+            this.restoreDrag(drag);
+            this.commit(drag, { saved: new Map(), previous: new Map() }, call);
+            return;
+        }
+        this.placeMoved(drag);
+        const previous = new Map();
+        for (const id of drag.moving) {
+            const box = this.table.boxes.get(id);
+            if (box) {
+                previous.set(id, box);
+                const root = drag.roots.includes(id);
+                const parent = reparent && root ? parentId : box.parent;
+                const attachment = root && drag.attachable ? (attach ? { side: attach.side, ratio: attach.ratio } : null) : box.attachment;
+                this.table.boxes.set(id, { ...box, x: box.x + drag.dx, y: box.y + drag.dy, parent, attachment });
+            }
+        }
+        if (reparent) {
+            this.table.index();
+        }
+        this.commit(drag, { saved: drag.saved, previous }, call);
+    }
+
+    finishCopy(drag) {
+        if ((drag.dx === 0) && (drag.dy === 0)) {
+            return;
+        }
+        if (drag.nestBlocked) {
+            this.showReason(this.reasonText('nesting'), drag.point);
+            return;
+        }
+        const reparent = drag.canReparent && (drag.target !== undefined) && (drag.target !== drag.parent);
+        const parentId = reparent ? drag.target : null;
+        const frame = svg('rect', { class: 'mussel-diagram-place-frame', x: drag.bounds.x + drag.dx, y: drag.bounds.y + drag.dy, width: drag.bounds.w, height: drag.bounds.h });
+        this.layers.pending.append(frame);
+        this.commit(drag, { saved: new Map(), previous: new Map(), overlays: [frame] }, (number) => this.dotnet.invokeMethodAsync('CommitDuplicateAsync', drag.roots, drag.dx, drag.dy, reparent, parentId, drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    keyMoveRoots() {
+        const movable = [...this.selection].filter((id) => {
+            const box = this.table.boxes.get(id);
+            return box?.movable && !this.arranged(box);
+        });
+        const outermost = this.table.outermost(movable, new Set(movable));
+        return outermost.length > 1 ? outermost.filter((id) => !this.table.boxes.get(id)?.attachment) : outermost;
+    }
+
+    arranged(box) {
+        const parent = box.parent ? this.table.boxes.get(box.parent) : null;
+        return Boolean(parent && this.schema.types.get(parent.type)?.arranged) || (Boolean(this.table.treeParent(box.id)) && Boolean(this.arrangedRoot(box.id)));
+    }
+
+    keyMoveAllowed(roots, move) {
+        if (roots.length === 0) {
+            return false;
+        }
+        const root = roots.length === 1 ? this.table.boxes.get(roots[0]) : null;
+        if (root?.attachment) {
+            return ((root.attachment.side === 'top') || (root.attachment.side === 'bottom')) === (move.x !== 0);
+        }
+        const lock = axisLock(this.table, this.schema, roots);
+        return move.x !== 0 ? !lock.x : !lock.y;
+    }
+
+    keyCommand(name) {
+        const move = KEY_MOVES.get(name);
+        if (!move || !this.options.moveEnabled || this.waiting || this.drag || this.press || this.pan || this.pinch || this.external || this.editor || this.picker) {
+            return false;
+        }
+        const roots = this.nudge?.roots ?? this.keyMoveRoots();
+        if (!this.keyMoveAllowed(roots, move) || (!this.nudge && !this.startNudge(roots))) {
+            return false;
+        }
+        this.stepNudge(move);
+        return true;
+    }
+
+    startNudge(roots) {
+        const moving = this.table.movingSet(roots);
+        const first = [...this.selection].find((id) => moving.has(id) && (this.table.boxes.get(id)?.kind !== 'overlay'));
+        const basis = this.moveBasis(roots, moving, first);
+        if (!basis) {
+            return false;
+        }
+        this.clearHover();
+        this.nudge = {
+            kind: 'move',
+            copy: false,
+            roots,
+            moving,
+            live: moving.size <= this.options.livePreviewLimit,
+            links: this.table.linksOf(moving),
+            first,
+            ...basis,
+            dx: 0,
+            dy: 0,
+            alt: false,
+            snappedX: true,
+            snappedY: true,
+            attach: null,
+            saved: new Map(),
+            written: new Map(),
+            startVersion: this.table.version,
+            elements: new Map(),
+            badgeSets: new Map(),
+            paths: new Map(),
+            timer: 0,
+        };
+        this.nudge.shown = elementBounds(this.table, [...this.selection].filter((id) => moving.has(id))) ?? { x: basis.bounds.x, y: basis.bounds.y, width: basis.bounds.w, height: basis.bounds.h };
+        this.collectMoved(this.nudge);
+        return true;
+    }
+
+    stepNudge(move) {
+        const nudge = this.nudge;
+        clearTimeout(nudge.timer);
+        const before = { ...nudge.shown, x: nudge.shown.x + nudge.dx, y: nudge.shown.y + nudge.dy };
+        const grid = this.options.snapToGrid && (this.options.gridSize > 0) ? this.options.gridSize : 0;
+        const root = nudge.roots.length === 1 ? this.table.boxes.get(nudge.roots[0]) : null;
+        const frame = root?.attachment ? this.table.boxes.get(root.parent) : null;
+        if (frame) {
+            const center = { x: root.x + (root.w / 2), y: root.y + (root.h / 2) };
+            const along = move.x !== 0;
+            const value = along ? center.x + nudge.dx : center.y + nudge.dy;
+            const next = value + keyStep(value, along ? move.x : move.y, move.size, grid);
+            const length = along ? frame.w : frame.h;
+            const ratio = length > 0 ? Math.min(Math.max((next - (along ? frame.x : frame.y)) / length, 0), 1) : 0.5;
+            const point = attachmentPoint(frame, root.attachment.side, ratio);
+            nudge.attach = { side: root.attachment.side, ratio };
+            nudge.dx = point.x - center.x;
+            nudge.dy = point.y - center.y;
+            nudge.alt = true;
+        } else {
+            const pixel = move.size === 'pixel';
+            const dx = nudge.dx + (move.x !== 0 ? keyStep(nudge.anchor.x + nudge.dx, move.x, move.size, grid) : 0);
+            const dy = nudge.dy + (move.y !== 0 ? keyStep(nudge.anchor.y + nudge.dy, move.y, move.size, grid) : 0);
+            Object.assign(nudge, this.clampStays(nudge.stays, dx, dy));
+            nudge.alt = pixel;
+            if (!pixel) {
+                nudge.lines = this.snapLines(nudge.excluded);
+            }
+        }
+        this.showNudge(nudge);
+        this.foldGesture();
+        this.shiftView(followShift(this.view, this.size.width, this.size.height, before, { ...nudge.shown, x: nudge.shown.x + nudge.dx, y: nudge.shown.y + nudge.dy }, REVEAL_MARGIN));
+        nudge.timer = setTimeout(() => this.flushNudge(), KEY_MOVE_DELAY);
+    }
+
+    showNudge(nudge) {
+        if (nudge.live) {
+            this.placeMoved(nudge);
+        }
+        this.drawGuides(nudge, { x: nudge.bounds.x + nudge.dx, y: nudge.bounds.y + nudge.dy, w: nudge.bounds.w, h: nudge.bounds.h });
+        this.drawSelection();
+    }
+
+    flushNudge() {
+        const nudge = this.nudge;
+        if (!nudge) {
+            return;
+        }
+        clearTimeout(nudge.timer);
+        this.nudge = null;
+        this.layers.guides.replaceChildren();
+        if ((nudge.dx === 0) && (nudge.dy === 0)) {
+            restore(nudge.saved, nudge.written);
+            this.settlePending();
+            this.drawSelection();
+            return;
+        }
+        this.placeMoved(nudge);
+        const previous = new Map();
+        for (const id of nudge.moving) {
+            const box = this.table.boxes.get(id);
+            if (box) {
+                previous.set(id, box);
+                const attachment = nudge.attach && (id === nudge.roots[0]) ? nudge.attach : box.attachment;
+                this.table.boxes.set(id, { ...box, x: box.x + nudge.dx, y: box.y + nudge.dy, attachment });
+            }
+        }
+        const { roots, dx, dy, bounds, attach, startVersion } = nudge;
+        const point = { x: ((bounds.x + dx + (bounds.w / 2)) * this.view.zoom) + this.view.x, y: ((bounds.y + dy + (bounds.h / 2)) * this.view.zoom) + this.view.y };
+        this.commit({ point }, { saved: nudge.saved, previous }, (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', roots, dx, dy, false, null, null, startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0, null));
+        this.drawSelection();
+    }
+
+    cancelNudge() {
+        const nudge = this.nudge;
+        if (!nudge) {
+            return;
+        }
+        clearTimeout(nudge.timer);
+        this.nudge = null;
+        restore(nudge.saved, nudge.written);
+        this.settlePending();
+        this.layers.guides.replaceChildren();
+        this.drawSelection();
+    }
+
+    rebaseNudge() {
+        const nudge = this.nudge;
+        const basis = nudge.roots.every((id) => this.table.boxes.has(id)) ? this.moveBasis(nudge.roots, nudge.moving, nudge.first) : null;
+        if (!basis) {
+            this.cancelNudge();
+            return;
+        }
+        Object.assign(nudge, basis);
+        this.showNudge(nudge);
+    }
+
+    startResize(press) {
+        const box = this.table.boxes.get(press.hit.id);
+        if (!box?.resizable || !this.options.resizeEnabled) {
+            return false;
+        }
+        const attached = (this.table.children.get(box.id) ?? []).filter((id) => this.table.boxes.get(id)?.attachment);
+        const links = this.table.linksOf([box.id, ...attached]);
+        const drag = {
+            kind: 'resize',
+            id: box.id,
+            ...this.resizeBasis(box),
+            handle: press.hit.handle,
+            links,
+            attached: new Map(),
+            placed: new Map(),
+            paths: new Map(),
+            saved: new Map(),
+            written: new Map(),
+            startWorld: press.world,
+            rect: { x: box.x, y: box.y, w: box.w, h: box.h },
+            startVersion: this.table.version,
+        };
+        for (const id of attached) {
+            const element = this.element(id);
+            const set = this.badgeSet(id);
+            for (const target of [element, set]) {
+                if (target) {
+                    this.save(drag.saved, target, 'transform');
+                }
+            }
+            drag.attached.set(id, [element, set]);
+        }
+        for (const link of links) {
+            drag.paths.set(link.id, this.linkPaths(drag.saved, this.element(link.id), this.badgeSet(link.id)));
+        }
+        this.drag = drag;
+        return true;
+    }
+
+    resizeBasis(box) {
+        const type = this.schema.types.get(box.type);
+        const excluded = new Set([box.id, ...this.table.ancestors(box.id), ...this.table.descendants(box.id)]);
+        return {
+            box,
+            limits: {
+                minW: type?.minW ?? MIN_SIZE,
+                minH: type?.minH ?? MIN_SIZE,
+                inner: box.kind === 'group' ? this.table.innerBounds(box.id, type?.padding) : null,
+            },
+            lines: this.snapLines(excluded),
+        };
+    }
+
+    rebaseResize(drag) {
+        const box = this.table.boxes.get(drag.id);
+        if (!box) {
+            this.cancelDrag(true);
+            return;
+        }
+        Object.assign(drag, this.resizeBasis(box));
+        this.requestFrame();
+    }
+
+    updateResize(drag) {
+        const dx = drag.world.x - drag.startWorld.x;
+        const dy = drag.world.y - drag.startWorld.y;
+        const edges = resizeEdges(drag.box, drag.handle, dx, dy);
+        const driving = drag.shift ? aspectAxis(drag.box, drag.handle, edges) : null;
+        drag.snappedX = false;
+        drag.snappedY = false;
+        const snapEdge = (lines, value) => this.snapAxisOrGrid(lines, [value], value, drag.alt);
+        for (const [name, axis] of [['left', 'x'], ['right', 'x'], ['top', 'y'], ['bottom', 'y']]) {
+            const moving = { left: 'w', right: 'e', top: 'n', bottom: 's' }[name];
+            if (!drag.handle.includes(moving) || (driving && (axis !== driving))) {
+                continue;
+            }
+            const snap = snapEdge(drag.lines[axis], edges[name]);
+            edges[name] += snap.delta;
+            if (snap.line !== null) {
+                drag[axis === 'x' ? 'snappedX' : 'snappedY'] = true;
+            }
+        }
+        drag.rect = driving ? aspectResize(drag.box, drag.handle, edges, drag.limits, driving) : limitResize(edges, drag.handle, drag.limits);
+        const placed = new Map([[drag.id, { ...drag.box, ...drag.rect }]]);
+        for (const [id, targets] of drag.attached) {
+            const child = this.table.boxes.get(id);
+            if (!child?.attachment) {
+                continue;
+            }
+            const point = attachmentPoint(drag.rect, child.attachment.side, child.attachment.ratio);
+            const moved = { ...child, x: point.x - (child.w / 2), y: point.y - (child.h / 2) };
+            placed.set(id, moved);
+            for (const target of targets) {
+                if (target) {
+                    writeAttribute(drag.written, target, 'transform', `translate(${formatNumber(moved.x)},${formatNumber(moved.y)})`, drag.saved);
+                }
+            }
+        }
+        drag.placed = placed;
+        for (const link of drag.links) {
+            this.drawLink(link, placed.get(link.source) ?? this.table.boxes.get(link.source), placed.get(link.target) ?? this.table.boxes.get(link.target), drag.paths.get(link.id), drag.written, drag.saved);
+        }
+        this.drawGuides(drag, drag.rect);
+        this.layers.preview.replaceChildren(svg('rect', { class: 'mussel-diagram-resize-frame', x: drag.rect.x, y: drag.rect.y, width: drag.rect.w, height: drag.rect.h }));
+    }
+
+    startLabelMove(press) {
+        const link = this.table.links.get(press.hit.id);
+        const group = press.hit.label;
+        const body = group.querySelector(':scope > .mussel-diagram-link-label-body');
+        const hit = this.element(press.hit.id)?.querySelector(':scope > .mussel-diagram-link-hit');
+        if (!this.options.moveEnabled || !link?.labelsMovable || !body || !hit) {
+            return false;
+        }
+        const points = linePoints(routePoints(hit.getAttribute('d')), link.form);
+        if (points.length < 2) {
+            return false;
+        }
+        if (!this.selection.has(link.id) && this.options.selectionEnabled && link.selectable) {
+            this.setSelection([link.id]);
+        }
+        const at = translateOf(group.getAttribute('transform'));
+        const offset = translateOf(body.getAttribute('transform'));
+        this.drag = {
+            kind: 'label',
+            link: link.id,
+            group,
+            body,
+            points,
+            placement: group.getAttribute('data-placement') ?? 'middle',
+            slots: [...body.querySelectorAll(':scope > .mussel-diagram-label')].map((text) => text.getAttribute('data-slot')),
+            center: { x: at.x + offset.x, y: at.y + offset.y },
+            startWorld: press.world,
+            position: null,
+            saved: new Map(),
+            written: new Map(),
+            startVersion: this.table.version,
+        };
+        this.save(this.drag.saved, group, 'transform');
+        this.save(this.drag.saved, body, 'transform');
+        return true;
+    }
+
+    updateLabelMove(drag) {
+        const x = drag.center.x + (drag.world.x - drag.startWorld.x);
+        const y = drag.center.y + (drag.world.y - drag.startWorld.y);
+        const near = nearestAlong(drag.points, x, y);
+        drag.position = { along: labelAlong(drag.placement, near.distance, near.total), x: Math.round((x - near.x) * 100) / 100, y: Math.round((y - near.y) * 100) / 100 };
+        const blocked = Boolean(this.boxAt({ x, y }, (box) => box.kind === 'node'));
+        if (blocked !== Boolean(drag.blocked)) {
+            drag.blocked = blocked;
+            this.setNotAllowed(blocked);
+            if (blocked) {
+                this.showReason(this.reasonText('nesting'), drag.point, true);
+            } else {
+                this.hideReason();
+            }
+        }
+        writeAttribute(drag.written, drag.group, 'transform', `translate(${formatNumber(near.x)},${formatNumber(near.y)})`, drag.saved);
+        writeAttribute(drag.written, drag.body, 'transform', linkLabelTransform(drag.position), drag.saved);
+    }
+
+    finishLabelMove(drag) {
+        if (!drag.position || ((drag.world.x === drag.startWorld.x) && (drag.world.y === drag.startWorld.y))) {
+            this.restoreDrag(drag);
+            return;
+        }
+        if (drag.blocked) {
+            this.restoreDrag(drag);
+            this.showReason(this.reasonText('nesting'), drag.point);
+            return;
+        }
+        const { along, x, y } = drag.position;
+        this.commit(drag, { saved: drag.saved, previous: new Map() }, (number) => this.dotnet.invokeMethodAsync('CommitLabelMoveAsync', drag.link, drag.slots, along, x, y, drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    finishResize(drag) {
+        const { rect, box } = drag;
+        this.layers.preview.replaceChildren();
+        if ((rect.x === box.x) && (rect.y === box.y) && (rect.w === box.w) && (rect.h === box.h)) {
+            this.restoreDrag(drag);
+            return;
+        }
+        const previous = applyEntry(this.table.boxes, box.id, rect);
+        if (previous === null) {
+            this.restoreDrag(drag);
+            return;
+        }
+        for (const [id, moved] of drag.placed) {
+            const current = this.table.boxes.get(id);
+            if ((id !== box.id) && current) {
+                previous.set(id, current);
+                this.table.boxes.set(id, { ...current, x: moved.x, y: moved.y });
+            }
+        }
+        const frame = svg('rect', { class: 'mussel-diagram-resize-frame', x: rect.x, y: rect.y, width: rect.w, height: rect.h });
+        this.layers.pending.append(frame);
+        const left = rect.x - box.x;
+        const top = rect.y - box.y;
+        this.commit(drag, { saved: drag.saved, previous, overlays: [frame] }, (number) => this.dotnet.invokeMethodAsync('CommitResizeAsync', box.id, left, top, left + (rect.w - box.w), top + (rect.h - box.h), drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    connectionTargets(check) {
+        const area = this.visibleArea();
+        const margin = Math.max(area.w, area.h) / 2;
+        const targets = [];
+        for (const box of this.table.boxes.values()) {
+            if (!box.registered || (box.x + box.w < area.x - margin) || (box.x > area.x + area.w + margin) || (box.y + box.h < area.y - margin) || (box.y > area.y + area.h + margin)) {
+                continue;
+            }
+            for (const port of box.ports ?? []) {
+                if (!check({ element: box.id, port: port.id })) {
+                    targets.push({ box, port });
+                }
+            }
+            if (box.whole && !check({ element: box.id, port: null })) {
+                targets.push({ box, port: null });
+            }
+        }
+        return targets;
+    }
+
+    linkTypeFor(from) {
+        const box = this.table.boxes.get(from.element);
+        return findPort(box, from.port)?.linkType ?? this.options.linkType ?? this.schema.defaultLinkType;
+    }
+
+    startConnectFrom(press) {
+        const id = press.hit.id;
+        const box = this.table.boxes.get(id);
+        if (box?.connectable && this.options.connectEnabled) {
+            const port = box.whole ? null : this.nearestStartPort(box, press.world);
+            if ((box.whole || port) && this.startConnect(press, { element: id, port: port?.id ?? null }, null)) {
+                return true;
+            }
+        }
+        press.consumed = true;
+        return false;
+    }
+
+    nearestStartPort(box, point) {
+        let nearest = null;
+        let distance = Infinity;
+        for (const port of box.ports ?? []) {
+            if ((port.direction === 'in') || (((port.max ?? null) !== null) && (linksAt(this.table, box.id, port.id, null) >= port.max))) {
+                continue;
+            }
+            const at = anchorOf(box, port, point);
+            const away = Math.hypot(at.x - point.x, at.y - point.y);
+            if (away < distance) {
+                nearest = port;
+                distance = away;
+            }
+        }
+        return nearest;
+    }
+
+    startConnect(press, from, side) {
+        const box = this.table.boxes.get(from.element);
+        if (!this.options.connectEnabled || !box?.connectable || (!from.port && !box.whole)) {
+            return false;
+        }
+        const linkType = this.linkTypeFor(from);
+        const check = (target) => checkConnection(this.table, this.schema, from, target, linkType, null);
+        this.drag = {
+            kind: 'connect',
+            from,
+            side,
+            linkType,
+            check,
+            targets: this.connectionTargets(check),
+            target: null,
+        };
+        this.root.classList.add('mussel-diagram-connecting');
+        this.revealPorts(this.drag);
+        this.drawCandidates(this.drag);
+        return true;
+    }
+
+    revealPorts(drag) {
+        drag.revealed = [];
+        const elements = firstById(this.canvas.querySelectorAll('[data-id]'), 'id');
+        for (const target of drag.targets) {
+            if (!target.port?.hidden && !target.port?.hover) {
+                continue;
+            }
+            const element = elements.get(target.box.id)?.querySelector(`.mussel-diagram-port[data-port="${CSS.escape(target.port.id)}"]`);
+            if (element) {
+                element.setAttribute('data-revealed', '');
+                drag.revealed.push(element);
+            }
+        }
+    }
+
+    rejectionAt(drag, point, fromEnd) {
+        const exact = (PORT_RADIUS + 2) / this.view.zoom;
+        for (const box of this.table.boxes.values()) {
+            for (const port of box.ports ?? []) {
+                if (port.hidden || port.hover || ((box.id === fromEnd.element) && (port.id === (fromEnd.port ?? null)))) {
+                    continue;
+                }
+                const position = portPosition(box, port.side, port.ratio, port.offset, port.along);
+                if (Math.hypot(position.x - point.x, position.y - point.y) > exact) {
+                    continue;
+                }
+                const reason = drag.check({ element: box.id, port: port.id });
+                return reason ? { reason, element: this.element(box.id)?.querySelector(`.mussel-diagram-port[data-port="${CSS.escape(port.id)}"]`) } : null;
+            }
+        }
+        const under = this.hitBoxAt(point, (b) => b.id !== fromEnd.element, true);
+        const reason = under ? drag.check({ element: under.id, port: null }) : null;
+        return reason ? { reason, element: this.element(under.id) } : null;
+    }
+
+    previewLine(linkTypeName, d) {
+        const type = this.schema.linkTypes.get(linkTypeName);
+        const attributes = { class: 'mussel-diagram-link-line mussel-diagram-preview-link', d };
+        if (type?.style) {
+            attributes.style = type.style;
+        }
+        if (type?.sourceMarker) {
+            attributes['marker-start'] = `url(#${type.sourceMarker})`;
+        }
+        if (type?.targetMarker) {
+            attributes['marker-end'] = `url(#${type.targetMarker})`;
+        }
+        return svg('path', attributes);
+    }
+
+    reconnectLine(element, d) {
+        const attributes = { class: 'mussel-diagram-link-line mussel-diagram-preview-link', d };
+        const style = element?.getAttribute('style');
+        if (style) {
+            attributes.style = style;
+        }
+        const line = element?.querySelector('.mussel-diagram-link-line');
+        for (const name of ['marker-start', 'marker-end']) {
+            const value = line?.getAttribute(name);
+            if (value) {
+                attributes[name] = value;
+            }
+        }
+        return svg('path', attributes);
+    }
+
+    startReconnect(press) {
+        const link = this.table.links.get(press.hit.id);
+        if (!link?.connectable || !this.options.connectEnabled) {
+            return false;
+        }
+        const side = press.hit.side;
+        const fixed = side === 'source' ? { element: link.target, port: link.targetPort ?? null } : { element: link.source, port: link.sourcePort ?? null };
+        const check = (end) => (side === 'source'
+            ? checkConnection(this.table, this.schema, end, fixed, link.type, link.id)
+            : checkConnection(this.table, this.schema, fixed, end, link.type, link.id));
+        const element = this.element(link.id);
+        this.drag = {
+            kind: 'reconnect',
+            link,
+            side,
+            fixed,
+            linkType: link.type,
+            check,
+            targets: this.connectionTargets(check),
+            target: null,
+            element,
+            reconnecting: element && !element.hasAttribute('data-reconnecting') ? element : null,
+            startVersion: this.table.version,
+        };
+        this.drag.reconnecting?.setAttribute('data-reconnecting', '');
+        this.root.classList.add('mussel-diagram-connecting');
+        this.revealPorts(this.drag);
+        this.drawCandidates(this.drag);
+        return true;
+    }
+
+    drawCandidates(drag) {
+        const radius = (PORT_RADIUS + 2) / this.view.zoom;
+        const items = drag.targets.map((target) => (target.port
+            ? svg('circle', { class: 'mussel-diagram-candidate', ...this.portCenter(target), r: radius })
+            : svg('rect', { class: 'mussel-diagram-candidate', x: target.box.x, y: target.box.y, width: target.box.w, height: target.box.h })));
+        this.layers.candidates.replaceChildren(...items);
+    }
+
+    portCenter(target) {
+        const position = portPosition(target.box, target.port.side, target.port.ratio, target.port.offset, target.port.along);
+        return { cx: position.x, cy: position.y };
+    }
+
+    findTarget(drag, point) {
+        const radius = this.options.connectionRadius / this.view.zoom;
+        const exact = PORT_RADIUS / this.view.zoom;
+        let best = null;
+        let bestDistance = Number.POSITIVE_INFINITY;
+        for (const target of drag.targets) {
+            if (!target.port) {
+                continue;
+            }
+            const position = portPosition(target.box, target.port.side, target.port.ratio, target.port.offset, target.port.along);
+            const distance = Math.hypot(position.x - point.x, position.y - point.y);
+            if (distance <= exact) {
+                return target;
+            }
+            if ((distance <= radius) && (distance < bestDistance)) {
+                best = target;
+                bestDistance = distance;
+            }
+        }
+        if (best) {
+            return best;
+        }
+        const wholes = new Map(drag.targets.filter((t) => !t.port).map((t) => [t.box.id, t]));
+        const box = this.hitBoxAt(point, (b) => wholes.has(b.id), true);
+        return box ? wholes.get(box.id) : null;
+    }
+
+    updateConnect(drag) {
+        const fromEnd = drag.kind === 'connect' ? drag.from : drag.fixed;
+        const fromBox = this.table.boxes.get(fromEnd.element);
+        if (!fromBox) {
+            return;
+        }
+        const point = drag.world;
+        const target = this.findTarget(drag, point);
+        drag.target = target;
+        this.clearMarks();
+        this.hideReason();
+        const fromPort = findPort(fromBox, fromEnd.port);
+        let endAnchor;
+        if (target) {
+            const toward = fromPort ? portPosition(fromBox, fromPort.side, fromPort.ratio, fromPort.offset, fromPort.along) : centerOf(fromBox);
+            endAnchor = anchorOf(target.box, target.port, toward);
+            if (target.port) {
+                this.mark(this.element(target.box.id)?.querySelector(`.mussel-diagram-port[data-port="${CSS.escape(target.port.id)}"]`), 'data-candidate');
+            } else {
+                this.mark(this.element(target.box.id), 'data-candidate');
+            }
+        } else {
+            endAnchor = { x: point.x, y: point.y, side: 'left' };
+        }
+        drag.rejection = target ? null : this.rejectionAt(drag, point, fromEnd);
+        this.setNotAllowed(!!drag.rejection);
+        if (drag.rejection) {
+            this.mark(drag.rejection.element, 'data-not-allowed');
+            this.showReason(this.reasonText(drag.rejection.reason), drag.point, true);
+        }
+        const toward = target ? { x: endAnchor.x, y: endAnchor.y } : point;
+        const startAnchor = fromPort ? anchorOf(fromBox, fromPort, toward) : anchorOf(fromBox, null, toward);
+        if (!target) {
+            endAnchor.side = isHorizontal(startAnchor.side) ? (point.x >= startAnchor.x ? 'left' : 'right') : (point.y >= startAnchor.y ? 'top' : 'bottom');
+        }
+        const reconnect = drag.kind === 'reconnect';
+        const route = reconnect ? drag.link : (this.schema.linkTypes.get(drag.linkType) ?? DEFAULT_LINK_TYPE);
+        const sourceAnchor = reconnect && (drag.side === 'source') ? endAnchor : startAnchor;
+        const targetAnchor = reconnect && (drag.side === 'source') ? startAnchor : endAnchor;
+        const points = routeBetween(sourceAnchor, targetAnchor, route.form, route.stub, this.options.gridSize);
+        const d = toPath(points, route.form, route.sourceCut, route.targetCut, route.radius);
+        drag.preview = reconnect ? this.reconnectLine(drag.element, d) : this.previewLine(drag.linkType, d);
+        this.layers.preview.replaceChildren(drag.preview);
+    }
+
+    finishConnect(drag) {
+        this.layers.preview.replaceChildren();
+        const target = drag.target;
+        if (!target) {
+            if (drag.rejection) {
+                this.showReason(this.reasonText(drag.rejection.reason), drag.point);
+            } else if (drag.kind === 'connect') {
+                const fromBox = this.table.boxes.get(drag.from.element);
+                const under = this.hitBoxAt(drag.world, null, true);
+                if (!under && fromBox) {
+                    this.openPicker(drag.from, { kind: 'point', point: drag.world }, drag.point);
+                }
+            }
+            this.clearMarks();
+            return;
+        }
+        const end = { element: target.box.id, port: target.port?.id ?? null };
+        if ((drag.kind === 'connect') && (end.element === drag.from.element) && (end.port === (drag.from.port ?? null))) {
+            return;
+        }
+        if ((drag.kind === 'reconnect') && (end.element === (drag.side === 'source' ? drag.link.source : drag.link.target)) &&
+            (end.port === ((drag.side === 'source' ? drag.link.sourcePort : drag.link.targetPort) ?? null))) {
+            return;
+        }
+        const overlays = drag.preview ? [drag.preview] : [];
+        for (const overlay of overlays) {
+            this.layers.pending.append(overlay);
+        }
+        if (drag.kind === 'connect') {
+            this.commit(drag, { saved: new Map(), previous: new Map(), overlays }, (number) => this.dotnet.invokeMethodAsync(
+                'CommitConnectAsync', drag.from.element, drag.from.port ?? null, end.element, end.port, drag.linkType, this.rejections, this.selectionArgument(), number));
+            return;
+        }
+        const link = drag.link;
+        const previousLinks = applyEntry(this.table.links, link.id, drag.side === 'source' ? { source: end.element, sourcePort: end.port } : { target: end.element, targetPort: end.port });
+        if (previousLinks === null) {
+            for (const overlay of overlays) {
+                overlay.remove();
+            }
+            return;
+        }
+        const saved = new Map();
+        this.save(saved, drag.element, 'data-reconnecting');
+        drag.element?.setAttribute('data-reconnecting', '');
+        this.table.index();
+        this.commit(drag, { saved, previous: new Map(), previousLinks, overlays, reconnecting: drag.element }, (number) => this.dotnet.invokeMethodAsync(
+            'CommitReconnectAsync', link.id, drag.side, end.element, end.port, drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    startBoxSelection(press) {
+        if (!this.options.boxSelectionEnabled) {
+            return false;
+        }
+        this.drag = { kind: 'select', startWorld: press.world, additive: press.shift, base: press.shift ? new Set(this.selection) : new Set() };
+        return true;
+    }
+
+    selectionRect(drag) {
+        const x = Math.min(drag.startWorld.x, drag.world.x);
+        const y = Math.min(drag.startWorld.y, drag.world.y);
+        return { x, y, w: Math.abs(drag.world.x - drag.startWorld.x), h: Math.abs(drag.world.y - drag.startWorld.y) };
+    }
+
+    updateBoxSelection(drag) {
+        const rect = this.selectionRect(drag);
+        this.layers.preview.replaceChildren(svg('rect', { class: 'mussel-diagram-box-selection', x: rect.x, y: rect.y, width: rect.w, height: rect.h }));
+    }
+
+    finishBoxSelection(drag) {
+        this.layers.preview.replaceChildren();
+        const rect = this.selectionRect(drag);
+        const inside = (b) => (b.x >= rect.x) && (b.y >= rect.y) && (b.x + b.w <= rect.x + rect.w) && (b.y + b.h <= rect.y + rect.h);
+        const next = new Set(drag.base);
+        for (const box of this.table.boxes.values()) {
+            if (box.selectable && inside(box)) {
+                next.add(box.id);
+            }
+        }
+        const elements = firstById(this.canvas.querySelectorAll('[data-id]'), 'id');
+        for (const link of this.table.links.values()) {
+            if (!link.selectable) {
+                continue;
+            }
+            const bounds = elements.get(link.id)?.querySelector('.mussel-diagram-link-hit')?.getBBox?.();
+            const ends = [this.table.boxes.get(link.source), this.table.boxes.get(link.target)];
+            if (bounds ? inside({ x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height }) : ends.every((box) => box && inside(box))) {
+                next.add(link.id);
+            }
+        }
+        this.setSelection([...next]);
+    }
+
+    pickerTypes(from, placement) {
+        const fromBox = from ? this.table.boxes.get(from.element) : null;
+        const linkType = from ? this.linkTypeFor(from) : null;
+        const items = [];
+        for (const type of this.schema.list) {
+            if (type.overlay || (((type.max ?? null) !== null) && (this.table.countOfType(type.name) >= type.max))) {
+                continue;
+            }
+            if (!from && !this.inPalette(type)) {
+                continue;
+            }
+            const bounds = this.placementBounds(placement, type);
+            const parent = this.placementParent(placement, type, bounds, fromBox);
+            if (parent === undefined) {
+                continue;
+            }
+            if (!from) {
+                items.push({ type, bounds, parent, end: null });
+                continue;
+            }
+            const virtual = {
+                id: '\u0000placed',
+                type: type.name,
+                kind: type.group ? 'group' : 'node',
+                ...bounds,
+                parent,
+                registered: true,
+                connectable: type.connectable,
+                whole: type.whole,
+                ports: type.ports,
+            };
+            this.table.boxes.set(virtual.id, virtual);
+            let end;
+            try {
+                end = [...(type.ports ?? []).map((p) => p.id), ...(type.whole ? [null] : [])]
+                    .find((candidate) => !checkConnection(this.table, this.schema, from, { element: virtual.id, port: candidate }, linkType, null));
+            } finally {
+                this.table.boxes.delete(virtual.id);
+            }
+            if (end !== undefined) {
+                items.push({ type, bounds, parent, end });
+            }
+        }
+        const rank = (item) => this.schema.order.get(item.type.name) ?? Number.MAX_SAFE_INTEGER;
+        return items.sort((a, b) => rank(a) - rank(b));
+    }
+
+    placementBounds(placement, type) {
+        const size = { w: type.w, h: type.h };
+        let bounds;
+        if (placement.kind === 'point') {
+            bounds = { x: placement.point.x - (size.w / 2), y: placement.point.y - (size.h / 2), w: size.w, h: size.h };
+        } else {
+            const along = placement.port ? portPosition(placement.box, placement.port.side, placement.port.ratio, placement.port.offset, placement.port.along) : null;
+            bounds = placeBeside(placement.box, placement.side, size, this.options.quickAddSpacing, along ? (isHorizontal(placement.side) ? along.y : along.x) : undefined);
+        }
+        if (this.options.snapToGrid) {
+            const anchor = gridAnchor(bounds, !type.group);
+            bounds.x += gridSnap(anchor.x, this.options.gridSize) - anchor.x;
+            bounds.y += gridSnap(anchor.y, this.options.gridSize) - anchor.y;
+        }
+        return bounds;
+    }
+
+    placementParent(placement, type, bounds, fromBox) {
+        if ((placement.kind === 'beside') && fromBox) {
+            const parent = fromBox.parent ? this.table.boxes.get(fromBox.parent) : null;
+            if (canNest(this.schema, type.name, parent)) {
+                return parent?.id ?? null;
+            }
+        }
+        const center = centerOf(bounds);
+        const group = this.boxAt(center, (box) => (box.kind === 'group') && canNest(this.schema, type.name, box));
+        if (group) {
+            return group.id;
+        }
+        return canNest(this.schema, type.name, null) ? null : undefined;
+    }
+
+    openPicker(from, placement, screenPoint) {
+        this.closePicker();
+        const items = this.pickerTypes(from, placement);
+        if (items.length === 0) {
+            return;
+        }
+        const element = document.createElement('div');
+        element.className = 'mussel-diagram-picker mussel-diagram-nowheel';
+        const search = document.createElement('input');
+        search.className = 'mussel-diagram-picker-search';
+        search.type = 'text';
+        search.setAttribute('aria-label', this.schema.texts.searchPlaceholder);
+        search.placeholder = this.schema.texts.searchPlaceholder;
+        const list = document.createElement('div');
+        list.className = 'mussel-diagram-picker-list';
+        list.setAttribute('role', 'listbox');
+        const description = document.createElement('div');
+        description.className = 'mussel-diagram-picker-description';
+        element.append(search, list, description);
+        this.root.append(element);
+        this.picker = { element, search, list, description, items, ...this.pickerOrder(items, ''), active: 0, from, placement };
+        const left = Math.min(Math.max(0, screenPoint.x + 8), Math.max(0, this.size.width - 220));
+        const top = Math.min(Math.max(0, screenPoint.y + 8), Math.max(0, this.size.height - 240));
+        element.style.left = `${left}px`;
+        element.style.top = `${top}px`;
+        search.addEventListener('input', () => this.filterPicker());
+        search.addEventListener('keydown', (e) => this.onPickerKey(e));
+        list.addEventListener('pointerdown', (e) => {
+            const option = e.target.closest('[data-type]');
+            if (option) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.choosePicker(Number(option.getAttribute('data-index')));
+            }
+        });
+        this.picker.outside = (e) => {
+            if (!element.contains(e.target)) {
+                this.closePicker();
+            }
+        };
+        document.addEventListener('pointerdown', this.picker.outside, true);
+        this.renderPicker();
+        this.placeSelectionBar();
+        search.focus({ preventScroll: true });
+    }
+
+    pickerOrder(items, query) {
+        return trimText(query).length > 0 ? { shown: items, recent: 0 } : recentFirst(items, this.recentTypes);
+    }
+
+    filterPicker() {
+        const picker = this.picker;
+        const query = picker.search.value;
+        if (this.options.hostSearch && this.dotnet) {
+            const token = (picker.token ?? 0) + 1;
+            picker.token = token;
+            picker.searching = true;
+            this.answered(this.dotnet.invokeMethodAsync('SearchTypesAsync', query)).then((names) => {
+                if ((this.picker !== picker) || (picker.token !== token)) {
+                    return;
+                }
+                const items = new Map(picker.items.map((x) => [x.type.name, x]));
+                picker.searching = false;
+                Object.assign(picker, this.pickerOrder(names.map((name) => items.get(name)).filter((x) => x), query));
+                picker.active = 0;
+                this.renderPicker();
+                if (picker.choosing) {
+                    picker.choosing = false;
+                    this.choosePicker(picker.active);
+                }
+            }).catch(() => {
+                if ((this.picker === picker) && (picker.token === token)) {
+                    picker.searching = false;
+                    picker.choosing = false;
+                }
+            });
+            return;
+        }
+        const types = searchTypes(picker.items.map((x) => x.type), query);
+        Object.assign(picker, this.pickerOrder(types.map((type) => picker.items.find((x) => x.type === type)), query));
+        picker.active = 0;
+        this.renderPicker();
+    }
+
+    renderPicker() {
+        const picker = this.picker;
+        const options = picker.shown.map((item, index) => {
+            const option = document.createElement('div');
+            option.className = 'mussel-diagram-picker-item';
+            option.setAttribute('role', 'option');
+            option.setAttribute('data-type', item.type.name);
+            option.setAttribute('data-index', String(index));
+            option.setAttribute('aria-selected', index === picker.active ? 'true' : 'false');
+            if ((index === picker.recent) && (index > 0)) {
+                option.classList.add('mussel-diagram-picker-after-recent');
+            }
+            const icon = svg('svg', { class: 'mussel-diagram-picker-icon', viewBox: '0 0 24 24' });
+            if (item.type.icon) {
+                option.setAttribute('data-icon', item.type.icon);
+                icon.append(...iconUses(item.type, { width: 24, height: 24 }));
+            } else {
+                icon.append(shapeElement(item.type, previewBox(item.type.w, item.type.h), item.type.style ? { class: 'mussel-diagram-picker-shape', style: item.type.style } : { class: 'mussel-diagram-picker-shape' }));
+            }
+            const label = document.createElement('span');
+            label.textContent = item.type.label;
+            option.title = item.type.description ? `${item.type.label}\n${item.type.description}` : item.type.label;
+            option.append(icon, label);
+            return option;
+        });
+        if (options.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'mussel-diagram-picker-empty';
+            empty.textContent = this.schema.texts.noMatches;
+            options.push(empty);
+        }
+        picker.list.replaceChildren(...options);
+        picker.observer ??= new IntersectionObserver((entries) => this.wantIcons(entries.filter((x) => x.isIntersecting).map((x) => x.target.getAttribute('data-icon'))), { root: picker.list });
+        picker.observer.disconnect();
+        for (const option of options) {
+            if (option.hasAttribute('data-icon')) {
+                picker.observer.observe(option);
+            }
+        }
+        this.drawPickerPreview();
+        this.describePicker();
+    }
+
+    describePicker() {
+        const picker = this.picker;
+        picker.description.textContent = picker.shown[picker.active]?.type.description ?? '';
+    }
+
+    drawPickerPreview() {
+        const item = this.picker?.shown[this.picker.active];
+        if (!item) {
+            this.layers.preview.replaceChildren();
+            return;
+        }
+        const from = this.picker.from;
+        if (!from) {
+            this.layers.preview.replaceChildren(shapeElement(item.type, item.bounds, { class: 'mussel-diagram-place-frame' }));
+            return;
+        }
+        const fromBox = this.table.boxes.get(from.element);
+        const linkType = this.linkTypeFor(from);
+        const type = this.schema.linkTypes.get(linkType) ?? DEFAULT_LINK_TYPE;
+        const virtual = { ...item.bounds, id: '\u0000placed', ports: item.type.ports };
+        const link = { sourcePort: from.port, targetPort: item.end, form: type.form, stub: type.stub };
+        const points = fromBox ? routeLink(link, fromBox, virtual, this.options.gridSize) : [];
+        this.layers.preview.replaceChildren(
+            shapeElement(item.type, item.bounds, { class: 'mussel-diagram-place-frame' }),
+            this.previewLine(linkType, toPath(points, type.form, type.sourceCut, type.targetCut, type.radius)));
+    }
+
+    onPickerKey(event) {
+        const picker = this.picker;
+        if (!picker || event.isComposing || (event.keyCode === 229)) {
+            return;
+        }
+        if ((event.key === 'ArrowDown') || (event.key === 'ArrowUp')) {
+            event.preventDefault();
+            const count = picker.shown.length;
+            if (count > 0) {
+                this.activatePicker((picker.active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count);
+            }
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            if (picker.searching) {
+                picker.choosing = true;
+            } else {
+                this.choosePicker(picker.active);
+            }
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            this.closePicker();
+            this.focusRoot();
+        }
+    }
+
+    activatePicker(index) {
+        const picker = this.picker;
+        picker.list.children[picker.active]?.setAttribute('aria-selected', 'false');
+        picker.active = index;
+        const option = picker.list.children[index];
+        option?.setAttribute('aria-selected', 'true');
+        if (option) {
+            const list = picker.list;
+            const top = option.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+            list.scrollTop = scrollToShow(list.scrollTop, list.clientHeight, top, option.offsetHeight);
+        }
+        this.drawPickerPreview();
+        this.describePicker();
+    }
+
+    choosePicker(index) {
+        const picker = this.picker;
+        const item = picker?.shown[index];
+        if (!item || this.waiting) {
+            return;
+        }
+        const from = picker.from;
+        this.closePicker();
+        const frame = shapeElement(item.type, item.bounds, { class: 'mussel-diagram-place-frame' });
+        this.layers.pending.append(frame);
+        const center = centerOf(item.bounds);
+        const operation = { point: { x: (center.x * this.view.zoom) + this.view.x, y: (center.y * this.view.zoom) + this.view.y } };
+        if (!from) {
+            this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
+                'CommitDropAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, null, null, this.table.version, this.rejections, this.selectionArgument(), number, null, 0));
+            this.focusRoot();
+            return;
+        }
+        const linkType = this.linkTypeFor(from);
+        this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
+            'CommitPlaceAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, from.element, from.port ?? null, linkType, this.rejections, this.selectionArgument(), number));
+        this.focusRoot();
+    }
+
+    closePicker() {
+        if (!this.picker) {
+            return;
+        }
+        document.removeEventListener('pointerdown', this.picker.outside, true);
+        this.picker.observer?.disconnect();
+        this.picker.element.remove();
+        this.picker = null;
+        this.layers.preview.replaceChildren();
+        this.placeSelectionBar();
+    }
+
+    currentSelection() {
+        return [...this.selection, ...(this.awaitedSelection ?? [])];
+    }
+
+    selectionArgument(ids = this.currentSelection()) {
+        const changed = changedSelection(ids, this.sentSelection);
+        if (changed) {
+            this.sentSelection = new Set(changed);
+        }
+        return changed;
+    }
+
+    commit(operation, entry, call) {
+        entry.version = null;
+        entry.sends = this.selectionSends;
+        entry.overlays = entry.overlays ?? [];
+        entry.elements = [...entry.saved.keys()];
+        entry.written = new Map(entry.elements.map((element) => [element, new Map([...entry.saved.get(element).keys()].map((attribute) => [attribute, element.getAttribute(attribute)]))]));
+        entry.boxes = new Map([...entry.previous.keys()].map((id) => [id, this.table.boxes.get(id)]));
+        entry.links = new Map([...(entry.previousLinks?.keys() ?? [])].map((id) => [id, this.table.links.get(id)]));
+        entry.writtenTexts = new Map((entry.texts ?? []).map(([node]) => [node, node.nodeValue]));
+        this.pending.push(entry);
+        if (!this.options.optimistic) {
+            this.waiting = true;
+            for (const element of entry.elements) {
+                element.setAttribute('data-pending', '');
+            }
+            for (const overlay of entry.overlays) {
+                overlay.setAttribute('data-pending', '');
+            }
+        }
+        this.commits = this.commits.then(() => this.send(entry, operation, call)).then(() => this.afterAnswer());
+        this.track(this.commits);
+        this.syncSink();
+    }
+
+    afterAnswer() {
+        this.syncSink();
+        this.flushTyped();
+    }
+
+    async send(entry, operation, call) {
+        if (!this.pending.includes(entry)) {
+            return;
+        }
+        entry.sent = true;
+        this.selectionNumber++;
+        let result = null;
+        try {
+            result = await this.answered(call(this.selectionNumber));
+        } catch {
+            result = null;
+            this.rejections = ALL_REJECTIONS;
+            this.sentSelection = null;
+        }
+        for (const element of entry.elements) {
+            element.removeAttribute('data-pending');
+        }
+        this.waiting = false;
+        if (result) {
+            this.rejections = result.rejections;
+        }
+        if (result?.accepted) {
+            entry.version = result.version;
+            this.settlePending();
+            if (entry.selectNew && result.elementId) {
+                this.selectNew(result.elementId, entry.sends);
+            }
+            entry.accepted?.();
+            return;
+        }
+        entry.rejected?.(result?.reason ?? null);
+        this.revertFrom(entry);
+        if (result?.reason) {
+            this.showReason(result.reason, operation.point);
+        }
+    }
+
+    revertFrom(entry) {
+        const index = this.pending.indexOf(entry);
+        if (index < 0) {
+            return;
+        }
+        const reverted = this.pending.splice(index);
+        for (const item of reverted.reverse()) {
+            restore(item.saved, item.written);
+            if (this.drag?.saved) {
+                revertSaved(this.drag.saved, item);
+            }
+            if (this.nudge) {
+                revertSaved(this.nudge.saved, item);
+            }
+            for (const [id, box] of item.previous) {
+                if (this.table.boxes.has(id) && (this.table.boxes.get(id) === item.boxes.get(id))) {
+                    this.table.boxes.set(id, box);
+                }
+            }
+            for (const [id, link] of item.previousLinks ?? []) {
+                if (this.table.links.has(id) && (this.table.links.get(id) === item.links.get(id))) {
+                    this.table.links.set(id, link);
+                }
+            }
+            for (const overlay of item.overlays) {
+                overlay.remove();
+            }
+            restoreTexts(item.texts, item.writtenTexts);
+            item.reconnecting?.removeAttribute('data-reconnecting');
+        }
+        this.settlePending();
+        this.table.index();
+        this.placeEditor();
+        if (this.drag) {
+            this.rebaseDrag(this.drag);
+        }
+        if (this.nudge) {
+            this.rebaseNudge();
+        }
+        this.drawSelection();
+    }
+
+    rebaseDrag(drag) {
+        if (((drag.kind === 'resize') || (drag.kind === 'move')) && this.dragSetsChanged(drag)) {
+            this.cancelDrag(true);
+        } else if (drag.kind === 'resize') {
+            this.rebaseResize(drag);
+        } else if (drag.kind === 'move') {
+            this.rebaseMove(drag);
+        }
+    }
+
+    dragLost(drag) {
+        switch (drag.kind) {
+            case 'move':
+                return [...drag.moving].some((id) => !this.table.boxes.has(id)) || [...drag.links].some((link) => !this.table.links.has(link.id));
+            case 'resize':
+                return !this.table.boxes.has(drag.id) || [...drag.links].some((link) => !this.table.links.has(link.id));
+            case 'connect':
+                return !this.table.boxes.has(drag.from.element);
+            case 'reconnect':
+                return !this.table.boxes.has(drag.fixed.element);
+            default:
+                return false;
+        }
+    }
+
+    dragSetsChanged(drag) {
+        if (drag.kind === 'move') {
+            const moving = this.table.movingSet(drag.roots);
+            if ((moving.size !== drag.moving.size) || [...moving].some((id) => !drag.moving.has(id))) {
+                return true;
+            }
+        }
+        const links = this.table.linksOf(drag.kind === 'resize' ? [drag.id] : drag.moving);
+        return (links.size !== drag.links.size) || [...links].some((link) => !drag.links.has(link));
+    }
+
+    restoreDrag(drag) {
+        restore(drag.saved, drag.written);
+        this.settlePending();
+    }
+
+    settlePending() {
+        const rendered = Number(this.root.dataset.version);
+        const kept = [];
+        const refit = [];
+        for (const entry of this.pending) {
+            if ((entry.version === null) || (rendered < entry.version)) {
+                kept.push(entry);
+                continue;
+            }
+            if (entry.fitId) {
+                refit.push(entry.fitId);
+            }
+            for (const overlay of entry.overlays) {
+                overlay.remove();
+            }
+            entry.reconnecting?.removeAttribute('data-reconnecting');
+            for (const element of entry.written.keys()) {
+                if (element.isConnected && element.classList?.contains('mussel-diagram-link-label-body')) {
+                    this.labels?.placeLink(element.parentElement);
+                }
+            }
+        }
+        this.pending = kept;
+        settleWritten(kept, this.nudge ? new Map([...(this.drag?.written ?? []), ...this.nudge.written]) : this.drag?.written);
+        if (refit.length > 0) {
+            this.checkFits(refit.map((id) => this.element(id)).filter((element) => element));
+        }
+    }
+
+    showReason(text, point, sticky) {
+        this.hideReason();
+        const reason = document.createElement('div');
+        reason.className = 'mussel-diagram-reason';
+        reason.textContent = text;
+        const at = point ?? { x: this.size.width / 2, y: this.size.height / 2 };
+        reason.style.left = `${at.x}px`;
+        reason.style.top = `${at.y}px`;
+        this.root.append(reason);
+        this.reason = { element: reason, timer: sticky ? 0 : setTimeout(() => this.hideReason(), REASON_DURATION) };
+    }
+
+    hideReason() {
+        if (!this.reason) {
+            return;
+        }
+        clearTimeout(this.reason.timer);
+        this.reason.element.remove();
+        this.reason = null;
+    }
+
+    setSpace(down) {
+        this.spaceDown = down;
+        this.root.classList.toggle('mussel-diagram-space', down);
+    }
+
+    onKeyDown(event) {
+        this.updateModifiers(event);
+        const key = !event.isComposing && (event.keyCode !== 229) ? keyName(event, this.mac) : null;
+        if (this.picker?.element.contains(event.target) || this.bar?.element.contains(event.target)) {
+            if (this.stopsHistory(event, key)) {
+                event.preventDefault();
+            }
+            return;
+        }
+        const command = key && (event.key !== 'Escape') ? this.commandMap.get(commandKey(key)) : undefined;
+        const move = Boolean(command) && KEY_MOVES.has(command.name);
+        if ((key && !move) || (event.keyCode === 229)) {
+            this.flushNudge();
+        }
+        if (command && !this.isTyping(event, key)) {
+            if (this.drag || this.pan || this.pinch || this.external || (this.waiting && !command.local) || (move && (this.waiting || this.press))) {
+                event.preventDefault();
+                return;
+            }
+            if (move && command.local) {
+                if (this.keyCommand(command.name)) {
+                    event.preventDefault();
+                    return;
+                }
+            } else if (KEY_SELECTS.has(command.name) && command.local) {
+                if (this.selectCommand(command.name)) {
+                    event.preventDefault();
+                    return;
+                }
+            } else if (command.enabled || (this.busy() && !command.local)) {
+                event.preventDefault();
+                this.runCommand(command);
+                return;
+            }
+        }
+        if (this.stopsHistory(event, key)) {
+            event.preventDefault();
+            return;
+        }
+        if (this.options.contextMenu && this.dotnet && !event.isComposing && isMenuKey(keyName(event, this.mac)) && (this.isSurface(event.target) || !event.target?.closest?.(INPUT_SELECTOR))) {
+            event.preventDefault();
+            this.swallowKeyMenu();
+            if (!this.drag && !this.pan && !this.pinch && !this.external && !this.press) {
+                this.requestKeyMenu();
+            }
+            return;
+        }
+        if (this.editor && (event.target === this.editor.input)) {
+            return;
+        }
+        if ((event.code === 'Space') && event.repeat && this.spaceDown) {
+            event.preventDefault();
+            return;
+        }
+        if ((event.code === 'Space') && !event.repeat && this.options.panEnabled && !this.isTyping(event, 'Space')) {
+            event.preventDefault();
+            this.setSpace(true);
+            return;
+        }
+        if (event.target === this.sink) {
+            this.onIdleKey(event);
+        }
+        if (event.key === 'Escape') {
+            if (this.picker) {
+                this.closePicker();
+            } else if (this.drag) {
+                this.cancelDrag();
+            } else if (this.pinch) {
+                this.pinch = null;
+                this.settle();
+            } else if (this.pan) {
+                this.endPan();
+            } else if (this.options.selectionEnabled && !event.defaultPrevented) {
+                this.setSelection([]);
+            }
+        }
+    }
+
+    onKeyUp(event) {
+        this.updateModifiers(event);
+        if (event.code === 'Space') {
+            this.setSpace(false);
+        }
+    }
+
+    updateModifiers(event) {
+        if (this.drag && ((event.key === 'Shift') || (event.key === 'Alt'))) {
+            this.drag.shift = event.shiftKey;
+            this.drag.alt = event.altKey;
+            this.requestFrame();
+        }
+    }
+
+    onResize() {
+        const width = this.root.clientWidth;
+        const height = this.root.clientHeight;
+        if ((width === this.size.width) && (height === this.size.height)) {
+            return;
+        }
+        this.view = { ...this.view, x: this.view.x + ((width - this.size.width) / 2), y: this.view.y + ((height - this.size.height) / 2) };
+        this.size = { width, height };
+        this.applyView();
+        this.notifyViewport();
+    }
+
+    selectNew(id, sends) {
+        if (this.selectionSends !== sends) {
+            return;
+        }
+        if (!this.table.boxes.has(id) && !this.table.links.has(id)) {
+            this.selectWhenAdded = { id, sends };
+            return;
+        }
+        this.setSelection([id]);
+        for (const entry of this.pending) {
+            if (entry.sends === sends) {
+                entry.sends = this.selectionSends;
+            }
+        }
+    }
+
+    setCommands(commands) {
+        this.commandMap = new Map();
+        this.commandNames = new Map();
+        for (const command of commands) {
+            this.commandNames.set(command.name, command);
+            for (const key of command.keys) {
+                this.commandMap.set(commandKey(key), command);
+            }
+        }
+        this.afterAnswer();
+    }
+
+    setPaletteTypes(names) {
+        this.paletteTypes = names ? new Set(names) : null;
+    }
+
+    setRecentTypes(names) {
+        this.recentTypes = names ?? [];
+    }
+
+    inPalette(type) {
+        return type.palette && (!this.paletteTypes || this.paletteTypes.has(type.name));
+    }
+
+    isSurface(target) {
+        return (target === this.root) || ((target === this.sink) && !this.editor);
+    }
+
+    isTyping(event, key) {
+        const target = event.target;
+        if (this.isSurface(target) || !target?.closest?.(INPUT_SELECTOR)) {
+            return false;
+        }
+        if (/^F\d{1,2}$/.test(event.key ?? '')) {
+            return false;
+        }
+        const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+        return plain || TYPING_KEYS.has(key) || ARROW_KEYS.has(event.key);
+    }
+
+    historyKey(key) {
+        return this.mac ? ((key === 'Ctrl+ArrowLeft') || (key === 'Ctrl+ArrowRight')) : ((key === 'Alt+ArrowLeft') || (key === 'Alt+ArrowRight'));
+    }
+
+    stopsHistory(event, key) {
+        return Boolean(key) && this.historyKey(key) && (this.selection.size > 0) && (!this.mac || this.isSurface(event.target) || !isTextField(event.target));
+    }
+
+    runCommand(command, entry = null) {
+        if (command.local) {
+            switch (command.name) {
+                case 'SelectAll':
+                    this.selectAll();
+                    return;
+                case 'ClearSelection':
+                    this.setSelection([]);
+                    return;
+                case 'ZoomIn':
+                    this.zoomStep(1);
+                    return;
+                case 'ZoomOut':
+                    this.zoomStep(-1);
+                    return;
+                case 'ResetZoom':
+                    this.resetZoom();
+                    return;
+                case 'ZoomToFit':
+                    this.fitAll(20);
+                    return;
+                case 'ZoomToSelection':
+                    this.fitSelection(20);
+                    return;
+                default:
+                    break;
+            }
+        }
+        const selection = this.currentSelection();
+        const sends = this.selectionSends;
+        const pointer = this.pointerInView();
+        const at = pointer ? this.toWorld(pointer) : null;
+        const run = this.commandChain.then(async () => {
+            await this.whenIdle();
+            if (entry && (entry.version === null)) {
+                return;
+            }
+            if (this.dotnet && ((this.selectionsInFlight.size > 0) || this.commandFor(command.name)?.enabled)) {
+                const replaced = changedSelection(this.currentSelection(), new Set(selection)) !== null;
+                this.selectionNumber++;
+                await this.answered(this.dotnet.invokeMethodAsync('ExecuteCommandAsync', command.name, this.selectionArgument(selection), this.selectionNumber, at?.x ?? null, at?.y ?? null));
+                const current = (this.selectionSends === sends) && !replaced ? null : this.selectionArgument();
+                if (current) {
+                    this.sendSelection(current);
+                }
+            }
+        }).catch(() => {
+            this.sentSelection = null;
+        });
+        this.commandChain = run;
+        this.track(run, this.commandsInFlight);
+    }
+
+    commandFor(name) {
+        return this.commandNames.get(name);
+    }
+
+    track(promise, set = this.inFlight) {
+        set.add(promise);
+        promise.finally(() => set.delete(promise));
+        return promise;
+    }
+
+    answered(promise) {
+        let timer = 0;
+        const limit = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('No answer')), this.answerLimit);
+        });
+        return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+    }
+
+    busy() {
+        return (this.inFlight.size + this.commandsInFlight.size + this.selectionsInFlight.size) > 0;
+    }
+
+    async whenIdle() {
+        while (this.inFlight.size > 0) {
+            await Promise.allSettled([...this.inFlight]);
+        }
+    }
+
+    selectCommand(name) {
+        const target = this.selectTarget(name);
+        if (target === null) {
+            this.setSelection([]);
+            return false;
+        }
+        if (target === undefined) {
+            return false;
+        }
+        this.setSelection([target]);
+        this.revealSelection();
+        return true;
+    }
+
+    selectAfter(name, entry) {
+        if (!entry) {
+            this.selectCommand(name);
+            return;
+        }
+        const run = this.commandChain.then(async () => {
+            await this.whenIdle();
+            if (entry.version === null) {
+                return;
+            }
+            const target = this.selectTarget(name);
+            if (typeof target === 'string') {
+                this.setSelection([target]);
+                this.revealSelection();
+            }
+        }).catch(() => {});
+        this.commandChain = run;
+        this.track(run, this.commandsInFlight);
+    }
+
+    selectTarget(name) {
+        if (!this.options.selectionEnabled || !KEY_SELECTS.has(name)) {
+            return undefined;
+        }
+        if ((name === 'SelectNext') || (name === 'SelectPrevious')) {
+            return this.tabTarget(name === 'SelectNext');
+        }
+        const direction = SELECT_DIRECTIONS.get(name);
+        if (direction) {
+            return this.table.neighborOf([...this.selection], this.toWorld(this.centerPoint()), direction) ?? undefined;
+        }
+        const first = [...this.selection].find((id) => this.table.boxes.has(id));
+        return first ? (this.table.familyTarget(first, name) ?? undefined) : undefined;
+    }
+
+    tabTarget(forward) {
+        const current = [...this.selection][0];
+        if (current === undefined) {
+            return undefined;
+        }
+        const order = this.table.tabOrder(current);
+        const at = order.indexOf(current);
+        if (at < 0) {
+            return order.length > 0 ? order[forward ? 0 : order.length - 1] : undefined;
+        }
+        const next = at + (forward ? 1 : -1);
+        return (next >= 0) && (next < order.length) ? order[next] : null;
+    }
+
+    selectAll() {
+        if (!this.options.selectionEnabled) {
+            return;
+        }
+        const ids = [];
+        for (const box of this.table.boxes.values()) {
+            if (box.selectable) {
+                ids.push(box.id);
+            }
+        }
+        for (const link of this.table.links.values()) {
+            if (link.selectable) {
+                ids.push(link.id);
+            }
+        }
+        this.setSelection(ids);
+    }
+
+    centerPoint() {
+        return { x: this.size.width / 2, y: this.size.height / 2 };
+    }
+
+    pointerInView() {
+        const pointer = this.lastPointer;
+        return pointer && (pointer.x >= 0) && (pointer.y >= 0) && (pointer.x <= this.size.width) && (pointer.y <= this.size.height) ? pointer : null;
+    }
+
+    zoomStep(direction) {
+        if (!this.options.zoomEnabled) {
+            return;
+        }
+        this.foldGesture();
+        const zoom = nextZoom(this.view.zoom, direction, this.options.minZoom, this.options.maxZoom);
+        this.view = zoomAround(this.view, zoom / this.view.zoom, this.centerPoint());
+        this.applyView();
+        this.notifyViewport();
+    }
+
+    resetZoom() {
+        if (!this.options.zoomEnabled) {
+            return;
+        }
+        this.foldGesture();
+        this.view = zoomAround(this.view, limitFactor(this.view.zoom, 1 / this.view.zoom, this.options.minZoom, this.options.maxZoom), this.centerPoint());
+        this.applyView();
+        this.notifyViewport();
+    }
+
+    boundsOf(ids) {
+        return elementBounds(this.table, ids);
+    }
+
+    fitAll(margin) {
+        const bounds = this.boundsOf([...this.table.boxes.keys()]);
+        if (bounds) {
+            this.fit(bounds, margin);
+        }
+    }
+
+    fitSelection(margin) {
+        const bounds = this.boundsOf([...this.selection]);
+        if (bounds) {
+            this.fitTo(bounds, margin);
+        }
+    }
+
+    revealSelection() {
+        const bounds = this.boundsOf([...this.selection]);
+        if (bounds) {
+            this.foldGesture();
+            this.shiftView(revealShift(this.view, this.size.width, this.size.height, bounds, REVEAL_MARGIN, true));
+        }
+    }
+
+    revealEditing(id, input, label) {
+        this.foldGesture();
+        const bounds = this.boundsOf([id]);
+        if (!bounds) {
+            return;
+        }
+        const { x, y, zoom } = this.view;
+        const text = label?.getBoundingClientRect();
+        const shown = Boolean(text) && ((text.width > 0) || (text.height > 0));
+        const start = shown ? this.point({ clientX: text.left, clientY: text.top }) : { x: input.offsetLeft, y: input.offsetTop };
+        const editing = { x: (start.x - x) / zoom, y: (start.y - y) / zoom, width: (shown ? text.width : input.offsetWidth) / zoom, height: (shown ? text.height : input.offsetHeight) / zoom };
+        const left = Math.min(bounds.x, editing.x);
+        const top = Math.min(bounds.y, editing.y);
+        const rect = { x: left, y: top, width: Math.max(bounds.x + bounds.width, editing.x + editing.width) - left, height: Math.max(bounds.y + bounds.height, editing.y + editing.height) - top };
+        if ((rect.width * zoom) > (this.size.width - (REVEAL_MARGIN * 2))) {
+            rect.x = editing.x;
+            rect.width = editing.width;
+        }
+        if ((rect.height * zoom) > (this.size.height - (REVEAL_MARGIN * 2))) {
+            rect.y = editing.y;
+            rect.height = editing.height;
+        }
+        this.shiftView(revealShift(this.view, this.size.width, this.size.height, rect, REVEAL_MARGIN, true));
+    }
+
+    shiftView(shift) {
+        if ((shift.x === 0) && (shift.y === 0)) {
+            return;
+        }
+        this.view = { ...this.view, x: this.view.x + shift.x, y: this.view.y + shift.y };
+        this.applyView();
+        this.notifyViewport();
+    }
+
+    centerOn(id) {
+        const bounds = this.boundsOf([id]);
+        if (!bounds) {
+            return;
+        }
+        this.foldGesture();
+        const zoom = this.view.zoom;
+        this.view = { zoom, x: (this.size.width / 2) - ((bounds.x + (bounds.width / 2)) * zoom), y: (this.size.height / 2) - ((bounds.y + (bounds.height / 2)) * zoom) };
+        this.applyView();
+        this.notifyViewport();
+    }
+
+    focus() {
+        (this.touchInput ? this.root : this.sink).focus({ preventScroll: true });
+        this.showRing();
+    }
+
+    focusRoot() {
+        if (this.editor && !this.touchInput && (document.activeElement === this.sink)) {
+            this.finishEdit(true);
+        }
+        (this.touchInput ? this.root : this.sink).focus({ preventScroll: true, focusVisible: !this.pointerInput });
+        this.showRing();
+    }
+
+    showRing() {
+        this.root.toggleAttribute('data-focus-ring', (document.activeElement === this.sink) && !this.editor && !this.pointerInput);
+    }
+
+    typingTarget() {
+        if (this.editor || (this.selection.size !== 1)) {
+            return null;
+        }
+        const state = typingState(this.commandNames.get('EditText'), this.selectionsInFlight.size > 0, this.waiting);
+        if (!state) {
+            return null;
+        }
+        const [id] = this.selection;
+        const slot = this.editableSlots(id)[0];
+        const label = slot ? this.slotElement(this.element(id), slot.name) : null;
+        if (!slot || (!label && !this.table.links.has(id))) {
+            return null;
+        }
+        return { id, slot: slot.name, label, waits: state === 'wait' };
+    }
+
+    syncSink() {
+        if (this.editor) {
+            return;
+        }
+        const target = this.typingTarget();
+        this.sink.readOnly = !target || target.waits;
+        if (document.activeElement === this.sink) {
+            this.placeSink(target);
+        } else {
+            this.sinkPlaced = false;
+        }
+    }
+
+    placeSink(target = this.typingTarget()) {
+        this.sinkPlaced = true;
+        if (target) {
+            this.placeInput({ id: target.id, slot: target.slot, label: target.label, input: this.sink, template: Boolean(this.table.boxes.get(target.id)?.texts) });
+        } else {
+            this.sink.removeAttribute('style');
+        }
+    }
+
+    queueTyped(id, slot, character) {
+        if ((this.typed?.id !== id) || (this.typed.slot !== slot)) {
+            this.typed = { id, slot, text: '' };
+        }
+        this.typed.text += character;
+    }
+
+    onIdleKey(event) {
+        if (event.defaultPrevented || event.isComposing || (event.keyCode === 229)) {
+            if (event.keyCode === 229) {
+                this.placeTyping(this.typingTarget());
+            }
+            return;
+        }
+        const character = typedCharacter(event, this.mac);
+        if (!this.sink.readOnly && (character === ' ') && !this.typed) {
+            event.preventDefault();
+            return;
+        }
+        if (character === null) {
+            return;
+        }
+        const target = this.typingTarget();
+        if (this.typed || target?.waits) {
+            event.preventDefault();
+            if (target) {
+                this.queueTyped(target.id, target.slot, character);
+            }
+            return;
+        }
+        this.placeTyping(target);
+    }
+
+    placeTyping(target) {
+        if (!this.sinkPlaced) {
+            this.placeSink(target);
+        }
+        if (this.typingAllowed(target)) {
+            this.revealEditing(target.id, this.sink, target.label);
+            if (!this.sinkPlaced) {
+                this.placeSink(target);
+            }
+        }
+    }
+
+    onSinkInput(event) {
+        if (this.editor) {
+            this.placeEditor();
+            return;
+        }
+        if (((event.inputType === 'insertText') || event.isComposing) && this.startTyping()) {
+            return;
+        }
+        if (!event.isComposing) {
+            this.sink.value = '';
+        }
+    }
+
+    startTyping() {
+        this.flushNudge();
+        const target = this.typingTarget();
+        if (!this.typingAllowed(target)) {
+            return false;
+        }
+        this.openEditor(target.id, target.slot, true);
+        return true;
+    }
+
+    typingAllowed(target) {
+        return Boolean(target) && !target.waits && !this.drag && !this.pan && !this.pinch && !this.external && !this.press && !this.picker;
+    }
+
+    flushTyped() {
+        const typed = this.typed;
+        if (!typed || this.waiting || this.editor?.pending) {
+            return;
+        }
+        const editor = this.editor;
+        if (editor) {
+            this.typed = null;
+            if ((editor.id === typed.id) && (editor.slot === typed.slot)) {
+                editor.input.setRangeText(typed.text, editor.input.selectionStart, editor.input.selectionEnd, 'end');
+                this.placeEditor();
+            }
+            return;
+        }
+        const target = this.typingTarget();
+        if (target?.waits) {
+            return;
+        }
+        this.typed = null;
+        if ((target?.id === typed.id) && (target.slot === typed.slot) && (document.activeElement === this.sink) && this.startTyping()) {
+            this.sink.value = typed.text;
+            this.placeEditor();
+        }
+    }
+
+    quickAdd(x, y) {
+        if (!this.options.dropEnabled || this.waiting || this.drag || this.external) {
+            return;
+        }
+        this.foldGesture();
+        let screen;
+        if ((x === undefined) || (x === null)) {
+            screen = this.pointerInView() ?? this.centerPoint();
+        } else {
+            screen = { x: (x * this.view.zoom) + this.view.x, y: (y * this.view.zoom) + this.view.y };
+        }
+        this.openPicker(null, { kind: 'point', point: this.toWorld(screen) }, screen);
+    }
+
+    notifyClick(press, twice) {
+        const kind = press.hit.kind;
+        if ((kind !== 'element') && (kind !== 'background')) {
+            return;
+        }
+        const keys = press.keys ?? {};
+        this.dotnet?.invokeMethodAsync('OnClickedAsync', kind === 'element' ? press.hit.id : null, press.world.x, press.world.y, !!keys.shift, !!keys.ctrl, !!keys.alt, !!keys.meta, twice).catch(() => { });
+    }
+
+    onDoubleClick(event) {
+        const under = document.elementFromPoint(event.clientX, event.clientY) ?? event.target;
+        if (this.drag || this.editor || this.picker || under.closest?.(NO_DRAG_SELECTOR) || this.bar?.element.contains(under)) {
+            return;
+        }
+        const hit = this.pressTarget({ target: under, clientX: event.clientX, clientY: event.clientY });
+        if ((hit.kind === 'element') && !this.panTool()) {
+            const slot = this.slotAt(hit.id, event);
+            if (slot) {
+                this.editText(hit.id, slot);
+                return;
+            }
+        }
+        const point = this.point(event);
+        this.notifyClick({ hit, world: this.toWorld(point), keys: { shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey } }, true);
+    }
+
+    editableSlots(id) {
+        if (!this.options.textEditEnabled) {
+            return [];
+        }
+        const box = this.table.boxes.get(id);
+        if (box) {
+            return box.editable ? (this.schema.types.get(box.type)?.slots ?? []).filter((x) => x.editable) : [];
+        }
+        const link = this.table.links.get(id);
+        return link?.editable ? (this.schema.linkTypes.get(link.type)?.slots ?? []).filter((x) => x.editable) : [];
+    }
+
+    slotAt(id, event) {
+        const slots = this.editableSlots(id);
+        if (slots.length === 0) {
+            return null;
+        }
+        const element = this.element(id);
+        for (const slot of slots) {
+            const label = this.slotElement(element, slot.name);
+            const rect = label?.getBoundingClientRect();
+            if (rect && (rect.width > 0) && (event.clientX >= rect.left - 4) && (event.clientX <= rect.right + 4) && (event.clientY >= rect.top - 4) && (event.clientY <= rect.bottom + 4)) {
+                return slot.name;
+            }
+        }
+        const first = slots[0];
+        const label = this.slotElement(element, first.name);
+        if (this.table.links.has(id)) {
+            return !label || !label.getAttribute('data-label') || label.hasAttribute('data-default') ? first.name : null;
+        }
+        const box = this.table.boxes.get(id);
+        if ((box?.kind !== 'node') || !label) {
+            return null;
+        }
+        if (box.texts) {
+            return box.texts[first.name] ? null : first.name;
+        }
+        return !label.getAttribute('data-label') || label.hasAttribute('data-default') ? first.name : null;
+    }
+
+    slotElement(element, slot) {
+        if (!element) {
+            return null;
+        }
+        const name = CSS.escape(slot);
+        if (element.classList.contains('mussel-diagram-link')) {
+            return element.querySelector(`:scope > .mussel-diagram-link-label .mussel-diagram-label[data-slot="${name}"]`);
+        }
+        return element.hasAttribute('data-template')
+            ? element.querySelector(`[data-slot="${name}"]`)
+            : element.querySelector(`:scope > .mussel-diagram-label[data-slot="${name}"]`);
+    }
+
+    currentText(id, slot, label) {
+        const texts = this.table.boxes.get(id)?.texts;
+        if (texts) {
+            return texts[slot] ?? '';
+        }
+        if (!label) {
+            return '';
+        }
+        return label.hasAttribute('data-default') ? '' : (label.getAttribute('data-label') ?? '');
+    }
+
+    editText(id, slot) {
+        this.flushNudge();
+        if (this.waiting || this.drag || this.external) {
+            return;
+        }
+        const definition = this.editableSlots(id).find((x) => x.name === slot);
+        const label = this.slotElement(this.element(id), slot);
+        if (!definition || (!label && !this.table.links.has(id)) || ((this.editor?.id === id) && (this.editor.slot === slot))) {
+            return;
+        }
+        this.finishEdit(true);
+        if (this.editor || this.waiting) {
+            return;
+        }
+        this.openEditor(id, slot, false);
+    }
+
+    openEditor(id, slot, typed) {
+        const definition = this.editableSlots(id).find((x) => x.name === slot);
+        const label = this.slotElement(this.element(id), slot);
+        this.hideReason();
+        this.setSpace(false);
+        const texts = this.table.boxes.get(id)?.texts;
+        const isDefault = texts ? !texts[slot] : (label?.hasAttribute('data-default') ?? true);
+        const text = this.currentText(id, slot, label);
+        const input = this.sink;
+        if (!typed) {
+            input.value = text;
+        }
+        input.placeholder = texts ? (definition.placeholder ?? '') : (isDefault ? (label?.getAttribute('data-label') ?? definition.placeholder ?? '') : '');
+        input.readOnly = false;
+        input.classList.add('mussel-diagram-text-editor');
+        input.setAttribute('aria-label', slot);
+        this.editor = { id, slot, label, input, text, startVersion: this.table.version, maxLines: definition.maxLines, pending: false, template: !!texts };
+        label?.setAttribute('data-editing', '');
+        this.showRing();
+        this.placeEditor();
+        this.revealEditing(id, input, label);
+        this.placeSelectionBar();
+        if (!typed) {
+            input.focus({ preventScroll: true });
+            input.select();
+        }
+    }
+
+    placeEditor() {
+        if (this.editor) {
+            this.placeInput(this.editor);
+        } else {
+            this.sinkPlaced = false;
+        }
+    }
+
+    placeInput(editor) {
+        if (this.table.links.has(editor.id)) {
+            this.placeLinkEditor(editor);
+            return;
+        }
+        const box = this.table.boxes.get(editor.id);
+        if (!box) {
+            return;
+        }
+        const label = editor.label;
+        const style = getComputedStyle(label);
+        const fontSize = parseFloat(style.fontSize) || 12;
+        if (editor.template) {
+            this.placeTemplateEditor(editor, style, fontSize);
+            return;
+        }
+        const limit = Number(label.getAttribute('data-width'));
+        const width = label.parentElement?.hasAttribute('data-fit')
+            ? Math.min(limit || Number.POSITIVE_INFINITY, Math.max(box.w - (2 * LABEL_PADDING), this.labels.measure(label, editor.input.value || editor.input.placeholder).width + fontSize))
+            : (limit || box.w);
+        const anchor = label.getAttribute('text-anchor') ?? 'start';
+        const valign = label.getAttribute('data-valign') ?? 'top';
+        const x = Number(label.getAttribute('x')) || 0;
+        const y = Number(label.getAttribute('y')) || 0;
+        const lines = Math.max(1, editor.input.value.split('\n').length);
+        const height = lines * fontSize * LINE_HEIGHT;
+        const left = anchor === 'middle' ? x - (width / 2) : (anchor === 'end' ? x - width : x);
+        const top = valign === 'middle' ? y - (height / 2) : (valign === 'bottom' ? y - height : y);
+        const zoom = this.view.zoom;
+        const input = editor.input;
+        input.style.left = `${((box.x + left) * zoom) + this.view.x}px`;
+        input.style.top = `${((box.y + top) * zoom) + this.view.y}px`;
+        input.style.width = `${width * zoom}px`;
+        input.style.fontSize = `${fontSize * zoom}px`;
+        input.style.fontFamily = style.fontFamily;
+        input.style.fontWeight = style.fontWeight;
+        input.style.textAlign = anchor === 'middle' ? 'center' : (anchor === 'end' ? 'right' : 'left');
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+    }
+
+    placeLinkEditor(editor) {
+        const link = this.table.links.get(editor.id);
+        const element = this.element(editor.id);
+        const label = editor.label;
+        const style = getComputedStyle(label ?? element ?? this.canvas);
+        const fontSize = parseFloat(style.fontSize) || 12;
+        let center;
+        let width;
+        if (label) {
+            const group = label.closest('.mussel-diagram-link-label');
+            const at = translateOf(group?.getAttribute('transform'));
+            const offset = translateOf(group?.querySelector(':scope > .mussel-diagram-link-label-body')?.getAttribute('transform'));
+            center = { x: at.x + offset.x, y: at.y + offset.y };
+            width = Number(label.getAttribute('data-width')) || Math.max(group?.musselBox?.w ?? 0, LINK_EDITOR_WIDTH);
+        } else {
+            const slot = (this.schema.linkTypes.get(link.type)?.slots ?? []).find((x) => x.name === editor.slot);
+            const line = linePoints(routePoints(element?.querySelector(':scope > .mussel-diagram-link-hit')?.getAttribute('d')), link.form);
+            center = pointAlong(line, slot?.placement ?? 'middle', slot?.distance ?? 0);
+            width = slot?.width || LINK_EDITOR_WIDTH;
+        }
+        const lines = Math.max(1, editor.input.value.split('\n').length);
+        const height = lines * fontSize * LINE_HEIGHT;
+        const zoom = this.view.zoom;
+        const input = editor.input;
+        input.style.left = `${((center.x - (width / 2)) * zoom) + this.view.x}px`;
+        input.style.top = `${((center.y - (height / 2)) * zoom) + this.view.y}px`;
+        input.style.width = `${width * zoom}px`;
+        input.style.fontSize = `${fontSize * zoom}px`;
+        input.style.fontFamily = style.fontFamily;
+        input.style.fontWeight = style.fontWeight;
+        input.style.textAlign = 'center';
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+    }
+
+    placeTemplateEditor(editor, style, fontSize) {
+        const zoom = this.view.zoom;
+        const rect = editor.label.getBoundingClientRect();
+        const root = this.root.getBoundingClientRect();
+        const width = Math.max(rect.width, 80 * zoom);
+        const align = (style.textAnchor === 'middle') || (style.textAlign === 'center') ? 'center' : ((style.textAnchor === 'end') || (style.textAlign === 'right') ? 'right' : 'left');
+        const left = align === 'center' ? rect.left + (rect.width / 2) - (width / 2) : (align === 'right' ? rect.right - width : rect.left);
+        const top = rect.height > 0 ? rect.top : rect.top - (fontSize * zoom);
+        const input = editor.input;
+        input.style.left = `${left - root.left}px`;
+        input.style.top = `${top - root.top}px`;
+        input.style.width = `${width}px`;
+        input.style.fontSize = `${fontSize * zoom}px`;
+        input.style.fontFamily = style.fontFamily;
+        input.style.fontWeight = style.fontWeight;
+        input.style.textAlign = align;
+        input.style.height = 'auto';
+        input.style.height = `${input.scrollHeight}px`;
+    }
+
+    onEditorKey(event) {
+        const editor = this.editor;
+        if (!editor || event.isComposing || (event.keyCode === 229)) {
+            return;
+        }
+        if ((event.key === 'Enter') && ((performance.now() - this.compositionEnded) < COMPOSITION_ENTER_GUARD)) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (editor.pending) {
+            const character = typedCharacter(event, this.mac);
+            if ((character !== null) && ((character !== ' ') || this.typed)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.queueTyped(editor.id, editor.slot, character);
+                return;
+            }
+        }
+        const key = (event.key === 'Escape') || (event.key === 'Enter') ? null : keyName(event, this.mac);
+        const command = key ? this.commandMap.get(commandKey(key)) : undefined;
+        if (command && ((key === 'Tab') || (key === 'Shift+Tab'))) {
+            if (this.drag || this.pan || this.pinch || this.external || (this.waiting && !command.local)) {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+            if (KEY_SELECTS.has(command.name) && command.local) {
+                const target = this.selectTarget(command.name);
+                if (target === null) {
+                    this.setSelection([]);
+                } else if (target !== undefined) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.selectAfter(command.name, this.finishEdit(true));
+                    return;
+                }
+            } else if (command.enabled || (this.busy() && !command.local)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.runCommand(command, this.finishEdit(true));
+                return;
+            }
+        }
+        if (command && !this.isTyping(event, key)) {
+            return;
+        }
+        event.stopPropagation();
+        if (!this.mac && key && this.historyKey(key)) {
+            event.preventDefault();
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            this.closeEditor();
+            this.focusRoot();
+            return;
+        }
+        if (event.key !== 'Enter') {
+            return;
+        }
+        const newline = (event.shiftKey || event.altKey) && !event.ctrlKey && !event.metaKey;
+        if (newline && (editor.maxLines !== 1)) {
+            if (event.altKey) {
+                event.preventDefault();
+                editor.input.setRangeText('\n', editor.input.selectionStart, editor.input.selectionEnd, 'end');
+                this.placeEditor();
+            }
+            return;
+        }
+        event.preventDefault();
+        if (!newline) {
+            this.finishEdit(true);
+            if (!this.editor) {
+                this.focusRoot();
+            }
+        }
+    }
+
+    finishEdit(commit) {
+        const editor = this.editor;
+        if (!editor || editor.pending) {
+            return null;
+        }
+        const value = editor.maxLines === 1 ? editor.input.value.replace(/\s*\n\s*/g, ' ') : editor.input.value;
+        if (!commit || (value === editor.text)) {
+            this.closeEditor();
+            return null;
+        }
+        const label = editor.label;
+        const box = this.table.boxes.get(editor.id);
+        const point = box ? { x: ((box.x + box.w / 2) * this.view.zoom) + this.view.x, y: ((box.y + box.h / 2) * this.view.zoom) + this.view.y } : null;
+        const operation = { point };
+        const fitted = !editor.template && label?.parentElement?.hasAttribute('data-fit') ? label.parentElement : null;
+        const placeholder = this.editableSlots(editor.id).find((x) => x.name === editor.slot)?.placeholder ?? '';
+        const fit = fitted ? this.fitSize(fitted, { label, text: value || placeholder }) : null;
+        const fitId = fit ? editor.id : null;
+        const call = (number) => this.dotnet.invokeMethodAsync('CommitTextAsync', editor.id, editor.slot, value, editor.startVersion, this.rejections, this.selectionArgument(), number, fit?.width ?? null, fit?.height ?? null);
+        if (!this.options.optimistic) {
+            editor.pending = true;
+            editor.input.readOnly = true;
+            editor.input.setAttribute('data-pending', '');
+            const entry = {
+                saved: new Map(),
+                previous: new Map(),
+                fitId,
+                accepted: () => {
+                    if (this.editor === editor) {
+                        this.closeEditor();
+                    }
+                },
+                rejected: () => {
+                    if (this.editor === editor) {
+                        editor.pending = false;
+                        editor.input.readOnly = false;
+                        editor.input.removeAttribute('data-pending');
+                        editor.text = this.currentText(editor.id, editor.slot, editor.label);
+                        editor.startVersion = this.table.version;
+                        editor.input.focus({ preventScroll: true });
+                    }
+                },
+            };
+            this.commit(operation, entry, call);
+            return entry;
+        }
+        if (editor.template) {
+            const texts = this.provisionalText(label, value);
+            const previous = applyEntry(this.table.boxes, editor.id, { texts: { ...this.table.boxes.get(editor.id)?.texts, [editor.slot]: value } }) ?? new Map();
+            this.closeEditor();
+            const entry = { saved: new Map(), previous, texts };
+            this.commit(operation, entry, call);
+            return entry;
+        }
+        const saved = new Map();
+        this.save(saved, label, 'data-label');
+        this.save(saved, label, 'data-default');
+        this.closeEditor();
+        if (label && (value.length === 0)) {
+            label.setAttribute('data-label', '');
+        } else if (label) {
+            label.setAttribute('data-label', value);
+            label.removeAttribute('data-default');
+        }
+        const entry = { saved, previous: new Map(), fitId };
+        this.commit(operation, entry, call);
+        return entry;
+    }
+
+    provisionalText(element, value) {
+        const nodes = [...element.childNodes];
+        if ((nodes.length !== 1) || (nodes[0].nodeType !== Node.TEXT_NODE)) {
+            return [];
+        }
+        const saved = [[nodes[0], nodes[0].nodeValue]];
+        nodes[0].nodeValue = value;
+        return saved;
+    }
+
+    closeEditor() {
+        const editor = this.editor;
+        if (!editor) {
+            return;
+        }
+        const focused = document.activeElement === editor.input;
+        this.editor = null;
+        editor.label?.removeAttribute('data-editing');
+        const sink = this.sink;
+        sink.classList.remove('mussel-diagram-text-editor');
+        sink.removeAttribute('data-pending');
+        sink.removeAttribute('aria-label');
+        sink.removeAttribute('style');
+        sink.value = '';
+        sink.placeholder = '';
+        this.placeSelectionBar();
+        this.syncSink();
+        if (focused) {
+            this.focusRoot();
+        }
+    }
+
+    spliceAt(clientPoint, node, exceptId) {
+        const elements = document.elementsFromPoint(clientPoint.x, clientPoint.y);
+        const hit = elements.find((e) => e.classList?.contains('mussel-diagram-link-hit') && this.canvas.contains(e));
+        const id = hit?.closest('.mussel-diagram-link')?.getAttribute('data-id');
+        const link = id ? this.table.links.get(id) : null;
+        if (!link || (link.source === exceptId) || (link.target === exceptId)) {
+            return null;
+        }
+        const type = this.schema.types.get(node.type);
+        const virtual = { ...node, id: '\u0000split', registered: true, connectable: type?.connectable ?? true, whole: type?.whole ?? true, ports: type?.ports };
+        this.table.boxes.set(virtual.id, virtual);
+        try {
+            const candidates = [...(type?.ports ?? []).map((p) => p.id), ...(virtual.whole || !(type?.ports?.length) ? [null] : [])];
+            const into = candidates.find((port) => !checkConnection(this.table, this.schema, { element: link.source, port: link.sourcePort ?? null }, { element: virtual.id, port }, link.type, link.id));
+            const out = candidates.find((port) => !checkConnection(this.table, this.schema, { element: virtual.id, port }, { element: link.target, port: link.targetPort ?? null }, link.type, link.id));
+            return (into !== undefined) && (out !== undefined) ? { linkId: link.id, element: this.element(link.id) } : null;
+        } finally {
+            this.table.boxes.delete(virtual.id);
+        }
+    }
+
+    enterExternal(carry) {
+        const type = this.schema.types.get(carry.typeName);
+        if (!this.options.dropEnabled || this.waiting || this.drag || this.external || !type || type.overlay) {
+            return false;
+        }
+        this.finishEdit(true);
+        if (this.editor || this.waiting) {
+            return false;
+        }
+        this.closePicker();
+        if (type.icon) {
+            this.wantIcons([type.icon]);
+        }
+        this.external = { carry, type, value: carry.value ?? null, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, panReady: false };
+        this.root.classList.add('mussel-diagram-dropping');
+        this.placeSelectionBar();
+        return true;
+    }
+
+    moveExternal(event) {
+        const external = this.external;
+        if (!external) {
+            return false;
+        }
+        external.client = { x: event.clientX, y: event.clientY };
+        external.alt = event.altKey;
+        const rect = this.root.getBoundingClientRect();
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        external.inside = (event.clientX >= rect.left) && (event.clientX <= rect.right) && (event.clientY >= rect.top) && (event.clientY <= rect.bottom) && !!under && this.root.contains(under) && !this.picker?.element.contains(under);
+        external.point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        if (!external.inside) {
+            this.clearExternalMarks();
+            return false;
+        }
+        if (!external.panReady) {
+            const speed = this.edgeSpeed(external.point);
+            external.panReady = (speed.x === 0) && (speed.y === 0);
+        }
+        this.updateExternal();
+        if (!this.externalFrame) {
+            this.externalFrame = requestAnimationFrame(() => this.externalTick());
+        }
+        return true;
+    }
+
+    externalTick() {
+        this.externalFrame = 0;
+        const external = this.external;
+        if (!external?.inside || !external.panReady) {
+            return;
+        }
+        const speed = this.edgeSpeed(external.point);
+        if ((speed.x !== 0) || (speed.y !== 0)) {
+            this.view = { ...this.view, x: this.view.x - speed.x, y: this.view.y - speed.y };
+            external.panned = true;
+            this.applyView();
+            this.updateExternal();
+            this.externalFrame = requestAnimationFrame(() => this.externalTick());
+        }
+    }
+
+    updateExternal() {
+        const external = this.external;
+        const type = external.type;
+        const world = this.toWorld(external.point);
+        let x = world.x - (type.w / 2);
+        let y = world.y - (type.h / 2);
+        const anchor = gridAnchor({ x, y, w: type.w, h: type.h }, !type.group);
+        const snapX = this.snapAxisOrGrid(external.lines.x, [x, x + (type.w / 2), x + type.w], anchor.x, external.alt);
+        const snapY = this.snapAxisOrGrid(external.lines.y, [y, y + (type.h / 2), y + type.h], anchor.y, external.alt);
+        x += snapX.delta;
+        y += snapY.delta;
+        external.attach = type.attachable && !type.group ? this.frameNear(world, type.name, null) : null;
+        if (external.attach) {
+            x = external.attach.x - (type.w / 2);
+            y = external.attach.y - (type.h / 2);
+        }
+        external.snappedX = !external.attach && (snapX.line !== null);
+        external.snappedY = !external.attach && (snapY.line !== null);
+        external.bounds = { x, y, w: type.w, h: type.h };
+        const group = external.attach ? this.table.boxes.get(external.attach.group) : this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && canNest(this.schema, type.name, box));
+        const parent = group ? group.id : (canNest(this.schema, type.name, null) ? null : undefined);
+        const full = ((type.max ?? null) !== null) && (this.table.countOfType(type.name) >= type.max);
+        external.parent = parent;
+        external.allowed = !full && (parent !== undefined);
+        external.reason = external.allowed ? null : (full ? 'count' : 'nesting');
+        this.clearMarks();
+        this.hideReason();
+        if (parent) {
+            this.mark(this.element(parent), 'data-drop-target');
+        }
+        const split = external.allowed && !type.group && !external.alt && !external.attach
+            ? this.spliceAt(external.client, { id: '\u0000placed', type: type.name, kind: 'node', ...external.bounds, parent }, null)
+            : null;
+        this.markSplit(external, split);
+        this.setNotAllowed(!external.allowed);
+        if (!external.allowed) {
+            this.showReason(this.reasonText(external.reason), external.point, true);
+        }
+        this.drawGuides(external, external.bounds);
+        this.drawExternalPreview(external);
+    }
+
+    drawExternalPreview(external) {
+        const { bounds, type } = external;
+        const shape = shapeElement(type, bounds, {});
+        const group = svg('g', { class: external.allowed ? 'mussel-diagram-drop-preview' : 'mussel-diagram-drop-preview mussel-diagram-drop-preview-blocked' });
+        group.append(shape);
+        if (type.icon && (type.headerForm !== 'name-only')) {
+            const size = type.group ? (type.headerIcon ?? 24) : null;
+            const center = type.headerForm === 'top-center';
+            group.append(...iconUses(type, {
+                x: center ? bounds.x + ((bounds.w - size) / 2) : bounds.x,
+                y: center ? bounds.y - (size / 2) : bounds.y,
+                width: size ?? bounds.w,
+                height: size ?? bounds.h,
+            }));
+        }
+        this.layers.preview.replaceChildren(group);
+    }
+
+    clearExternalMarks() {
+        this.clearMarks();
+        this.hideReason();
+        this.setNotAllowed(false);
+        this.layers.guides.replaceChildren();
+        this.layers.preview.replaceChildren();
+        if (this.external) {
+            this.markSplit(this.external, null);
+        }
+    }
+
+    dropExternal() {
+        const external = this.external;
+        if (!external) {
+            return false;
+        }
+        const { inside, allowed, bounds, parent, type, value, attach, reason } = external;
+        const splitLinkId = external.split?.linkId ?? null;
+        const placed = inside && allowed && !!bounds;
+        this.leaveExternal();
+        if (!placed) {
+            if (inside && reason) {
+                this.showReason(this.reasonText(reason), external.point);
+            }
+            return false;
+        }
+        const frame = shapeElement(type, bounds, { class: 'mussel-diagram-place-frame' });
+        this.layers.pending.append(frame);
+        const operation = { point: external.point };
+        this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
+            'CommitDropAsync', type.name, bounds.x, bounds.y, bounds.w, bounds.h, parent, value, splitLinkId, external.startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0));
+        this.focusRoot();
+        return true;
+    }
+
+    leaveExternal() {
+        const external = this.external;
+        if (!external) {
+            return;
+        }
+        cancelAnimationFrame(this.externalFrame);
+        this.externalFrame = 0;
+        this.clearExternalMarks();
+        this.external = null;
+        this.root.classList.remove('mussel-diagram-dropping');
+        this.placeSelectionBar();
+        if (external.panned) {
+            this.notifyViewport();
+        }
+    }
+
+    loseExternal() {
+        const carry = this.external?.carry;
+        this.leaveExternal();
+        carry?.source.lost(this);
+    }
+
+    async exportDiagram(options) {
+        this.exportCount = (this.exportCount ?? 0) + 1;
+        const id = this.exportCount;
+        const result = await this.buildExport(options);
+        if (result.blob) {
+            this.exports.set(id, result.blob);
+        }
+        return JSON.stringify({ id, empty: !!result.empty, tooLarge: !!result.tooLarge, missing: result.missing ?? [] });
+    }
+
+    takeExport(id) {
+        const blob = this.exports.get(id) ?? new Blob([]);
+        this.exports.delete(id);
+        return blob;
+    }
+
+    async buildExport(options) {
+        const host = document.createElement('div');
+        host.style.cssText = 'position:absolute;left:-200000px;top:0;width:10px;height:10px;overflow:hidden;opacity:0;pointer-events:none';
+        const clone = this.canvas.cloneNode(true);
+        host.append(clone);
+        this.root.append(host);
+        try {
+            const viewport = clone.querySelector(':scope > .mussel-diagram-viewport');
+            viewport.removeAttribute('transform');
+            clone.querySelector('.mussel-diagram-grid')?.remove();
+            clone.querySelector('.mussel-diagram-pages')?.remove();
+            for (const element of clone.querySelectorAll('.mussel-diagram-link-hit, title')) {
+                element.remove();
+            }
+            if (!options.overlays) {
+                clone.querySelector('.mussel-diagram-badges')?.remove();
+                for (const element of clone.querySelectorAll('[class*="mussel-diagram-state-"], .mussel-diagram-error, .mussel-diagram-warning')) {
+                    for (const name of [...element.classList]) {
+                        if (name.startsWith('mussel-diagram-state-') || (name === 'mussel-diagram-error') || (name === 'mussel-diagram-warning')) {
+                            element.classList.remove(name);
+                        }
+                    }
+                }
+                for (const element of clone.querySelectorAll('[style*="--mussel-diagram-override-"]')) {
+                    for (const name of [...element.style]) {
+                        if (name.startsWith('--mussel-diagram-override-')) {
+                            element.style.removeProperty(name);
+                        }
+                    }
+                }
+            }
+            for (const name of EXPORT_MARKS) {
+                for (const element of clone.querySelectorAll(`[${name}]`)) {
+                    element.removeAttribute(name);
+                }
+            }
+            if (options.ids) {
+                keepExported(viewport, new Set(options.ids));
+            }
+            if (!viewport.querySelector(ELEMENT_SELECTOR)) {
+                return { empty: true };
+            }
+            const area = options.bounds ? exportArea(options.bounds, 0) : exportArea(measureExport(viewport, !!options.ids), options.margin);
+            if (options.bounds) {
+                cullExport(viewport, area);
+            }
+            const cache = new Map();
+            inlineIcons(clone);
+            const missing = await embedImages(clone, cache);
+            const background = getComputedStyle(this.root).backgroundColor;
+            for (const shape of clone.querySelectorAll('.mussel-diagram-marker > *')) {
+                shape.style.setProperty(shape.parentElement.classList.contains('mussel-diagram-marker-open') ? 'stroke' : 'fill', EXPORT_MARKER_COLOR);
+            }
+            const families = inlineStyles(clone);
+            const fonts = options.fonts ? await embedFonts(families, cache) : '';
+            const width = Math.max(1, Math.ceil(area.width));
+            const height = Math.max(1, Math.ceil(area.height));
+            clone.setAttribute('width', String(width));
+            clone.setAttribute('height', String(height));
+            clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+            viewport.setAttribute('transform', `translate(${formatNumber(-area.x)},${formatNumber(-area.y)})`);
+            const clipped = !!(options.bounds || options.ids);
+            if (fonts || clipped) {
+                let defs = clone.querySelector(':scope > defs');
+                if (!defs) {
+                    defs = svg('defs');
+                    clone.prepend(defs);
+                }
+                if (fonts) {
+                    const style = svg('style');
+                    style.textContent = fonts;
+                    defs.prepend(style);
+                }
+                if (clipped) {
+                    const clip = svg('clipPath', { id: EXPORT_CLIP });
+                    clip.append(svg('rect', { x: formatNumber(area.x), y: formatNumber(area.y), width: formatNumber(area.width), height: formatNumber(area.height) }));
+                    defs.append(clip);
+                    viewport.setAttribute('clip-path', `url(#${EXPORT_CLIP})`);
+                }
+            }
+            if (options.background) {
+                viewport.before(svg('rect', { width, height, fill: background }));
+            }
+            const text = new XMLSerializer().serializeToString(clone);
+            if (options.format === 'svg') {
+                return { blob: new Blob([text], { type: 'image/svg+xml' }), missing };
+            }
+            return { ...(await rasterize(text, width, height, options)), missing };
+        } finally {
+            host.remove();
+        }
+    }
+
+    dispose() {
+        clearTimeout(this.settleTimer);
+        clearTimeout(this.nudge?.timer);
+        cancelAnimationFrame(this.frameRequest);
+        this.clearHover();
+        this.closePicker();
+        this.hideReason();
+        this.versionObserver.disconnect();
+        this.drawnObserver.disconnect();
+        this.resizeObserver.disconnect();
+        this.disconnectBar();
+        this.releaseKeyMenu();
+        for (const remove of this.listeners) {
+            remove();
+        }
+        this.labels.dispose();
+        this.badges?.dispose();
+        this.closeEditor();
+        this.sink.remove();
+        this.loseExternal();
+        controllers.delete(this.root);
+        this.stage.style.transform = '';
+        this.cover.remove();
+        delete this.root.dataset.attached;
+    }
+}
+
+class DragSource {
+    constructor(element, viewRoot) {
+        this.element = element;
+        this.viewRoot = viewRoot ?? null;
+        this.carry = null;
+        this.stop = null;
+        this.armed = false;
+        this.onDown = (event) => this.down(event);
+        this.onTouchMove = (event) => {
+            if (this.armed) {
+                event.preventDefault();
+            }
+        };
+        element.addEventListener('pointerdown', this.onDown);
+        element.addEventListener('touchmove', this.onTouchMove, { passive: false });
+        element.dataset.attached = '';
+    }
+
+    down(event) {
+        if (event.button !== 0) {
+            return;
+        }
+        const item = event.target.closest?.('[data-mussel-type]');
+        if (!item || !this.element.contains(item) || item.hasAttribute('data-disabled') || (this.viewRoot && !controllers.has(this.viewRoot))) {
+            return;
+        }
+        const touch = event.pointerType === 'touch';
+        if (!touch) {
+            event.preventDefault();
+        }
+        const start = { x: event.clientX, y: event.clientY };
+        let dragging = false;
+        let armed = !touch;
+        const timer = touch
+            ? setTimeout(() => {
+                armed = true;
+                this.armed = true;
+                item.setAttribute('data-armed', '');
+            }, LONG_PRESS_DELAY)
+            : 0;
+        const block = (e) => {
+            if (armed) {
+                e.preventDefault();
+            }
+        };
+        const move = (e) => {
+            if (e.pointerId !== event.pointerId) {
+                return;
+            }
+            if ((e.buttons & 1) === 0) {
+                cancel();
+                return;
+            }
+            if (!dragging) {
+                const distance = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+                if (!armed) {
+                    if (distance >= TOUCH_THRESHOLD) {
+                        end();
+                    }
+                    return;
+                }
+                if (distance < (touch ? TOUCH_THRESHOLD : MOUSE_THRESHOLD)) {
+                    return;
+                }
+                dragging = this.lift(item);
+                if (!dragging) {
+                    end();
+                    return;
+                }
+            }
+            this.move(e);
+        };
+        const up = (e) => {
+            if (e.pointerId !== event.pointerId) {
+                return;
+            }
+            if (dragging) {
+                this.drop(e);
+            }
+            end();
+        };
+        const cancel = (e) => {
+            if (e && (e.pointerId !== undefined) && (e.pointerId !== event.pointerId)) {
+                return;
+            }
+            if (dragging) {
+                this.cancel(true);
+            }
+            end();
+        };
+        const key = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                cancel();
+            }
+        };
+        const second = (e) => {
+            if ((e.pointerType === 'touch') && (e.pointerId !== event.pointerId)) {
+                cancel();
+            }
+        };
+        const end = () => {
+            clearTimeout(timer);
+            this.armed = false;
+            item.removeAttribute('data-armed');
+            if (this.stop === end) {
+                this.stop = null;
+            }
+            window.removeEventListener('pointerdown', second, true);
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('keydown', key, true);
+            window.removeEventListener('contextmenu', block, true);
+        };
+        this.stop = end;
+        window.addEventListener('pointerdown', second, true);
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', cancel);
+        window.addEventListener('keydown', key, true);
+        if (touch) {
+            window.addEventListener('contextmenu', block, true);
+        }
+    }
+
+    lift(item) {
+        const carry = { source: this, item, typeName: item.getAttribute('data-mussel-type'), value: item.getAttribute('data-mussel-value'), ghost: null, view: null, refused: null, client: null };
+        if (this.viewRoot) {
+            const view = controllers.get(this.viewRoot);
+            if (!view?.enterExternal(carry)) {
+                return false;
+            }
+            carry.view = view;
+        }
+        carry.ghost = ghostOf(item);
+        this.carry = carry;
+        return true;
+    }
+
+    move(event) {
+        const c = this.carry;
+        c.client = { x: event.clientX, y: event.clientY };
+        if (!this.viewRoot) {
+            const view = viewAt(event.clientX, event.clientY);
+            if (view !== (c.view ?? c.refused)) {
+                this.leave();
+                c.refused = view;
+            }
+            if (c.refused?.enterExternal(c)) {
+                c.view = c.refused;
+                c.refused = null;
+            }
+            c.refused?.setNotAllowed(true);
+        } else if (!c.view) {
+            const view = controllers.get(this.viewRoot);
+            if (view && (viewAt(event.clientX, event.clientY) === view) && view.enterExternal(c)) {
+                c.view = view;
+            }
+        }
+        const inside = c.view?.moveExternal(event) ?? false;
+        c.ghost.style.left = `${event.clientX}px`;
+        c.ghost.style.top = `${event.clientY}px`;
+        c.ghost.hidden = inside;
+    }
+
+    leave() {
+        const c = this.carry;
+        c.view?.leaveExternal();
+        c.refused?.setNotAllowed(false);
+        c.view = null;
+        c.refused = null;
+    }
+
+    drop(event) {
+        this.move(event);
+        const c = this.carry;
+        const placed = c.view?.dropExternal() ?? false;
+        c.view = null;
+        this.finish(placed);
+    }
+
+    cancel(back) {
+        if (this.carry) {
+            this.finish(!back);
+        }
+    }
+
+    finish(remove) {
+        const c = this.carry;
+        this.leave();
+        this.carry = null;
+        if (remove) {
+            c.ghost.remove();
+        } else {
+            returnGhost(c.ghost, c.item, c.client);
+        }
+    }
+
+    lost(view) {
+        const c = this.carry;
+        if (c?.view === view) {
+            c.view = null;
+            c.ghost.hidden = false;
+        }
+    }
+
+    dispose() {
+        this.cancel(false);
+        this.stop?.();
+        this.element.removeEventListener('pointerdown', this.onDown);
+        this.element.removeEventListener('touchmove', this.onTouchMove);
+        delete this.element.dataset.attached;
+    }
+}
+
+export function attach(root, dotnet, options, table, schema) {
+    return new DiagramController(root, dotnet, options, table, schema);
+}
+
+export function attachSource(element, viewRoot) {
+    return new DragSource(element, viewRoot);
+}
