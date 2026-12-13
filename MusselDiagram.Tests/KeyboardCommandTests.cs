@@ -236,6 +236,50 @@ public sealed class KeyboardCommandTests : BunitContext
     }
 
     [Fact]
+    public async Task TheScriptHearsWhetherACheckedSelectCommandStillDoesItsOwnWork()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateTree()));
+        var commands = cut.Instance.Commands;
+
+        await cut.InvokeAsync(() =>
+        {
+            commands.SetCanExecute(DiagramCommands.SelectNext, static _ => true);
+            commands.SetCanExecute(DiagramCommands.SelectPrevious, static _ => true);
+            commands.SetExecute(DiagramCommands.SelectPrevious, static _ => Task.CompletedTask);
+        });
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid1"]).AsTask());
+
+        var sent = Sent(controller);
+        Assert.False(sent[DiagramCommands.SelectNext].GetProperty("local").GetBoolean());
+        Assert.True(sent[DiagramCommands.SelectNext].GetProperty("appCanExecute").GetBoolean());
+        Assert.True(sent[DiagramCommands.SelectNext].GetProperty("builtin").GetBoolean());
+        Assert.False(sent[DiagramCommands.SelectPrevious].GetProperty("builtin").GetBoolean());
+        Assert.True(sent[DiagramCommands.SelectLeft].GetProperty("builtin").GetBoolean());
+        Assert.False(sent[DiagramCommands.Undo].GetProperty("builtin").GetBoolean());
+    }
+
+    [Fact]
+    public async Task CommandsChangedAfterTheRenderReachTheScriptAtOnce()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateTree()));
+        var commands = cut.Instance.Commands;
+        await cut.WaitForAssertionAsync(() => Assert.True(Sent(controller)[DiagramCommands.SelectRight].GetProperty("local").GetBoolean()));
+
+        await cut.InvokeAsync(() => commands.SetKeys(DiagramCommands.SelectLeft, ["ArrowLeft"]));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(["ArrowLeft"], Sent(controller)[DiagramCommands.SelectLeft].GetProperty("keys").EnumerateArray().Select(static x => x.GetString())));
+        await cut.InvokeAsync(() => commands.SetCanExecute(DiagramCommands.SelectRight, static _ => true));
+        await cut.WaitForAssertionAsync(() => Assert.False(Sent(controller)[DiagramCommands.SelectRight].GetProperty("local").GetBoolean()));
+        await cut.InvokeAsync(() => commands.SetExecute(DiagramCommands.SelectUp, static _ => Task.CompletedTask));
+        await cut.WaitForAssertionAsync(() => Assert.False(Sent(controller)[DiagramCommands.SelectUp].GetProperty("local").GetBoolean()));
+        await cut.InvokeAsync(() => commands.Remove(DiagramCommands.SelectDown));
+        await cut.WaitForAssertionAsync(() => Assert.False(Sent(controller).ContainsKey(DiagramCommands.SelectDown)));
+        await cut.InvokeAsync(() => commands.Add(new DiagramCommand { Name = "Custom", Keys = ["Ctrl+Q"], Execute = static _ => Task.CompletedTask }));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(["Ctrl+Q"], Sent(controller)["Custom"].GetProperty("keys").EnumerateArray().Select(static x => x.GetString())));
+    }
+
+    [Fact]
     public async Task SelectCommandsFollowTheTreeTheGroupsAndThePositions()
     {
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateTree()));
@@ -273,6 +317,9 @@ public sealed class KeyboardCommandTests : BunitContext
         await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -480, 0, 200, 200));
         await cut.WaitForAssertionAsync(() => Assert.False(SentEnabled(controller, DiagramCommands.SelectRight)));
     }
+
+    private static Dictionary<string, JsonElement> Sent(BunitJSModuleInterop controller) =>
+        ((JsonElement)controller.Invocations["setCommands"][^1].Arguments[0]!).EnumerateArray().ToDictionary(static x => x.GetProperty("name").GetString()!);
 
     private static bool SentEnabled(BunitJSModuleInterop controller, string name)
     {

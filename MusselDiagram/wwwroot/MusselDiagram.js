@@ -502,6 +502,8 @@ const SIDES = ['top', 'right', 'bottom', 'left'];
 const DEFAULT_LINK_TYPE = { allowSelf: false, allowDuplicate: false, allowCrossParent: true, allowCycles: true, form: 'orthogonal', stub: 20, sourceCut: 0, targetCut: 10 };
 const TYPING_KEYS = new Set(['Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V']);
 const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+const SCROLL_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Ctrl+Home', 'Ctrl+End', 'Space', 'Shift+Space']);
+const MAC_SCROLL_KEYS = new Set(['Alt+ArrowUp', 'Alt+ArrowDown', 'Ctrl+ArrowUp', 'Ctrl+ArrowDown']);
 const KEY_MOVES = new Map([
     ['MoveLeft', { x: -1, y: 0, size: 'step' }],
     ['MoveRight', { x: 1, y: 0, size: 'step' }],
@@ -742,6 +744,10 @@ export function isMenuKey(name) {
 export function isTextField(target) {
     const field = target?.closest?.(TEXT_SELECTOR);
     return Boolean(field) && ((field.localName !== 'input') || TEXT_INPUT_TYPES.has(field.type));
+}
+
+export function scrollsPage(name, mac) {
+    return SCROLL_KEYS.has(name) || (mac && MAC_SCROLL_KEYS.has(name));
 }
 
 export function screenRect(bounds, view, gesture) {
@@ -2648,6 +2654,7 @@ class DiagramController {
         this.pointerInput = false;
         this.touchInput = false;
         this.typed = null;
+        this.held = null;
         this.compositionEnded = 0;
         this.sinkPlaced = false;
         this.sink = this.createSink();
@@ -2730,10 +2737,19 @@ class DiagramController {
             }
         });
         sink.addEventListener('input', (e) => this.onSinkInput(e));
-        sink.addEventListener('compositionend', () => {
+        sink.addEventListener('compositionend', (e) => {
             this.compositionEnded = performance.now();
+            const held = this.held;
+            this.held = null;
             if (!this.editor) {
                 sink.value = '';
+                if (held) {
+                    if (e.data) {
+                        this.queueTyped(held.id, held.slot, e.data);
+                    }
+                    this.syncSink();
+                    this.flushTyped();
+                }
             }
         });
         sink.addEventListener('focus', () => {
@@ -5229,6 +5245,12 @@ class DiagramController {
                 this.table.boxes.set(id, { ...current, x: moved.x, y: moved.y });
             }
         }
+        const attached = new Set([...drag.attached.values()].flat());
+        const routes = new Map([...drag.saved].filter(([element]) => !attached.has(element)));
+        for (const element of routes.keys()) {
+            drag.saved.delete(element);
+        }
+        restore(routes, drag.written);
         const frame = svg('rect', { class: 'mussel-diagram-resize-frame', x: rect.x, y: rect.y, width: rect.w, height: rect.h });
         this.layers.pending.append(frame);
         const left = rect.x - box.x;
@@ -5934,6 +5956,9 @@ class DiagramController {
     }
 
     afterAnswer() {
+        if (!this.waiting && !this.sink.value) {
+            this.held = null;
+        }
         this.syncSink();
         this.flushTyped();
     }
@@ -6125,7 +6150,14 @@ class DiagramController {
         const command = key && (event.key !== 'Escape') ? this.commandMap.get(commandKey(key)) : undefined;
         const move = Boolean(command) && KEY_MOVES.has(command.name);
         if ((key && !move) || (event.keyCode === 229)) {
+            const holds = (event.keyCode === 229) && (event.target === this.sink) && !this.sink.readOnly && !this.waiting && !this.held;
+            if (holds) {
+                this.held = this.typingTarget();
+            }
             this.flushNudge();
+            if (holds && !this.waiting) {
+                this.held = null;
+            }
         }
         if (command && !this.isTyping(event, key)) {
             if (this.drag || this.pan || this.pinch || this.external || (this.waiting && !command.local) || (move && (this.waiting || this.press))) {
@@ -6142,6 +6174,8 @@ class DiagramController {
                     event.preventDefault();
                     return;
                 }
+            } else if (this.leavesAtEnd(command)) {
+                this.setSelection([]);
             } else if (command.enabled || (this.busy() && !command.local)) {
                 event.preventDefault();
                 this.runCommand(command);
@@ -6167,13 +6201,16 @@ class DiagramController {
             event.preventDefault();
             return;
         }
-        if ((event.code === 'Space') && !event.repeat && this.options.panEnabled && !this.isTyping(event, 'Space')) {
+        if ((event.code === 'Space') && !event.repeat && !event.isComposing && this.options.panEnabled && !this.isTyping(event, 'Space')) {
             event.preventDefault();
             this.setSpace(true);
             return;
         }
         if (event.target === this.sink) {
             this.onIdleKey(event);
+        }
+        if (this.isSurface(event.target) && scrollsPage(key, this.mac)) {
+            event.preventDefault();
         }
         if (event.key === 'Escape') {
             if (this.picker) {
@@ -6361,6 +6398,10 @@ class DiagramController {
         while (this.inFlight.size > 0) {
             await Promise.allSettled([...this.inFlight]);
         }
+    }
+
+    leavesAtEnd(command) {
+        return KEY_SELECTS.has(command.name) && command.builtin && command.enabled && !this.busy() && (this.selectTarget(command.name) === null);
     }
 
     selectCommand(name) {
@@ -6585,7 +6626,7 @@ class DiagramController {
             return;
         }
         const target = this.typingTarget();
-        this.sink.readOnly = !target || target.waits;
+        this.sink.readOnly = !target || (target.waits && !this.held);
         if (document.activeElement === this.sink) {
             this.placeSink(target);
         } else {
@@ -6989,6 +7030,8 @@ class DiagramController {
                     this.selectAfter(command.name, this.finishEdit(true));
                     return;
                 }
+            } else if (this.leavesAtEnd(command)) {
+                this.setSelection([]);
             } else if (command.enabled || (this.busy() && !command.local)) {
                 event.preventDefault();
                 event.stopPropagation();

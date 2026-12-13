@@ -708,6 +708,8 @@
     white-space: pre-wrap;
     outline: none;
     pointer-events: none;
+    -webkit-user-select: text;
+    user-select: text;
 }
 
 .mussel-diagram-text-editor {

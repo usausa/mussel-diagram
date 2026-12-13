@@ -97,7 +97,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await Expect(gate).ToHaveAttributeAsync("data-selected", string.Empty);
 
         await page.Keyboard.PressAsync("ArrowDown");
-        Assert.False(await PreventedAsync());
+        Assert.True(await PreventedAsync());
         await page.Keyboard.PressAsync("ArrowLeft");
         await Expect(gate).ToHaveAttributeAsync("transform", "translate(426,36)");
         for (var i = 0; i < 7; i++)
@@ -132,32 +132,36 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
-    public async Task ArrowKeysAreNotStoppedWhenNothingCanMove()
+    public async Task KeysTheDiagramDoesNotUseReachTheAppWithoutScrollingThePage()
     {
         opened = await app.OpenAsync(string.Empty, "server");
         var page = opened.Page;
         var rect = Node("rect");
         var link = opened.View.Locator("g.mussel-diagram-link[data-id='pin-star1']");
         await WatchAsync(false);
+        await MakeThePageTallAsync();
 
         await ClickAsync(800, 50);
         await Expect(opened.Sink).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("ArrowRight");
-        Assert.False(await PreventedAsync());
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await ExpectNoScrollAsync("PageDown", "PageUp", "Home", "End", "Control+Home", "Control+End", "ArrowDown", "ArrowRight");
         await page.Keyboard.PressAsync("Alt+ArrowLeft");
+        Assert.False(await PreventedAsync());
+        await page.Keyboard.PressAsync("Alt+ArrowUp");
         Assert.False(await PreventedAsync());
 
         await ClickAsync(200, 170);
         await Expect(link).ToHaveAttributeAsync("data-selected", string.Empty);
-        await page.Keyboard.PressAsync("ArrowRight");
-        Assert.False(await PreventedAsync());
+        await ExpectNoScrollAsync("ArrowUp", "ArrowRight");
 
         await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", false);
+        await ExpectNoScrollAsync("PageDown", "PageUp", "Home", "End", "Control+Home", "Control+End");
         await page.Keyboard.PressAsync("Control+L");
         await Expect(rect).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("mussel-diagram-locked"));
         await Expect(opened.View.Locator(".mussel-diagram-handle[data-id='rect']")).ToHaveCountAsync(0);
-        await page.Keyboard.PressAsync("ArrowRight");
-        Assert.False(await PreventedAsync());
+        await ExpectNoScrollAsync("ArrowDown", "ArrowRight");
         await page.Keyboard.PressAsync("Alt+ArrowLeft");
         Assert.True(await PreventedAsync());
         await page.Keyboard.PressAsync("Alt+Shift+ArrowLeft");
@@ -180,7 +184,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         var start = await bus.GetAttributeAsync("transform") ?? string.Empty;
 
         await page.Keyboard.PressAsync("ArrowDown");
-        Assert.False(await PreventedAsync());
+        Assert.True(await PreventedAsync());
         await Expect(bus).ToHaveAttributeAsync("transform", start);
         await page.Keyboard.PressAsync("ArrowRight");
         Assert.True(await PreventedAsync());
@@ -200,7 +204,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         var start = await lane.GetAttributeAsync("transform") ?? string.Empty;
 
         await page.Keyboard.PressAsync("ArrowRight");
-        Assert.False(await PreventedAsync());
+        Assert.True(await PreventedAsync());
         await Expect(lane).ToHaveAttributeAsync("transform", start);
     }
 
@@ -329,6 +333,23 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await Expect(Node("pin")).ToHaveAttributeAsync("transform", "translate(46,156)");
     }
 
+    [Fact]
+    public async Task OnAMacOptionAndCommandWithUpAndDownAreStoppedWhenTheDiagramDoesNotUseThem()
+    {
+        opened = await OpenOnAMacAsync();
+        await ClickAsync(800, 50);
+        await Expect(opened.Sink).ToBeFocusedAsync();
+
+        Assert.True(await PressAndSeeWhetherStoppedAsync("Alt+ArrowUp"));
+        Assert.True(await PressAndSeeWhetherStoppedAsync("Alt+ArrowDown"));
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        Assert.True(await PressAndSeeWhetherStoppedAsync("Meta+ArrowUp"));
+        await ExpectSelectedAsync("gate");
+        Assert.True(await PressAndSeeWhetherStoppedAsync("Meta+ArrowUp"));
+        await ExpectSelectedAsync("gate");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -366,6 +387,25 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowLeft" : "Alt+ArrowLeft"));
         Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowRight" : "Alt+ArrowRight"));
         await ExpectSelectedAsync("rect");
+    }
+
+    [Fact]
+    public async Task KeysInAnInputOfTheViewAreLeftToTheInput()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var input = opened.View.Locator("input.probe");
+        await WatchAsync(false);
+        await opened.View.EvaluateAsync("(view) => { const input = document.createElement('input'); input.className = 'probe'; input.value = 'abc'; view.append(input); input.focus(); }");
+        await Expect(input).ToBeFocusedAsync();
+
+        foreach (var key in new[] { "Home", "ArrowLeft", "ArrowDown", "PageDown", "Control+Home", "End", "Space" })
+        {
+            await page.Keyboard.PressAsync(key);
+            Assert.False(await PreventedAsync(), key);
+        }
+
+        await Expect(input).ToHaveValueAsync("abc ");
     }
 
     [Fact]
@@ -504,6 +544,59 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await Expect(editor).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Control+A");
         await page.Keyboard.TypeAsync("Last");
+        await page.Keyboard.PressAsync("Tab");
+
+        await Expect(editor).ToHaveCountAsync(0);
+        await Expect(Selected()).ToHaveCountAsync(0);
+        Assert.False(await FocusInViewAsync());
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='card'] text[data-slot='title']")).ToHaveTextAsync("Last");
+    }
+
+    [Fact]
+    public async Task TabOnTheLastElementLetsTheFocusLeaveWhenTheAppChecksTheCommand()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const command of Array.isArray(item) ? item : []) { if (command && ((command.name === 'SelectNext') || (command.name === 'SelectPrevious'))) { command.local = false; command.appCanExecute = true; } } }");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        await WatchAsync(false);
+        await page.EvaluateAsync(
+            """
+            () => {
+                const proto = DotNet.DotNetObject.prototype;
+                const invoke = proto.invokeMethodAsync;
+                window.calling = 0;
+                proto.invokeMethodAsync = function (...args) {
+                    window.calling++;
+                    const result = invoke.apply(this, args);
+                    const done = () => setTimeout(() => window.calling--);
+                    result.then(done, done);
+                    return result;
+                };
+            }
+            """);
+        await ClickAsync(640, 630);
+        await ExpectSelectedAsync("card");
+        await page.WaitForFunctionAsync("() => window.calling === 0");
+
+        await page.Keyboard.PressAsync("Shift+Tab");
+        Assert.True(await PreventedAsync());
+        await Expect(Node("card")).Not.ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(Selected()).ToHaveCountAsync(1);
+        await page.WaitForFunctionAsync("() => window.calling === 0");
+        await page.Keyboard.PressAsync("Tab");
+        await ExpectSelectedAsync("card");
+        await page.WaitForFunctionAsync("() => window.calling === 0");
+        await page.Keyboard.PressAsync("Tab");
+        Assert.False(await PreventedAsync());
+        await Expect(Selected()).ToHaveCountAsync(0);
+        Assert.False(await FocusInViewAsync());
+
+        await ClickAsync(640, 630);
+        await page.Keyboard.PressAsync("F2");
+        await Expect(editor).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Control+A");
+        await page.Keyboard.TypeAsync("Last");
+        await page.WaitForFunctionAsync("() => window.calling === 0");
         await page.Keyboard.PressAsync("Tab");
 
         await Expect(editor).ToHaveCountAsync(0);
@@ -708,6 +801,14 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         }
     }
 
+    [Fact]
+    public async Task TheSinkKeepsItsTextSelectableInsideTheUnselectableView()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+
+        Assert.Equal("text", await opened.Sink.EvaluateAsync<string>("element => getComputedStyle(element).userSelect"));
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task TypingStartsEditingTheSelectedElementWithWhatWasTyped(string mode)
@@ -811,6 +912,19 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
     }
 
     [Fact]
+    public async Task SpaceWithoutPanningReachesTheAppWithoutScrollingThePage()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { if (item && (item.panEnabled === true)) { item.panEnabled = false; } }");
+        await WatchAsync(false);
+        await MakeThePageTallAsync();
+        await ClickAsync(800, 50);
+        await Expect(opened.Sink).ToBeFocusedAsync();
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+
+        await ExpectNoScrollAsync("Space", "Shift+Space");
+    }
+
+    [Fact]
     public async Task TypingDoesNotStartInAReadOnlyView()
     {
         opened = await app.OpenAsync("lineage", "server");
@@ -880,6 +994,147 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.Keyboard.PressAsync("Enter");
         await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='箱']")).ToHaveCountAsync(1);
         Assert.Equal("""[[["rect"],10,0,null,0]]""", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task ACompositionThatStartsTheWaitOfAKeyMoveIsTypedAfterTheAnswer()
+    {
+        opened = await app.OpenAsync("?wait=true", "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var session = await page.Context.NewCDPSessionAsync(page);
+        await WatchAsync(true);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await page.Keyboard.PressAsync("ArrowRight");
+
+        await PressTheImeKeyAsync();
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", false);
+        await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await Expect(opened.Sink).ToHaveValueAsync("は");
+        Assert.False(await opened.Sink.EvaluateAsync<bool>(
+            """
+            (sink) => {
+                const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', isComposing: true, bubbles: true, cancelable: true });
+                sink.dispatchEvent(event);
+                return event.defaultPrevented || sink.closest('.mussel-diagram').classList.contains('mussel-diagram-space');
+            }
+            """));
+        await session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "箱" });
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await Expect(editor).ToHaveCountAsync(0);
+
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(editor).ToHaveValueAsync("箱");
+        await page.WaitForTimeoutAsync(100);
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='箱']")).ToHaveCountAsync(1);
+        Assert.Equal("""[[["rect"],10,0,null,0]]""", await CommitsAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACompositionThatStartsTheWaitOfAKeyMoveGoesOnInTheEditorWhenTheAnswerComesFirst(bool updated)
+    {
+        opened = await app.OpenAsync("?wait=true", "server");
+        var page = opened.Page;
+        var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
+        var session = await page.Context.NewCDPSessionAsync(page);
+        await WatchAsync(true);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await page.Keyboard.PressAsync("ArrowRight");
+
+        await PressTheImeKeyAsync();
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
+        await Expect(opened.Sink).ToHaveValueAsync("は");
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(Node("rect")).Not.ToHaveAttributeAsync("data-pending", string.Empty);
+        if (updated)
+        {
+            await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "はこ", ["selectionStart"] = 2, ["selectionEnd"] = 2 });
+            await Expect(editor).ToHaveValueAsync("はこ");
+        }
+
+        await session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = "箱" });
+        await Expect(editor).ToHaveValueAsync("箱");
+        await page.WaitForTimeoutAsync(100);
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='箱']")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task ACompositionThatStartsTheWaitOfAKeyMoveAndEndsAfterTheAnswerWithoutAnInputIsTyped()
+    {
+        opened = await app.OpenAsync("?wait=true", "server");
+        var page = opened.Page;
+        await WatchAsync(true);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await page.Keyboard.PressAsync("ArrowRight");
+
+        await PressTheImeKeyAsync();
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await opened.Sink.EvaluateAsync(
+            """
+            (sink) => {
+                sink.dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true }));
+                sink.value = 'は';
+                sink.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: 'は', isComposing: true, bubbles: true }));
+            }
+            """);
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(Node("rect")).Not.ToHaveAttributeAsync("data-pending", string.Empty);
+        await page.WaitForTimeoutAsync(300);
+        await Expect(opened.View.Locator("textarea.mussel-diagram-text-editor")).ToHaveCountAsync(0);
+
+        Assert.Equal(
+            "箱",
+            await opened.Sink.EvaluateAsync<string?>(
+                """
+                (sink) => {
+                    sink.dispatchEvent(new CompositionEvent('compositionend', { data: '箱', bubbles: true }));
+                    return sink.classList.contains('mussel-diagram-text-editor') ? sink.value : null;
+                }
+                """));
+        await page.WaitForTimeoutAsync(100);
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='箱']")).ToHaveCountAsync(1);
+        Assert.Equal("""[[["rect"],10,0,null,0]]""", await CommitsAsync());
+    }
+
+    [Fact]
+    public async Task AnImeKeyThatStartsNoCompositionLeavesTheInputReadOnlyInTheNextWait()
+    {
+        opened = await app.OpenAsync("?wait=true", "server");
+        var page = opened.Page;
+        await WatchAsync(true);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await page.WaitForTimeoutAsync(300);
+
+        await PressTheImeKeyAsync();
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(Node("rect")).Not.ToHaveAttributeAsync("data-pending", string.Empty);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await PressTheImeKeyAsync();
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", false);
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(Node("rect")).Not.ToHaveAttributeAsync("data-pending", string.Empty);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.WaitForFunctionAsync("() => window.holds.length === 1");
+        await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", true);
+        await page.EvaluateAsync("() => window.holds.shift()()");
+        await Expect(Node("rect")).Not.ToHaveAttributeAsync("data-pending", string.Empty);
     }
 
     [Fact]
@@ -1318,6 +1573,36 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
     private Task<string> CommitsAsync() => opened!.Page.EvaluateAsync<string>("() => JSON.stringify(window.commits)");
 
     private Task<bool> PreventedAsync() => opened!.Page.EvaluateAsync<bool>("() => window.lastKey.prevented");
+
+    private async Task PressTheImeKeyAsync() =>
+        await opened!.Sink.EvaluateAsync(
+            """
+            (sink) => {
+                const event = new KeyboardEvent('keydown', { key: 'Process', bubbles: true, cancelable: true });
+                Object.defineProperty(event, 'keyCode', { get: () => 229 });
+                sink.dispatchEvent(event);
+            }
+            """).ConfigureAwait(true);
+
+    private async Task MakeThePageTallAsync() =>
+        await opened!.Page.EvaluateAsync("() => { const spacer = document.createElement('div'); spacer.style.height = '3000px'; document.body.append(spacer); }").ConfigureAwait(true);
+
+    private async Task ExpectNoScrollAsync(params string[] keys)
+    {
+        var page = opened!.Page;
+        foreach (var key in keys)
+        {
+            await page.EvaluateAsync("() => { window.lastKey = null; window.scrollTo(0, 1500); }").ConfigureAwait(true);
+            await page.WaitForFunctionAsync("() => window.scrollY === 1500").ConfigureAwait(true);
+            await page.Keyboard.PressAsync(key).ConfigureAwait(true);
+            await page.WaitForTimeoutAsync(200).ConfigureAwait(true);
+            Assert.Equal((key, 1500), (key, await page.EvaluateAsync<int>("() => Math.round(window.scrollY)").ConfigureAwait(true)));
+            Assert.True(await PreventedAsync().ConfigureAwait(true), key);
+        }
+
+        await page.EvaluateAsync("() => window.scrollTo(0, 0)").ConfigureAwait(true);
+        await page.WaitForFunctionAsync("() => window.scrollY === 0").ConfigureAwait(true);
+    }
 
     private async Task ClickAsync(float x, float y)
     {

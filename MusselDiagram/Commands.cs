@@ -220,6 +220,8 @@ public sealed class DiagramCommandRegistry
 
     public event EventHandler? Changed;
 
+    internal event EventHandler? Edited;
+
     public IReadOnlyList<DiagramCommand> All => commands;
 
     public DiagramCommand this[string name] => TryGet(name, out var command) ? command : throw new KeyNotFoundException($"The command '{name}' is not registered.");
@@ -253,6 +255,7 @@ public sealed class DiagramCommandRegistry
 
         commands.Remove(command);
         Changed?.Invoke(this, EventArgs.Empty);
+        Edited?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
@@ -270,18 +273,21 @@ public sealed class DiagramCommandRegistry
 
         command.ReplaceKeys(list);
         Changed?.Invoke(this, EventArgs.Empty);
+        Edited?.Invoke(this, EventArgs.Empty);
     }
 
     public void SetCanExecute(string name, Func<DiagramCommandContext, bool> canExecute)
     {
         this[name].AddCanExecute(canExecute);
         Refresh();
+        Edited?.Invoke(this, EventArgs.Empty);
     }
 
     public void SetExecute(string name, Func<DiagramCommandContext, Task> execute)
     {
         this[name].Replacement = execute;
         Changed?.Invoke(this, EventArgs.Empty);
+        Edited?.Invoke(this, EventArgs.Empty);
     }
 
     public Task ExecuteAsync(string name, object? argument = null) => ExecuteCoreAsync(name, null, argument);

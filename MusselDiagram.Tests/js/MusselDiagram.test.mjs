@@ -5,7 +5,7 @@ import {
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
-    isMenuKey, isTextField, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize,
+    isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -1053,6 +1053,31 @@ test('only inputs that take text, text areas and editable content are text field
     assert.equal(isTextField(inside({ localName: 'div' })), true);
     assert.equal(isTextField(inside(null)), false);
     assert.equal(isTextField(null), false);
+});
+
+test('the keys that scroll the page are the plain arrows, the page keys, home, end and space', () => {
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']) {
+        assert.equal(scrollsPage(keyName({ key }, false), false), true, key);
+        assert.equal(scrollsPage(keyName({ key }, true), true), true, key);
+    }
+    assert.equal(scrollsPage(keyName({ key: 'Home', ctrlKey: true }, false), false), true);
+    assert.equal(scrollsPage(keyName({ key: 'End', ctrlKey: true }, false), false), true);
+    assert.equal(scrollsPage(keyName({ key: ' ', shiftKey: true }, false), false), true);
+    for (const event of [{ key: 'ArrowLeft', altKey: true }, { key: 'ArrowRight', altKey: true }, { key: 'ArrowUp', altKey: true }, { key: 'ArrowUp', ctrlKey: true }, { key: 'ArrowLeft', shiftKey: true }, { key: 'PageDown', ctrlKey: true }, { key: 'Home', altKey: true }, { key: 'Tab' }, { key: 'a' }]) {
+        assert.equal(scrollsPage(keyName(event, false), false), false, JSON.stringify(event));
+    }
+    assert.equal(scrollsPage(null, false), false);
+});
+
+test('on a mac option and command with up and down also scroll the page but command with left and right do not', () => {
+    assert.equal(scrollsPage(keyName({ key: 'ArrowUp', altKey: true }, true), true), true);
+    assert.equal(scrollsPage(keyName({ key: 'ArrowDown', altKey: true }, true), true), true);
+    assert.equal(scrollsPage(keyName({ key: 'ArrowUp', metaKey: true }, true), true), true);
+    assert.equal(scrollsPage(keyName({ key: 'ArrowDown', metaKey: true }, true), true), true);
+    assert.equal(scrollsPage(keyName({ key: 'ArrowLeft', metaKey: true }, true), true), false);
+    assert.equal(scrollsPage(keyName({ key: 'ArrowRight', metaKey: true }, true), true), false);
+    assert.equal(scrollsPage(keyName({ key: 'ArrowUp', ctrlKey: true }, true), true), false);
+    assert.equal(scrollsPage(null, true), false);
 });
 
 test('a rectangle on the screen follows the view and the gesture', () => {

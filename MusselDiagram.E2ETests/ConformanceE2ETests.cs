@@ -805,6 +805,28 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task AResizeLeavesTheRouteOfALinkItDoesNotMoveToTheRender(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var line = opened.View.Locator("g.mussel-diagram-link[data-id='star1-triangle'] > path.mussel-diagram-link-line");
+        var route = await line.GetAttributeAsync("d") ?? throw new InvalidOperationException("The link has no path.");
+        var handle = opened.View.Locator(".mussel-diagram-overlay [data-handle='e'][data-id='triangle']");
+        var (left, top) = await OriginAsync();
+        await page.Mouse.ClickAsync((float)left + 600, (float)top + 230);
+        await Expect(opened.View.Locator(".mussel-diagram-overlay [data-handle][data-id='triangle']")).ToHaveCountAsync(8);
+        var before = await handle.BoundingBoxAsync() ?? throw new InvalidOperationException("The handle is not shown.");
+
+        await DragAsync(624, 230, 20, 0, async () => Assert.NotEqual(route, await line.GetAttributeAsync("d").ConfigureAwait(true)));
+
+        await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-resize-frame")).ToHaveCountAsync(0);
+        var after = await handle.BoundingBoxAsync() ?? throw new InvalidOperationException("The handle is not shown.");
+        Assert.InRange(after.X - before.X, 10, 30);
+        await Expect(line).ToHaveAttributeAsync("d", route);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task AnEscapedDragKeepsWhatARenderDrewDuringIt(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);

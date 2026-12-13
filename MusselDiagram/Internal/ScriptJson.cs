@@ -207,6 +207,8 @@ internal sealed record ScriptCommand
     public required bool Local { get; init; }
 
     public required bool AppCanExecute { get; init; }
+
+    public required bool Builtin { get; init; }
 }
 
 internal sealed record ScriptLink

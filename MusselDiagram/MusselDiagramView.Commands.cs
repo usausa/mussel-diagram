@@ -141,6 +141,7 @@ public sealed partial class MusselDiagramView
         RegisterSelect(DiagramCommands.SelectPreviousSibling, "Ctrl+Shift+ArrowLeft", c => KeySelectionOf(c.SelectedIds).Previous);
         RegisterSelect(DiagramCommands.SelectNextSibling, "Ctrl+Shift+ArrowRight", c => KeySelectionOf(c.SelectedIds).Next);
         RegisterTrees();
+        commands.Edited += (_, _) => OnCommandsEdited();
         commands.Refresh();
         return commands;
     }
@@ -277,7 +278,7 @@ public sealed partial class MusselDiagramView
 
         Commands.Refresh();
         var map = JsonSerializer.Serialize(
-            Commands.All.Where(static x => (x.Keys.Count > 0) || String.Equals(x.Name, DiagramCommands.EditText, StringComparison.Ordinal)).Select(static x => new ScriptCommand { Name = x.Name, Keys = [.. x.Keys], Enabled = x.IsEnabled, Local = x.RunsLocally, AppCanExecute = x.HasAppCanExecute }).ToList(),
+            Commands.All.Where(static x => (x.Keys.Count > 0) || String.Equals(x.Name, DiagramCommands.EditText, StringComparison.Ordinal)).Select(static x => new ScriptCommand { Name = x.Name, Keys = [.. x.Keys], Enabled = x.IsEnabled, Local = x.RunsLocally, AppCanExecute = x.HasAppCanExecute, Builtin = x.Local && (x.Replacement is null) }).ToList(),
             ScriptJsonContext.Default.ListScriptCommand);
         try
         {
@@ -324,6 +325,14 @@ public sealed partial class MusselDiagramView
         }
 
         await SyncCommandsAsync(controller).ConfigureAwait(true);
+    }
+
+    private void OnCommandsEdited()
+    {
+        if (!IsDisposed)
+        {
+            _ = InvokeAsync(RefreshCommandsAsync);
+        }
     }
 
     private async Task RestoreAsync(bool undo)
