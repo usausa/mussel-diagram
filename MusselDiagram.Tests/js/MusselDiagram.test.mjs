@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, limitView, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
-    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
+    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, aimAxis, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize,
@@ -437,6 +437,20 @@ test('follow adds only what the move pushes out', () => {
     assert.deepEqual(followShift(view, 800, 600, at(700), at(720), 40), { x: -10, y: 0 });
     assert.deepEqual(followShift(view, 800, 600, at(300, 760), at(290, 760), 40), { x: 0, y: 0 });
     assert.deepEqual(followShift(view, 800, 600, at(300, 760), at(310, 760), 40), { x: -10, y: 0 });
+});
+
+test('the view pans at an edge only after the pointer has been away from it or moves toward it', () => {
+    const away = { ready: false, from: null };
+    assert.equal(aimAxis(away, -8, 20, 4), 0);
+    assert.equal(aimAxis(away, -4, 30, 4), 0);
+    assert.equal(aimAxis(away, 0, 50, 4), 0);
+    assert.equal(aimAxis(away, -8, 20, 4), -8);
+    const toward = { ready: false, from: null };
+    assert.equal(aimAxis(toward, 8, 780, 8), 0);
+    assert.equal(aimAxis(toward, 9, 785, 8), 0);
+    assert.equal(aimAxis(toward, 6, 772, 8), 0);
+    assert.equal(aimAxis(toward, 10, 788, 8), 10);
+    assert.equal(aimAxis(toward, 6, 772, 8), 6);
 });
 
 test('near ties go to a successor, then a predecessor, then the element nearer the center line, then reading order', () => {

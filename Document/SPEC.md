@@ -527,7 +527,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - While one node of a type with `Attachable` is dragged and the pointer is within 16 px on screen of the frame of a tree group that accepts it, the node snaps onto that frame and slides along it, and the group shows the drop target look. Released there, the node goes on the frame; released elsewhere, it moves as usual and comes off its frame. When several elements move, an element on a frame moves only with its parent and does not snap
 - Releasing a single node without links on a link splices it into the link (Palette)
 - While dragging, JS moves the elements and their links at once. With more moving elements than `LivePreviewLimit` (default 32), only the frame of their bounds moves, and they are drawn after the release
-- When the pointer comes within 40 px of an edge of the view while dragging, the view pans, faster nearer the edge, up to 16 px per frame
+- When the pointer comes within 40 px of an edge of the view while dragging, the view pans, faster nearer the edge, up to 16 px per frame. It pans once the pointer has been farther from that edge, or has moved 4 px (8 px on touch) toward it since it came near it (since the press for a drag that starts near it). The top and bottom edges count apart from the left and right ones, so a drag that starts near an edge and moves away does not pan
 
 ### Resizing
 
@@ -866,7 +866,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - The view gets the focus at the release, and the new element is selected when it arrives, unless the user or the app selected before then
 - Adding is one change, which includes splicing into a link. `Dropping` and `Dropped` report the type, the position, the parent, the value and the link spliced into, before and after. Before, `Cancel` stops it and a reason can be returned (Commit and validation)
 - A placed group does not take the elements under it as children
-- Auto-scrolling at the edges, Esc and a second finger work as for moving (Selection and moving), and after Esc and a second finger the icon moves back as well. Auto-scrolling starts once the pointer has been inside the view away from its edges
+- Auto-scrolling at the edges, Esc and a second finger work as for moving (Selection and moving), and after Esc and a second finger the icon moves back as well. The conditions of auto-scrolling are counted again each time the pointer comes into the view, so passing an edge on the way in does not scroll
 - With reduced motion (Accessibility), when the item is no longer shown and when the palette or the drag source goes away, the icon goes away at once without moving back
 - When the diagram is replaced during a drag, the view lets the drag go, the icon keeps following the pointer, and the view takes the drag again at the next move. When the view goes away, it lets the drag go in the same way
 - Placing by click, placing repeatedly, and dropping files, images and text from the OS are planned for the next version

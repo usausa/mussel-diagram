@@ -262,6 +262,25 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(ghost).ToHaveCountAsync(0);
     }
 
+    [Fact]
+    public async Task ADragSourceEnteringTheViewAtAnEdgePansItOnlyOnceItMovesTowardTheEdge()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var (left, top) = await OriginAsync();
+        await PressSourceAsync();
+
+        await page.Mouse.MoveAsync((float)left + 10, (float)top + 500, new() { Steps = 8 });
+        await page.WaitForTimeoutAsync(300);
+        await Expect(viewport).ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+
+        await page.Mouse.MoveAsync((float)left + 4, (float)top + 500);
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+    }
+
     [Theory]
     [InlineData("type")]
     [InlineData("drop")]
@@ -362,6 +381,32 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.Mouse.MoveAsync(view.X + 10, view.Y + 500, new() { Steps = 4 });
         await Expect(viewport).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
         await page.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task APaletteItemTakenOutOfTheViewAndBackPansItOnlyOnceItMovesTowardTheEdge()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var from = await page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").BoundingBoxAsync() ?? throw new InvalidOperationException("The source is not shown.");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var y = view.Y + 500;
+
+        await page.Mouse.MoveAsync(from.X + (from.Width / 2), from.Y + (from.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(view.X + 300, y, new() { Steps = 8 });
+        await page.Mouse.MoveAsync(view.X - 60, y, new() { Steps = 4 });
+        var before = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+        await page.Mouse.MoveAsync(view.X + 20, y);
+        await page.WaitForTimeoutAsync(300);
+        await Expect(viewport).ToHaveAttributeAsync("transform", before);
+
+        await page.Mouse.MoveAsync(view.X + 14, y);
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", before);
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await Expect(opened.View.Locator("g.mussel-diagram-node")).ToHaveCountAsync(13);
     }
 
     [Theory]

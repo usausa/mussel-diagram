@@ -347,6 +347,88 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(opened.View).ToHaveAttributeAsync("data-version", version);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(20)]
+    public async Task ANodePressedNearTheLeftEdgeAndDraggedRightKeepsTheViewStill(int steps)
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var node = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
+        var (x, y) = await NearAnEdgeAsync(node.Locator("use"), "left");
+        var before = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await page.Keyboard.DownAsync("Alt");
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 100, y, new() { Steps = steps });
+        await page.WaitForTimeoutAsync(300);
+        await Expect(viewport).ToHaveAttributeAsync("transform", before);
+        await page.Mouse.UpAsync();
+        await page.Keyboard.UpAsync("Alt");
+
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(326,146)");
+        await Expect(viewport).ToHaveAttributeAsync("transform", before);
+    }
+
+    [Fact]
+    public async Task ANodePressedNearTheRightEdgePansTheViewOnceItMovesTowardTheEdge()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var (x, y) = await NearAnEdgeAsync(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] use"), "right");
+        var before = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 6, y);
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", before);
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task ANodeDraggedFromInsideTheViewToTheRightEdgePansIt()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var box = await opened.View.Locator("g.mussel-diagram-node[data-id='star1'] use").BoundingBoxAsync() ?? throw new InvalidOperationException("The node is not shown.");
+        var x = box.X + (box.Width / 2);
+        var y = box.Y + (box.Height / 2);
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(view.X + view.Width - 10, y, new() { Steps = 4 });
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task ANodePressedNearTheTopEdgePansTheViewOnlyAfterItHasBeenAwayFromTheEdge()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var (x, y) = await NearAnEdgeAsync(opened.View.Locator("g.mussel-diagram-node[data-id='star1'] use"), "top");
+        var before = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x, y + 100, new() { Steps = 20 });
+        await page.WaitForTimeoutAsync(300);
+        await Expect(viewport).ToHaveAttributeAsync("transform", before);
+
+        await page.Mouse.MoveAsync(x, y, new() { Steps = 4 });
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", before);
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+    }
+
     [Fact]
     public async Task ForcedColorsDrawTheDiagramInTheColorsOfTheSystem()
     {
@@ -412,6 +494,27 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     {
         var text = transform!;
         return Double.Parse(text[(text.IndexOf("scale(", StringComparison.Ordinal) + "scale(".Length)..^1], CultureInfo.InvariantCulture);
+    }
+
+    private async Task<(float X, float Y)> NearAnEdgeAsync(ILocator handle, string edge)
+    {
+        var page = opened!.Page;
+        var view = await opened.View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
+        var box = await handle.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");
+        var x = box.X + (box.Width / 2);
+        var y = box.Y + (box.Height / 2);
+        var dx = edge switch
+        {
+            "left" => x - (view.X + 15),
+            "right" => x - (view.X + view.Width - 15),
+            _ => 0
+        };
+        var dy = edge == "top" ? y - (view.Y + 15) : 0;
+        await page.Mouse.MoveAsync(view.X + (view.Width / 2), view.Y + (view.Height / 2)).ConfigureAwait(true);
+        await page.Mouse.WheelAsync(dx, dy).ConfigureAwait(true);
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)").ConfigureAwait(true);
+        var moved = await handle.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");
+        return (moved.X + (moved.Width / 2), moved.Y + (moved.Height / 2));
     }
 
     private static async Task DragAsync(IPage page, ILocator handle, float dx, float dy)

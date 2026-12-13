@@ -1177,6 +1177,22 @@ export function followShift(view, width, height, before, after, margin) {
     return { x: axis(was.x, now.x), y: axis(was.y, now.y) };
 }
 
+export function aimAxis(aim, speed, position, threshold) {
+    if (speed === 0) {
+        aim.ready = true;
+        return 0;
+    }
+    if (!aim.ready) {
+        aim.from ??= position;
+        aim.ready = (speed < 0 ? aim.from - position : position - aim.from) >= threshold;
+    }
+    return aim.ready ? speed : 0;
+}
+
+function panAims() {
+    return { x: { ready: false, from: null }, y: { ready: false, from: null } };
+}
+
 export function gridTile(style, spacing, zoom, interval, majorWidth) {
     const count = interval > 0 ? interval : 1;
     const size = spacing * count;
@@ -4115,6 +4131,11 @@ class DiagramController {
         return { x: axis(point.x, this.size.width), y: axis(point.y, this.size.height) };
     }
 
+    aimPan(aims, point, threshold) {
+        const speed = this.edgeSpeed(point);
+        return { x: aimAxis(aims.x, speed.x, point.x, threshold), y: aimAxis(aims.y, speed.y, point.y, threshold) };
+    }
+
     startDrag(press) {
         const hit = press.hit;
         const editing = hit.kind !== 'background';
@@ -4151,6 +4172,9 @@ class DiagramController {
         }
         if (started) {
             this.drag.point = press.point;
+            this.drag.threshold = press.threshold;
+            this.drag.aims = panAims();
+            this.aimPan(this.drag.aims, press.point, press.threshold);
             this.drag.cursor = this.drag.copy ? 'mussel-diagram-copying' : ({ move: 'mussel-diagram-dragging', label: 'mussel-diagram-dragging', resize: `mussel-diagram-resizing-${this.drag.handle}`, select: 'mussel-diagram-selecting' }[this.drag.kind] ?? null);
             if (this.drag.cursor) {
                 this.root.classList.add(this.drag.cursor);
@@ -4166,7 +4190,7 @@ class DiagramController {
         if (!drag) {
             return;
         }
-        const speed = this.edgeSpeed(drag.point);
+        const speed = this.aimPan(drag.aims, drag.point, drag.threshold);
         if ((speed.x !== 0) || (speed.y !== 0)) {
             this.view = { ...this.view, x: this.view.x - speed.x, y: this.view.y - speed.y };
             drag.panned = true;
@@ -7209,7 +7233,7 @@ class DiagramController {
         if (type.icon) {
             this.wantIcons([type.icon]);
         }
-        this.external = { carry, type, value: carry.value ?? null, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, panReady: false };
+        this.external = { carry, type, value: carry.value ?? null, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, aims: panAims() };
         this.root.classList.add('mussel-diagram-dropping');
         this.placeSelectionBar();
         return true;
@@ -7227,12 +7251,9 @@ class DiagramController {
         external.inside = (event.clientX >= rect.left) && (event.clientX <= rect.right) && (event.clientY >= rect.top) && (event.clientY <= rect.bottom) && !!under && this.root.contains(under) && !this.picker?.element.contains(under);
         external.point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
         if (!external.inside) {
+            external.aims = panAims();
             this.clearExternalMarks();
             return false;
-        }
-        if (!external.panReady) {
-            const speed = this.edgeSpeed(external.point);
-            external.panReady = (speed.x === 0) && (speed.y === 0);
         }
         this.updateExternal();
         if (!this.externalFrame) {
@@ -7244,10 +7265,10 @@ class DiagramController {
     externalTick() {
         this.externalFrame = 0;
         const external = this.external;
-        if (!external?.inside || !external.panReady) {
+        if (!external?.inside) {
             return;
         }
-        const speed = this.edgeSpeed(external.point);
+        const speed = this.aimPan(external.aims, external.point, external.carry.touch ? TOUCH_THRESHOLD : MOUSE_THRESHOLD);
         if ((speed.x !== 0) || (speed.y !== 0)) {
             this.view = { ...this.view, x: this.view.x - speed.x, y: this.view.y - speed.y };
             external.panned = true;
@@ -7574,7 +7595,7 @@ class DragSource {
                 if (distance < (touch ? TOUCH_THRESHOLD : MOUSE_THRESHOLD)) {
                     return;
                 }
-                dragging = this.lift(item);
+                dragging = this.lift(item, touch);
                 if (!dragging) {
                     end();
                     return;
@@ -7636,8 +7657,8 @@ class DragSource {
         }
     }
 
-    lift(item) {
-        const carry = { source: this, item, typeName: item.getAttribute('data-mussel-type'), value: item.getAttribute('data-mussel-value'), ghost: null, view: null, refused: null, client: null };
+    lift(item, touch) {
+        const carry = { source: this, item, touch, typeName: item.getAttribute('data-mussel-type'), value: item.getAttribute('data-mussel-value'), ghost: null, view: null, refused: null, client: null };
         if (this.viewRoot) {
             const view = controllers.get(this.viewRoot);
             if (!view?.enterExternal(carry)) {

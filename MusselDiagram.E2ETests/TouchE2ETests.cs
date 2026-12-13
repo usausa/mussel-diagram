@@ -204,6 +204,58 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(nodes).ToHaveCountAsync(14);
     }
 
+    [Fact]
+    public async Task ATouchedPaletteItemNearAnEdgePansTheViewOnlyOnceTheFingerMovesTowardTheEdge()
+    {
+        await OpenAsync("server");
+        var viewport = opened!.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var item = await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
+        var from = (X: item.X + (item.Width / 2) - origin.X, Y: item.Y + (item.Height / 2) - origin.Y);
+        var near = (X: view.Width - 20d, Y: 300d);
+
+        await TouchAsync("touchStart", from);
+        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await MoveAsync([from], [(from.X, -30)]);
+        await MoveAsync([(from.X, -30)], [(near.X, -30)]);
+        await MoveAsync([(near.X, -30)], [near]);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Expect(viewport).ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+
+        await TouchAsync("touchMove", (near.X + 6, near.Y));
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Expect(viewport).ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+
+        await TouchAsync("touchMove", (near.X + 12, near.Y));
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        await TouchAsync("touchCancel");
+    }
+
+    [Fact]
+    public async Task ATouchedNodeNearTheRightEdgePansTheViewOnlyOnceTheFingerMovesTowardTheEdge()
+    {
+        await OpenAsync("server");
+        var page = opened!.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var box = await opened.View.Locator("g.mussel-diagram-node[data-id='star1'] use").BoundingBoxAsync() ?? throw new InvalidOperationException("The node is not shown.");
+        var near = (X: view.Width - 15d, Y: box.Y + (box.Height / 2) - origin.Y);
+        await page.Mouse.MoveAsync((float)origin.X + 400, (float)origin.Y + 400);
+        await page.Mouse.WheelAsync((float)(box.X + (box.Width / 2) - origin.X - near.X), 0);
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var before = await viewport.GetAttributeAsync("transform") ?? string.Empty;
+
+        await TouchAsync("touchStart", near);
+        await TouchAsync("touchMove", (near.X - 12, near.Y));
+        await TouchAsync("touchMove", (near.X + 6, near.Y));
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Expect(viewport).ToHaveAttributeAsync("transform", before);
+
+        await TouchAsync("touchMove", (near.X + 9, near.Y));
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", before);
+        await TouchAsync("touchCancel");
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task TappingAnElementShowsTheConnectArrows(string mode)
