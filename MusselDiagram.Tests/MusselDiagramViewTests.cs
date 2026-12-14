@@ -404,6 +404,51 @@ public sealed class MusselDiagramViewTests : BunitContext
     }
 
     [Theory]
+    [InlineData(Double.NaN, Double.NaN, Double.NaN, 1, 0.92, 10)]
+    [InlineData(Double.PositiveInfinity, Double.NegativeInfinity, Double.PositiveInfinity, 1, 0.92, 10)]
+    [InlineData(0, -0.1, Double.NegativeInfinity, 1, 0.92, 10)]
+    [InlineData(-2, 1.5, -5, 1, 0.92, -5)]
+    [InlineData(0.5, 0, 0, 0.5, 0, 0)]
+    [InlineData(4, 1, 20, 4, 1, 20)]
+    public async Task AScaleAQualityOrAMarginOutOfItsRangeCountsAsItsDefault(double scale, double quality, double margin, double sentScale, double sentQuality, double sentMargin)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportDiagram", static _ => true).SetResult(EmptyExport);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateExportDiagram()));
+        Task<DiagramExportResult>? export = null;
+
+        await cut.InvokeAsync(() =>
+        {
+            export = cut.Instance.ExportImageAsync(new DiagramImageExportOptions { Scale = scale, Quality = quality, Margin = margin });
+        });
+        await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+
+        var options = ExportOptionsOf(controller);
+        Assert.Equal([sentScale, sentQuality, sentMargin], [options.GetProperty("scale").GetDouble(), options.GetProperty("quality").GetDouble(), options.GetProperty("margin").GetDouble()]);
+    }
+
+    [Theory]
+    [InlineData(Double.NaN, 10)]
+    [InlineData(Double.PositiveInfinity, 10)]
+    [InlineData(-5, -5)]
+    [InlineData(20, 20)]
+    public async Task AMarginOfAnSvgThatIsNotFiniteCountsAsItsDefault(double margin, double sent)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportDiagram", static _ => true).SetResult(EmptyExport);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateExportDiagram()));
+        Task<DiagramExportResult>? export = null;
+
+        await cut.InvokeAsync(() =>
+        {
+            export = cut.Instance.ExportSvgAsync(new DiagramSvgExportOptions { Margin = margin });
+        });
+        await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(sent, ExportOptionsOf(controller).GetProperty("margin").GetDouble());
+    }
+
+    [Theory]
     [InlineData(DiagramImageFormat.Png, false, true, true)]
     [InlineData(DiagramImageFormat.Png, false, false, false)]
     [InlineData(DiagramImageFormat.Png, true, true, true)]

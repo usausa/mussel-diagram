@@ -186,7 +186,7 @@ public sealed class OverlayE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         Assert.DoesNotContain(root.Descendants().Attributes(), static x => x.Value.Contains("context-", StringComparison.Ordinal));
         var line = root.Descendants(ns + "g").Single(static x => x.Attribute("data-id")?.Value == "start-fetch").Elements(ns + "path").Single();
         var marker = root.Descendants(ns + "marker").Single(x => $"url(#{x.Attribute("id")?.Value})" == line.Attribute("marker-end")?.Value);
-        Assert.StartsWith("rgb(", line.Attribute("stroke")?.Value, StringComparison.Ordinal);
+        Assert.Matches("^#[0-9A-F]{6}$", line.Attribute("stroke")?.Value);
         Assert.Equal(line.Attribute("stroke")?.Value, marker.Elements().Single().Attribute("fill")?.Value);
     }
 

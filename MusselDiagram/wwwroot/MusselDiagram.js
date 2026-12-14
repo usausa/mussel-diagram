@@ -2154,7 +2154,7 @@ function changedSince(element, value, current) {
 }
 
 const EXPORT_PROPERTIES = [
-    ['fill', true, 'rgb(0, 0, 0)'],
+    ['fill', true, '#000000'],
     ['fill-opacity', true, '1'],
     ['fill-rule', true, 'nonzero'],
     ['stroke', true, 'none'],
@@ -2170,11 +2170,9 @@ const EXPORT_PROPERTIES = [
     ['font-style', true, 'normal'],
     ['letter-spacing', true, 'normal'],
     ['text-anchor', true, 'start'],
-    ['dominant-baseline', true, 'auto'],
     ['visibility', true, 'visible'],
     ['color', true, null],
     ['opacity', false, '1'],
-    ['vector-effect', false, 'none'],
 ];
 const EXPORT_HTML_PROPERTIES = ['display', 'box-sizing', 'width', 'height', 'margin', 'padding', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'text-align', 'white-space', 'overflow', 'opacity'];
 const EXPORT_KEPT_ATTRIBUTES = new Set(['data-id', 'data-type']);
@@ -2184,6 +2182,10 @@ const EXPORT_MARKER_COLOR = 'var(--mussel-diagram-marker-color, var(--mussel-dia
 const EXPORT_CLIP = 'mussel-diagram-export-clip';
 const EXPORT_REACH = 32;
 const EXPORT_PARTS = `${ELEMENT_SELECTOR}, .mussel-diagram-badge-set`;
+const PATH_COMMANDS = 'MmLlHhVvCcSsQqTtAaZz';
+const PATH_PARAMETERS = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+const PATH_NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y;
+const PATH_SEPARATORS = ' \t\n\f\r,';
 
 export function exportArea(box, margin) {
     const pad = Math.max(0, margin);
@@ -2248,6 +2250,348 @@ function normalizeFamily(name) {
 
 function localUrl(value) {
     return value.replace(/url\(\s*(['"]?)[^#'")]*#([^'")]+)\1\s*\)/g, 'url(#$2)');
+}
+
+export function parseColor(text) {
+    const value = String(text).trim().toLowerCase();
+    if (value === 'transparent') {
+        return { r: 0, g: 0, b: 0, a: 0 };
+    }
+    const hexMatch = /^#([0-9a-f]+)$/.exec(value);
+    if (hexMatch) {
+        let digits = hexMatch[1];
+        if ((digits.length === 3) || (digits.length === 4)) {
+            digits = [...digits].map((digit) => digit + digit).join('');
+        }
+        if ((digits.length !== 6) && (digits.length !== 8)) {
+            return null;
+        }
+        const channel = (index) => parseInt(digits.slice(index, index + 2), 16);
+        return { r: channel(0), g: channel(2), b: channel(4), a: digits.length === 8 ? channel(6) / 255 : 1 };
+    }
+    const functionMatch = /^rgba?\(([^)]*)\)$/.exec(value);
+    if (!functionMatch) {
+        return null;
+    }
+    const parts = functionMatch[1].split(/[\s,/]+/).filter((part) => part !== '');
+    if ((parts.length < 3) || (parts.length > 4)) {
+        return null;
+    }
+    const channel = (part) => (part.endsWith('%') ? parseFloat(part) * 2.55 : parseFloat(part));
+    const opacity = parts.length === 4 ? (parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3])) : 1;
+    const color = { r: channel(parts[0]), g: channel(parts[1]), b: channel(parts[2]), a: opacity };
+    if (![color.r, color.g, color.b, color.a].every(Number.isFinite)) {
+        return null;
+    }
+    const limit = (number, high) => Math.min(high, Math.max(0, number));
+    return { r: limit(color.r, 255), g: limit(color.g, 255), b: limit(color.b, 255), a: limit(color.a, 1) };
+}
+
+export function hexColor(color) {
+    return `#${[color.r, color.g, color.b].map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+export function exportPaint(value, current, read) {
+    if ((value === '') || (value === 'none') || value.startsWith('url(') || value.startsWith('context-')) {
+        return { value, opacity: 1 };
+    }
+    const color = read(value.toLowerCase() === 'currentcolor' ? current : value);
+    if (color === null) {
+        return { value, opacity: 1 };
+    }
+    return color.a > 0 ? { value: hexColor(color), opacity: color.a } : { value: 'none', opacity: 1 };
+}
+
+export function exportOpacity(value) {
+    return String(Math.round(value * 1000) / 1000);
+}
+
+function colorReader() {
+    const colors = new Map();
+    let context = null;
+    const probe = (value) => {
+        if (context === null) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1;
+            canvas.height = 1;
+            context = canvas.getContext('2d', { willReadFrequently: true });
+        }
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = value;
+        context.fillRect(0, 0, 1, 1);
+        const data = context.getImageData(0, 0, 1, 1).data;
+        return { r: data[0], g: data[1], b: data[2], a: data[3] / 255 };
+    };
+    return (value) => {
+        if (!colors.has(value)) {
+            colors.set(value, parseColor(value) ?? (CSS.supports('color', value) ? probe(value) : null));
+        }
+        return colors.get(value);
+    };
+}
+
+function exportValues(style, read) {
+    const values = new Map();
+    for (const [name] of EXPORT_PROPERTIES) {
+        values.set(name, localUrl(style.getPropertyValue(name)));
+    }
+    for (const kind of ['fill', 'stroke']) {
+        const paint = exportPaint(values.get(kind), style.color, read);
+        const opacity = parseFloat(values.get(`${kind}-opacity`));
+        values.set(kind, paint.value);
+        values.set(`${kind}-opacity`, exportOpacity(paint.opacity * (Number.isFinite(opacity) ? opacity : 1)));
+    }
+    const color = read(values.get('color'));
+    if (color !== null) {
+        values.set('color', hexColor(color));
+    }
+    return values;
+}
+
+function placeBaselines(root) {
+    const shifts = new Map();
+    const moves = [];
+    for (const text of root.querySelectorAll('text, tspan')) {
+        if ((text.localName === 'text') || text.hasAttribute('y')) {
+            const shift = baselineShift(getComputedStyle(text), shifts);
+            if (shift !== 0) {
+                moves.push([text, shift]);
+            }
+        }
+    }
+    for (const [text, shift] of moves) {
+        const list = text.y.baseVal;
+        const values = list.numberOfItems === 0 ? [0] : Array.from({ length: list.numberOfItems }, (_, index) => list.getItem(index).value);
+        text.setAttribute('y', values.map((value) => formatNumber(value + shift)).join(' '));
+    }
+    for (const element of [root, ...root.querySelectorAll('[dominant-baseline]')]) {
+        element.removeAttribute('dominant-baseline');
+    }
+}
+
+function baselineShift(style, shifts) {
+    const baseline = style.dominantBaseline;
+    if (!baseline || (baseline === 'auto') || (baseline === 'alphabetic')) {
+        return 0;
+    }
+    const key = `${style.fontStyle} ${style.fontWeight} ${style.fontStretch} ${style.fontSize} ${style.fontFamily}|${baseline}`;
+    if (!shifts.has(key)) {
+        const probe = svg('svg', { width: 0, height: 0 });
+        probe.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden';
+        const make = (value) => {
+            const text = svg('text');
+            text.style.fontFamily = style.fontFamily;
+            text.style.fontSize = style.fontSize;
+            text.style.fontWeight = style.fontWeight;
+            text.style.fontStyle = style.fontStyle;
+            text.style.fontStretch = style.fontStretch;
+            text.style.dominantBaseline = value;
+            text.textContent = 'Hg';
+            probe.append(text);
+            return text;
+        };
+        const shifted = make(baseline);
+        const plain = make('alphabetic');
+        document.body.append(probe);
+        shifts.set(key, shifted.getBBox().y - plain.getBBox().y);
+        probe.remove();
+    }
+    return shifts.get(key);
+}
+
+export function pathSegments(d) {
+    const segments = [];
+    let index = 0;
+    let command = '';
+    let previous = '';
+    let x = 0;
+    let y = 0;
+    let startX = 0;
+    let startY = 0;
+    let controlX = 0;
+    let controlY = 0;
+    const skip = () => {
+        while ((index < d.length) && PATH_SEPARATORS.includes(d[index])) {
+            index++;
+        }
+    };
+    const number = () => {
+        skip();
+        PATH_NUMBER.lastIndex = index;
+        const match = PATH_NUMBER.exec(d);
+        if (match === null) {
+            return null;
+        }
+        index = PATH_NUMBER.lastIndex;
+        return Number(match[0]);
+    };
+    const flag = () => {
+        skip();
+        const ch = d[index];
+        if ((ch !== '0') && (ch !== '1')) {
+            return null;
+        }
+        index++;
+        return ch === '1' ? 1 : 0;
+    };
+    skip();
+    while (index < d.length) {
+        if (PATH_COMMANDS.includes(d[index])) {
+            command = d[index];
+            index++;
+        } else if ((command === '') || (command === 'Z') || (command === 'z')) {
+            break;
+        }
+        const upper = command.toUpperCase();
+        const values = [];
+        for (let i = 0; i < PATH_PARAMETERS[upper]; i++) {
+            const value = (upper === 'A') && ((i === 3) || (i === 4)) ? flag() : number();
+            if (value === null) {
+                return segments;
+            }
+            values.push(value);
+        }
+        const relative = command !== upper;
+        const originX = relative ? x : 0;
+        const originY = relative ? y : 0;
+        switch (upper) {
+            case 'M':
+                x = originX + values[0];
+                y = originY + values[1];
+                startX = x;
+                startY = y;
+                segments.push({ type: 'M', values: [x, y] });
+                command = relative ? 'l' : 'L';
+                break;
+            case 'L':
+                x = originX + values[0];
+                y = originY + values[1];
+                segments.push({ type: 'L', values: [x, y] });
+                break;
+            case 'H':
+                x = originX + values[0];
+                segments.push({ type: 'L', values: [x, y] });
+                break;
+            case 'V':
+                y = originY + values[0];
+                segments.push({ type: 'L', values: [x, y] });
+                break;
+            case 'C':
+            case 'S': {
+                const reflect = (upper === 'S') && ((previous === 'C') || (previous === 'S'));
+                const first = upper === 'C'
+                    ? [originX + values[0], originY + values[1]]
+                    : [reflect ? (2 * x) - controlX : x, reflect ? (2 * y) - controlY : y];
+                const rest = upper === 'C' ? values.slice(2) : values;
+                const curve = [first[0], first[1], originX + rest[0], originY + rest[1], originX + rest[2], originY + rest[3]];
+                segments.push({ type: 'C', values: curve });
+                controlX = curve[2];
+                controlY = curve[3];
+                x = curve[4];
+                y = curve[5];
+                break;
+            }
+            case 'Q':
+            case 'T': {
+                const reflect = (upper === 'T') && ((previous === 'Q') || (previous === 'T'));
+                const control = upper === 'Q'
+                    ? [originX + values[0], originY + values[1]]
+                    : [reflect ? (2 * x) - controlX : x, reflect ? (2 * y) - controlY : y];
+                const end = upper === 'Q' ? values.slice(2) : values;
+                const curve = [control[0], control[1], originX + end[0], originY + end[1]];
+                segments.push({ type: 'Q', values: curve });
+                controlX = curve[0];
+                controlY = curve[1];
+                x = curve[2];
+                y = curve[3];
+                break;
+            }
+            case 'A':
+                x = originX + values[5];
+                y = originY + values[6];
+                segments.push({ type: 'A', values: [Math.abs(values[0]), Math.abs(values[1]), values[2], values[3], values[4], x, y] });
+                break;
+            default:
+                segments.push({ type: 'Z', values: [] });
+                x = startX;
+                y = startY;
+                break;
+        }
+        previous = upper;
+        skip();
+    }
+    return segments;
+}
+
+export function transformPath(d, m) {
+    const point = (px, py) => `${formatNumber((m.a * px) + (m.c * py) + m.e)},${formatNumber((m.b * px) + (m.d * py) + m.f)}`;
+    const mirrored = ((m.a * m.d) - (m.b * m.c)) < 0;
+    let text = '';
+    let x = 0;
+    let y = 0;
+    let startX = 0;
+    let startY = 0;
+    for (const { type, values } of pathSegments(d)) {
+        if (type === 'Z') {
+            text += 'Z';
+            x = startX;
+            y = startY;
+            continue;
+        }
+        const endX = values[values.length - 2];
+        const endY = values[values.length - 1];
+        if (type !== 'A') {
+            const points = [];
+            for (let i = 0; i < values.length; i += 2) {
+                points.push(point(values[i], values[i + 1]));
+            }
+            text += `${type}${points.join(' ')}`;
+        } else if ((endX !== x) || (endY !== y)) {
+            const arc = arcShape(values[0], values[1], values[2], m);
+            text += `A${formatNumber(arc.rx)},${formatNumber(arc.ry)} ${formatNumber(arc.rotation)} ${values[3]} ${mirrored ? 1 - values[4] : values[4]} ${point(endX, endY)}`;
+        }
+        if (type === 'M') {
+            startX = endX;
+            startY = endY;
+        }
+        x = endX;
+        y = endY;
+    }
+    return text;
+}
+
+function arcShape(rx, ry, rotation, m) {
+    const angle = rotation * Math.PI / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const a = ((m.a * cos) + (m.c * sin)) * rx;
+    const b = ((m.b * cos) + (m.d * sin)) * rx;
+    const c = ((m.c * cos) - (m.a * sin)) * ry;
+    const d = ((m.d * cos) - (m.b * sin)) * ry;
+    const e = (a + d) / 2;
+    const f = (a - d) / 2;
+    const g = (b + c) / 2;
+    const h = (b - c) / 2;
+    const q = Math.hypot(e, h);
+    const r = Math.hypot(f, g);
+    return { rx: q + r, ry: Math.abs(q - r), rotation: (Math.atan2(g, f) + Math.atan2(h, e)) * 90 / Math.PI };
+}
+
+function flattenStrokes(root) {
+    for (const path of root.querySelectorAll('path[transform]')) {
+        const list = path.transform.baseVal;
+        let matrix = new DOMMatrix();
+        for (let i = 0; i < list.numberOfItems; i++) {
+            matrix = matrix.multiply(list.getItem(i).matrix);
+        }
+        if (((matrix.a !== 1) || (matrix.b !== 0) || (matrix.c !== 0) || (matrix.d !== 1)) && (getComputedStyle(path).vectorEffect === 'non-scaling-stroke')) {
+            path.setAttribute('d', transformPath(path.getAttribute('d') ?? '', matrix));
+            path.removeAttribute('transform');
+        }
+    }
+    for (const element of [root, ...root.querySelectorAll('[vector-effect]')]) {
+        element.removeAttribute('vector-effect');
+    }
 }
 
 function renameIds(root, suffix) {
@@ -2369,7 +2713,7 @@ async function embedImages(clone, cache) {
     return [...missing].map(([url, ids]) => ({ url, ids: [...ids] }));
 }
 
-function inlineStyles(root) {
+function inlineStyles(root, read) {
     const families = new Set();
     const entries = [];
     const walk = (element, parent) => {
@@ -2380,16 +2724,15 @@ function inlineStyles(root) {
             return;
         }
         const html = element.namespaceURI !== SVG_NS;
-        const values = new Map();
+        const values = html ? null : exportValues(style, read);
         const attributes = [];
         if (html) {
             attributes.push(['style', EXPORT_HTML_PROPERTIES.map((name) => `${name}:${style.getPropertyValue(name)}`).join(';')]);
         } else {
             for (const [name, inherited, initial] of EXPORT_PROPERTIES) {
-                const value = localUrl(style.getPropertyValue(name));
-                values.set(name, value);
+                const value = values.get(name);
                 const base = inherited ? (parent?.get(name) ?? initial) : initial;
-                if (value !== base) {
+                if ((value !== base) || element.hasAttribute(name)) {
                     attributes.push([name, value]);
                 }
             }
@@ -7464,7 +7807,10 @@ class DiagramController {
             for (const shape of clone.querySelectorAll('.mussel-diagram-marker > *')) {
                 shape.style.setProperty(shape.parentElement.classList.contains('mussel-diagram-marker-open') ? 'stroke' : 'fill', EXPORT_MARKER_COLOR);
             }
-            const families = inlineStyles(clone);
+            placeBaselines(clone);
+            flattenStrokes(clone);
+            const read = colorReader();
+            const families = inlineStyles(clone, read);
             const fonts = options.fonts ? await embedFonts(families, cache) : '';
             const width = Math.max(1, Math.ceil(area.width));
             const height = Math.max(1, Math.ceil(area.height));
@@ -7492,7 +7838,8 @@ class DiagramController {
                 }
             }
             if (options.background) {
-                viewport.before(svg('rect', { width, height, fill: background }));
+                const paint = exportPaint(background, '', read);
+                viewport.before(svg('rect', paint.opacity < 1 ? { width, height, fill: paint.value, 'fill-opacity': exportOpacity(paint.opacity) } : { width, height, fill: paint.value }));
             }
             const text = new XMLSerializer().serializeToString(clone);
             if (options.format === 'svg') {

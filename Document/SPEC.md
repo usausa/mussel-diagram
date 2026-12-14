@@ -1289,11 +1289,11 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - `ExportSvgAsync` of the view returns the whole diagram, the chosen elements or an area as one SVG. Export without a view is added later, when needed
 - It has the groups, links and nodes, and the wrapped labels. Culled elements are drawn before writing. The selection frame, handles, guides, preview lines and the grid are left out
 - State overlays (states, render overrides, badges) and issue badges are included when chosen (not by default)
-- The area is the bounds of all the elements plus a margin (default 10)
+- The area is the bounds of all the elements plus a margin (default 10). A margin that is not finite counts as 10
 - When elements are chosen, only those are written, with the descendants of tree groups, the members of overlay groups, the links between them and the links given. An overlay group is written when all its members are, chosen or not, because its frame goes around all of them. The area is the bounds of what is written plus the margin, and the background is cut to it. IDs not in the diagram are ignored, and when nothing is left nothing is exported
 - When an area is chosen, it is written as it is, without the margin, and what sticks out is cut with a clip path, so other tools cut it too. Elements more than 32 away from it are left out. An area that is not finite or has no width or height is ignored. The visible bounds of the view and its zoom as the scale export what the view shows at its size on the screen
 - The background is transparent by default, and can be filled with the background color. Colors follow the current light or dark mode
-- The colors, strokes and text formats that CSS variables and classes decide are written to the attributes of the elements as computed values, so the SVG looks the same without CSS
+- The colors, strokes and text formats that CSS variables and classes decide are written to the attributes of the elements as computed values, so the SVG looks the same without CSS and in apps such as Word. Colors are written in hex with their alpha as the opacity, text is placed on the alphabetic baseline, and the paths of `DiagramShape.Path` are written in pixels
 - Export waits for the icons in use that are still being read, and up to 5 seconds for the routes still being computed (links still waiting after that keep their simple routes). Each `<use>` of an icon is replaced with a copy of its content, with the IDs inside made unique per copy. An icon from an image URL is embedded as a data URL when it can be fetched, and otherwise left out and reported as an issue (because of CORS, for example). End markers are written in the color of the link's look or type, not as `context-stroke`, so a state color that an overlay gives the line does not reach them
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs
 - Tooltips, classes, styles and the hit areas of links are left out. `data-id` and `data-type` are kept
@@ -1301,7 +1301,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 
 ### PNG and JPEG export
 
-- `ExportImageAsync` of the view takes the format (PNG or JPEG), the scale (default 1) and the background, draws the exported SVG on a canvas of the browser, and returns the image
+- `ExportImageAsync` of the view takes the format (PNG or JPEG), the scale (default 1) and the background, draws the exported SVG on a canvas of the browser, and returns the image. A scale that is not a finite number above 0 counts as 1, and a quality that is not from 0 to 1 counts as 0.92
 - The SVG it draws always embeds the fonts used among those the page loaded with `@font-face`
 - JPEG cannot be transparent, so the background is filled with the background color. The quality can be chosen
 - When the image would be larger than the canvas limits of the browser, nothing is exported and the reason (`TooLarge`) is returned

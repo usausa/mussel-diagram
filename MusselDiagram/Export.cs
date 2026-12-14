@@ -16,7 +16,9 @@ public enum DiagramImageFormat
 
 public sealed record DiagramSvgExportOptions
 {
-    public double Margin { get; init; } = 10;
+    internal const double DefaultMargin = 10;
+
+    public double Margin { get; init; } = DefaultMargin;
 
     public DiagramExportBackground Background { get; init; }
 
@@ -33,7 +35,13 @@ public sealed record DiagramSvgExportOptions
 
 public sealed record DiagramImageExportOptions
 {
-    public double Margin { get; init; } = 10;
+    internal const double DefaultMargin = 10;
+
+    internal const double DefaultScale = 1;
+
+    internal const double DefaultQuality = 0.92;
+
+    public double Margin { get; init; } = DefaultMargin;
 
     public DiagramExportBackground Background { get; init; }
 
@@ -41,9 +49,9 @@ public sealed record DiagramImageExportOptions
 
     public DiagramImageFormat Format { get; init; }
 
-    public double Scale { get; init; } = 1;
+    public double Scale { get; init; } = DefaultScale;
 
-    public double Quality { get; init; } = 0.92;
+    public double Quality { get; init; } = DefaultQuality;
 
     public bool EmbedDiagram { get; init; }
 

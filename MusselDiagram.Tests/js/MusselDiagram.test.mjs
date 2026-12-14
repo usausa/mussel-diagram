@@ -6,6 +6,7 @@ import {
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize,
+    parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -1127,6 +1128,120 @@ test('a box is outside the area only when it is farther away than the reach on s
     assert.equal(isOutside({ x: 150, y: 232, width: 10, height: 10 }, area, 32), false);
     assert.equal(isOutside({ x: 150, y: 233, width: 10, height: 10 }, area, 32), true);
     assert.equal(isOutside({ x: 0, y: 0, width: 400, height: 300 }, area, 0), false);
+});
+
+test('hex and rgb colors are read with their alpha', () => {
+    assert.deepEqual(parseColor('#ABC'), { r: 170, g: 187, b: 204, a: 1 });
+    assert.deepEqual(parseColor('#11223380'), { r: 17, g: 34, b: 51, a: 128 / 255 });
+    assert.deepEqual(parseColor('rgb(31, 35, 40)'), { r: 31, g: 35, b: 40, a: 1 });
+    assert.deepEqual(parseColor('rgba(10, 20, 30, 0.5)'), { r: 10, g: 20, b: 30, a: 0.5 });
+    assert.deepEqual(parseColor('rgb(10 20 30 / 25%)'), { r: 10, g: 20, b: 30, a: 0.25 });
+    assert.deepEqual(parseColor('rgb(300, -5, 0)'), { r: 255, g: 0, b: 0, a: 1 });
+    assert.deepEqual(parseColor(' Transparent '), { r: 0, g: 0, b: 0, a: 0 });
+});
+
+test('colors that are not hex or rgb are left to the browser', () => {
+    for (const value of ['oklch(0.5 0.1 200)', 'color(srgb 1 0 0)', 'red', '#12345', 'rgb(1, 2)', 'rgb(a, b, c)', '']) {
+        assert.equal(parseColor(value), null, value);
+    }
+});
+
+test('a hex color rounds and limits its channels', () => {
+    assert.equal(hexColor({ r: 255.4, g: -3, b: 127.5 }), '#FF0080');
+});
+
+test('an exported paint is a hex color with its alpha as the opacity', () => {
+    const read = (value) => parseColor(value) ?? (value.startsWith('oklch(') ? { r: 31.4, g: 120, b: 255, a: 0.12 } : null);
+    assert.deepEqual(exportPaint('rgb(31, 35, 40)', '', read), { value: '#1F2328', opacity: 1 });
+    assert.deepEqual(exportPaint('oklch(0.58 0.16 255 / 0.12)', '', read), { value: '#1F78FF', opacity: 0.12 });
+    assert.deepEqual(exportPaint('currentcolor', 'rgba(255, 0, 0, 0.5)', read), { value: '#FF0000', opacity: 0.5 });
+    assert.deepEqual(exportPaint('rgba(0, 0, 0, 0)', '', read), { value: 'none', opacity: 1 });
+});
+
+test('paints that are not colors are exported as they are', () => {
+    const read = () => {
+        throw new Error('The paint was read as a color.');
+    };
+    for (const value of ['none', 'url(#arrow)', 'context-stroke', '']) {
+        assert.deepEqual(exportPaint(value, '', read), { value, opacity: 1 });
+    }
+    assert.deepEqual(exportPaint('unknown(1)', '', () => null), { value: 'unknown(1)', opacity: 1 });
+});
+
+test('an exported opacity keeps three decimals', () => {
+    assert.equal(exportOpacity(1), '1');
+    assert.equal(exportOpacity(0.12 * 0.5), '0.06');
+    assert.equal(exportOpacity(31 / 255), '0.122');
+});
+
+test('path data reads implicit commands relative points and exponents', () => {
+    assert.deepEqual(pathSegments('m10 20 5 5h3v-2z'), [
+        { type: 'M', values: [10, 20] },
+        { type: 'L', values: [15, 25] },
+        { type: 'L', values: [18, 25] },
+        { type: 'L', values: [18, 23] },
+        { type: 'Z', values: [] },
+    ]);
+    assert.deepEqual(pathSegments('M10 20L15 25Zl1 1'), [
+        { type: 'M', values: [10, 20] },
+        { type: 'L', values: [15, 25] },
+        { type: 'Z', values: [] },
+        { type: 'L', values: [11, 21] },
+    ]);
+    assert.deepEqual(pathSegments('M1e2-1.5e-1.5.5'), [
+        { type: 'M', values: [100, -0.15] },
+        { type: 'L', values: [0.5, 0.5] },
+    ]);
+});
+
+test('arc flags may be written without separators', () => {
+    assert.deepEqual(pathSegments('M0 0A5 5 0 1110 0'), [
+        { type: 'M', values: [0, 0] },
+        { type: 'A', values: [5, 5, 0, 1, 1, 10, 0] },
+    ]);
+    assert.deepEqual(pathSegments('M0 0a-5-5 30 0 0 10 0'), [
+        { type: 'M', values: [0, 0] },
+        { type: 'A', values: [5, 5, 30, 0, 0, 10, 0] },
+    ]);
+});
+
+test('smooth curves reflect the control point of the curve before them', () => {
+    assert.deepEqual(pathSegments('M0 0C10 0 20 10 30 10S50 20 60 20'), [
+        { type: 'M', values: [0, 0] },
+        { type: 'C', values: [10, 0, 20, 10, 30, 10] },
+        { type: 'C', values: [40, 10, 50, 20, 60, 20] },
+    ]);
+    assert.deepEqual(pathSegments('M0 0Q10 10 20 0T40 0'), [
+        { type: 'M', values: [0, 0] },
+        { type: 'Q', values: [10, 10, 20, 0] },
+        { type: 'Q', values: [30, -10, 40, 0] },
+    ]);
+    assert.deepEqual(pathSegments('M0 0S10 10 20 0').at(-1), { type: 'C', values: [0, 0, 10, 10, 20, 0] });
+});
+
+test('a path stops at the first value it cannot read', () => {
+    assert.deepEqual(pathSegments('M0 0L10 10L5'), [
+        { type: 'M', values: [0, 0] },
+        { type: 'L', values: [10, 10] },
+    ]);
+    assert.deepEqual(pathSegments('M0 0A5 5 0 2 0 10 0'), [{ type: 'M', values: [0, 0] }]);
+    assert.deepEqual(pathSegments('10 10'), []);
+});
+
+test('a path shape takes the scale of its box into its points', () => {
+    assert.equal(transformPath('M0.25,0 L0.75,0 L1,0.5 L0.75,1 L0.25,1 L0,0.5 Z', { a: 120, b: 0, c: 0, d: 80, e: 0, f: 0 }), 'M30,0L90,0L120,40L90,80L30,80L0,40Z');
+    assert.equal(transformPath('M0 0C0 1 1 1 1 0Q0.5 0.5 0 0', { a: 10, b: 0, c: 0, d: 20, e: 5, f: 5 }), 'M5,5C5,25 15,25 15,5Q10,15 5,5');
+});
+
+test('an arc keeps its shape under a scale a turn and a mirror', () => {
+    assert.equal(transformPath('M0 0.5A0.5 0.5 0 0 1 1 0.5', { a: 120, b: 0, c: 0, d: 80, e: 0, f: 0 }), 'M0,40A60,40 0 0 1 120,40');
+    assert.equal(transformPath('M0 0a1 1 45 0 1 1 1', { a: 3, b: 0, c: 0, d: 1, e: 0, f: 0 }), 'M0,0A3,1 0 0 1 3,1');
+    assert.equal(transformPath('M0 0A2 1 0 1 0 4 0', { a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 }), 'M0,0A2,1 90 1 0 0,4');
+    assert.equal(transformPath('M0 0A2 1 30 0 1 1 1', { a: -1, b: 0, c: 0, d: 1, e: 10, f: 0 }), 'M10,0A2,1 150 0 0 9,1');
+});
+
+test('an arc that ends where it starts is left out', () => {
+    assert.equal(transformPath('M1 1A5 5 0 0 1 1 1L2 2', { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }), 'M2,2L4,4');
 });
 
 test('the selection bar sits 32 pixels above the middle of the selection', () => {

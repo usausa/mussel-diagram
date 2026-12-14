@@ -387,11 +387,11 @@ Fields without a value and default values are not written, except `kind`, `x`, `
 `ExportSvgAsync` and `ExportImageAsync` return a `DiagramExportResult`: `Content` (a `Stream` at its start that the app disposes, or `null` when nothing was exported), `Error` (a `DiagramReason` of the kind `TooLarge`) and `Issues` (`ImageNotEmbedded` for images that could not be embedded).  
 Until JS is attached to the view, and after the view is disposed, both throw `InvalidOperationException`. Once the view has `data-attached`, they work. An export still running when the view is disposed returns a result without `Content` and `Error`.  
 Both wait up to 5 seconds for links whose routes are still being computed; links still waiting after that are drawn with their simple routes.  
-Tooltips, classes and styles are not exported; `data-id` and `data-type` are kept.  
+Tooltips, classes and styles are not exported; `data-id` and `data-type` are kept. Colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS and in apps such as Word.  
 
 | `DiagramSvgExportOptions` | Default | Description |
 |---|---|---|
-| `Margin` | `10` | Space around the bounds of the elements |
+| `Margin` | `10` | Space around the bounds of the elements. A margin that is not finite counts as `10` |
 | `Background` | `Transparent` | `DiagramExportBackground`: `Transparent` or `Theme` (the background color) |
 | `IncludeOverlays` | `false` | States, render overrides, badges and issue badges |
 | `EmbedFonts` | `false` | Embeds the fonts the page loaded with `@font-face` and the diagram uses |
@@ -401,7 +401,7 @@ Tooltips, classes and styles are not exported; `data-id` and `data-type` are kep
 
 With `ElementIds`, the area is the bounds of those elements plus `Margin`, and the background is cut to it; when none is left, `Content` is `null`. An overlay group is exported when all its members are. `Viewport.VisibleBounds` as `Bounds` and `Viewport.Zoom` as `Scale` export what the view shows at its size on the screen.  
 
-`DiagramImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`DiagramImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). JPEG always uses the `Theme` background and ignores `EmbedDiagram`.  
+`DiagramImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`DiagramImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). A `Scale` that is not a finite number above 0 counts as `1`, and a `Quality` that is not a number from 0 to 1 counts as `0.92`. JPEG always uses the `Theme` background and ignores `EmbedDiagram`.  
 
 ## 🌐 Languages
 

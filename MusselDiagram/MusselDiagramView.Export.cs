@@ -29,7 +29,7 @@ public sealed partial class MusselDiagramView
             new ScriptExportOptions
             {
                 Format = "svg",
-                Margin = options.Margin,
+                Margin = Double.IsFinite(options.Margin) ? options.Margin : DiagramSvgExportOptions.DefaultMargin,
                 Background = options.Background == DiagramExportBackground.Theme,
                 Overlays = options.IncludeOverlays,
                 Fonts = options.EmbedFonts,
@@ -48,12 +48,12 @@ public sealed partial class MusselDiagramView
             new ScriptExportOptions
             {
                 Format = jpeg ? "jpeg" : "png",
-                Margin = options.Margin,
+                Margin = Double.IsFinite(options.Margin) ? options.Margin : DiagramImageExportOptions.DefaultMargin,
                 Background = jpeg || (options.Background == DiagramExportBackground.Theme),
                 Overlays = options.IncludeOverlays,
                 Fonts = true,
-                Scale = options.Scale,
-                Quality = options.Quality,
+                Scale = Double.IsFinite(options.Scale) && (options.Scale > 0) ? options.Scale : DiagramImageExportOptions.DefaultScale,
+                Quality = (options.Quality >= 0) && (options.Quality <= 1) ? options.Quality : DiagramImageExportOptions.DefaultQuality,
                 Ids = ExportIds(options.ElementIds),
                 Bounds = BoundsOf(options.Bounds)
             },
