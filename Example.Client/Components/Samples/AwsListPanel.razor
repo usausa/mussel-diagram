@@ -1,0 +1,9 @@
+<aside class="diagram-panel aws-list" data-panel="list">
+    <InputFile OnChange="ReadAsync" accept=".json" class="diagram-import" data-action="list-file" />
+    <textarea class="aws-list-text" maxlength="@MaxText" spellcheck="false" aria-label="資源の一覧" data-field="list" value="@Text" @onchange="OnTextChangedAsync"></textarea>
+    @if (message is not null)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" ShowCloseIcon="true" CloseIconClicked="@(() => message = null)">@message</MudAlert>
+    }
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(View is null)" OnClick="@(() => CreateAsync(Text))" data-action="list-create">図を作る</MudButton>
+</aside>

@@ -134,7 +134,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     {
         foreach (var group in Snapshot.Groups)
         {
-            if ((group.Kind == DiagramGroupKind.Tree) && IsShown(group.Id, group.Bounds))
+            if ((group.Kind == DiagramGroupKind.Tree) && IsShown(group))
             {
                 AddBox(builder, group);
             }
@@ -145,7 +145,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     {
         foreach (var group in Snapshot.Groups)
         {
-            if ((group.Kind == DiagramGroupKind.Overlay) && IsShown(group.Id, group.Bounds))
+            if ((group.Kind == DiagramGroupKind.Overlay) && IsShown(group))
             {
                 AddBox(builder, group);
             }
@@ -180,7 +180,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         exportRendered = exporting > 0;
         foreach (var node in Snapshot.Nodes)
         {
-            if (IsShown(node.Id, node.Bounds))
+            if (IsShown(node))
             {
                 AddBox(builder, node);
             }
@@ -193,7 +193,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     public async ValueTask ZoomToFitAsync()
     {
         await WhenScriptSyncedAsync().ConfigureAwait(true);
-        var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Where(x => !IsHidden(x.Id)).Select(static x => x.Bounds).ToList();
+        var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Where(x => !IsHidden(x.Id)).Select(Diagram.Index.ShownBounds).ToList();
         if (IsDisposed || (boxes.Count == 0))
         {
             return;
@@ -422,8 +422,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         return new DiagramRect(left, top, right - left, bottom - top);
     }
 
-    private bool IsShown(string id, DiagramRect bounds) =>
-        !IsHidden(id) && ((exporting > 0) || (area is not { } visible) || bounds.Intersects(visible) || AlwaysShown().Contains(id));
+    private bool IsShown(DiagramBox box) =>
+        !IsHidden(box.Id) && ((exporting > 0) || (area is not { } visible) || Diagram.Index.ShownBounds(box).Intersects(visible) || AlwaysShown().Contains(box.Id));
 
     private bool IsShown(DiagramLink link) =>
         !IsHidden(link.Id) && ((exporting > 0) || (area is not { } visible) || RouteBounds(link).Intersects(visible) || AlwaysShown().Contains(link.Id));
@@ -433,7 +433,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     private bool HasCulledShown() =>
         (area is { } visible) && AlwaysShown().Any(id => Snapshot.Find(id) switch
         {
-            DiagramBox box => !box.Bounds.Intersects(visible),
+            DiagramBox box => !Diagram.Index.ShownBounds(box).Intersects(visible),
             DiagramLink link => !RouteBounds(link).Intersects(visible),
             _ => false
         });
@@ -561,6 +561,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
         subscribed = diagram;
         pendingChanges.Clear();
+        corrections.Clear();
         stamps.Reset(ScriptVersion + 1);
         changedVersion = ScriptVersion + 1;
         if (diagram is null)

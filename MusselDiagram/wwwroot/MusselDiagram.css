@@ -137,6 +137,11 @@
     pointer-events: visible;
 }
 
+.mussel-diagram-group-hit {
+    fill: none;
+    pointer-events: all;
+}
+
 .mussel-diagram-unregistered > .mussel-diagram-shape {
     fill: none;
     stroke: var(--mussel-diagram-node-stroke);
@@ -331,7 +336,7 @@
     stroke-width: 1.5;
 }
 
-:where(.mussel-diagram-node, .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-group > .mussel-diagram-icon, .mussel-diagram-link-label) {
+:where(.mussel-diagram-node, .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-group-hit, .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-group > .mussel-diagram-icon, .mussel-diagram-link-label) {
     cursor: move;
 }
 
@@ -339,15 +344,15 @@
     cursor: auto;
 }
 
-:where(.mussel-diagram-fixed, .mussel-diagram-fixed > .mussel-diagram-shape, .mussel-diagram-fixed > .mussel-diagram-label, .mussel-diagram-fixed > .mussel-diagram-icon, .mussel-diagram-fixed > .mussel-diagram-link-label) {
+:where(.mussel-diagram-fixed, .mussel-diagram-fixed > .mussel-diagram-shape, .mussel-diagram-fixed > .mussel-diagram-group-hit, .mussel-diagram-fixed > .mussel-diagram-label, .mussel-diagram-fixed > .mussel-diagram-icon, .mussel-diagram-fixed > .mussel-diagram-link-label) {
     cursor: default;
 }
 
-:where(.mussel-diagram-no-move .mussel-diagram-node, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-icon, .mussel-diagram-no-move .mussel-diagram-link-label) {
+:where(.mussel-diagram-no-move .mussel-diagram-node, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-no-move .mussel-diagram-group-hit, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-no-move .mussel-diagram-group > .mussel-diagram-icon, .mussel-diagram-no-move .mussel-diagram-link-label) {
     cursor: default;
 }
 
-:where(.mussel-diagram-connect-tool .mussel-diagram-node, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-icon) {
+:where(.mussel-diagram-connect-tool .mussel-diagram-node, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-connect-tool .mussel-diagram-group-hit, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-icon) {
     cursor: crosshair;
 }
 
@@ -898,6 +903,74 @@
     color: var(--mussel-muted-text, #6e7781);
 }
 
+:where(.mussel-diagram-minimap) {
+    --mussel-diagram-minimap-background: #ffffff;
+    --mussel-diagram-minimap-node-fill: #8c959f;
+    --mussel-diagram-minimap-node-stroke: #6e7781;
+    --mussel-diagram-minimap-group-fill: rgba(140, 149, 159, 0.06);
+    --mussel-diagram-minimap-group-stroke: #8c959f;
+    --mussel-diagram-minimap-frame-color: #57606a;
+    --mussel-diagram-minimap-cover-color: rgba(208, 215, 222, 0.5);
+    --mussel-diagram-selection-color: #1a73e8;
+    position: relative;
+    width: 100%;
+    height: 100%;
+}
+
+:where(.mussel-dark) :where(.mussel-diagram-minimap),
+:where(.mussel-diagram-minimap.mussel-dark) {
+    --mussel-diagram-minimap-background: #1f1f1d;
+    --mussel-diagram-minimap-node-fill: #8e8c86;
+    --mussel-diagram-minimap-node-stroke: #a8a69f;
+    --mussel-diagram-minimap-group-fill: rgba(168, 166, 159, 0.06);
+    --mussel-diagram-minimap-group-stroke: #6e6c66;
+    --mussel-diagram-minimap-frame-color: #c3c2b7;
+    --mussel-diagram-minimap-cover-color: rgba(0, 0, 0, 0.5);
+    --mussel-diagram-selection-color: #6ea8fe;
+}
+
+.mussel-diagram-minimap {
+    overflow: hidden;
+    background-color: var(--mussel-diagram-minimap-background);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.mussel-diagram-minimap[data-pannable] {
+    touch-action: none;
+}
+
+.mussel-diagram-minimap[data-over] {
+    cursor: grab;
+}
+
+.mussel-diagram-minimap[data-dragging] {
+    cursor: grabbing;
+}
+
+.mussel-diagram-minimap > canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.mussel-diagram-paints {
+    position: absolute;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.mussel-diagram-paints > rect {
+    fill: var(--mussel-diagram-shape-fill);
+    stroke: var(--mussel-diagram-shape-stroke);
+    transition: fill 1ms step-start, stroke 1ms step-start;
+    transition-behavior: allow-discrete;
+}
+
 .mussel-diagram-drag-source {
     cursor: grab;
     -webkit-user-select: none;
@@ -941,6 +1014,17 @@
         --mussel-diagram-palette-hover: Highlight !important;
         --mussel-diagram-palette-shape-fill: Canvas !important;
         --mussel-diagram-palette-shape-stroke: CanvasText !important;
+        --mussel-diagram-selection-color: Highlight !important;
+    }
+
+    :where(.mussel-diagram-minimap) {
+        --mussel-diagram-minimap-background: Canvas !important;
+        --mussel-diagram-minimap-node-fill: GrayText !important;
+        --mussel-diagram-minimap-node-stroke: CanvasText !important;
+        --mussel-diagram-minimap-group-fill: none !important;
+        --mussel-diagram-minimap-group-stroke: CanvasText !important;
+        --mussel-diagram-minimap-frame-color: Highlight !important;
+        --mussel-diagram-minimap-cover-color: none !important;
         --mussel-diagram-selection-color: Highlight !important;
     }
 

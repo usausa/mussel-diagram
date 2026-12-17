@@ -75,12 +75,7 @@ public sealed partial class MusselDiagramView
         var current = controller ?? throw new InvalidOperationException(IsDisposed ? "The view is disposed." : "The view is not shown yet.");
         WantIcons(null);
         await Symbols.WhenLoadedAsync().WaitAsync(cancellationToken).ConfigureAwait(true);
-        var started = Stopwatch.GetTimestamp();
-        while (!IsDisposed && HasProvisionalRoutes() && (Stopwatch.GetElapsedTime(started) < RouteWait))
-        {
-            await Task.Delay(RoutePoll, cancellationToken).ConfigureAwait(true);
-        }
-
+        await WaitForRoutesAsync(cancellationToken).ConfigureAwait(true);
         if (IsDisposed)
         {
             return new DiagramExportResult(null, null, []);
@@ -94,6 +89,12 @@ public sealed partial class MusselDiagramView
         try
         {
             await rendered.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
+            if (!IsDisposed)
+            {
+                await current.InvokeVoidAsync("whenFitted", cancellationToken).ConfigureAwait(true);
+                await WaitForRoutesAsync(cancellationToken).ConfigureAwait(true);
+            }
+
             if (IsDisposed)
             {
                 return new DiagramExportResult(null, null, []);
@@ -209,6 +210,15 @@ public sealed partial class MusselDiagramView
             {
                 snapshot.AddDescendants(id, chosen);
             }
+        }
+    }
+
+    private async Task WaitForRoutesAsync(CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (!IsDisposed && HasProvisionalRoutes() && (Stopwatch.GetElapsedTime(started) < RouteWait))
+        {
+            await Task.Delay(RoutePoll, cancellationToken).ConfigureAwait(true);
         }
     }
 

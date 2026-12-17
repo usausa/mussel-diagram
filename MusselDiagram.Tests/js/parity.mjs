@@ -45,6 +45,12 @@ for (const item of data.searches ?? []) {
         mismatches.push({ kind: 'search', item, actual });
     }
 }
+for (const item of data.ends ?? []) {
+    const actual = toPath(routeLink(item.link, item.source, item.target, item.link.grid, item.link.flow ?? null), item.link.form);
+    if (actual !== item.expected) {
+        mismatches.push({ kind: 'end', item, actual });
+    }
+}
 for (const item of data.previews ?? []) {
     const box = previewBox(item.width, item.height);
     const actual = [box.x, box.y, box.w, box.h].map(formatNumber).join(',');
@@ -79,5 +85,5 @@ if (data.selects) {
         }
     }
 }
-console.log(JSON.stringify({ routes: data.routes.length, selects: (data.selects?.cases ?? []).length, readings: (data.selects?.readings ?? []).length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
+console.log(JSON.stringify({ routes: data.routes.length, selects: (data.selects?.cases ?? []).length, readings: (data.selects?.readings ?? []).length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, ends: (data.ends ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
 process.exit(mismatches.length === 0 ? 0 : 1);

@@ -15,8 +15,10 @@ internal static class OrthogonalRouter
     [ThreadStatic]
     private static Scratch? scratch;
 
-    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, DiagramRect source, DiagramRect target, double grid)
+    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
     {
+        var source = start.Box;
+        var target = end.Box;
         var simple = LinkRouting.Orthogonal(start, end, stub, grid);
         var found = new List<DiagramRect>();
         if (IsClear(simple, obstacles, sourceId, targetId, margin, source, target, found))
@@ -25,8 +27,8 @@ internal static class OrthogonalRouter
         }
 
         var endMargin = Math.Min(margin, stub / 2);
-        var startOut = LinkRouting.Step(start.Position, start.Side, stub);
-        var endOut = LinkRouting.Step(end.Position, end.Side, stub);
+        var startOut = LinkRouting.Step(start.Outer, start.Side, stub);
+        var endOut = LinkRouting.Step(end.Outer, end.Side, stub);
         if ((startOut != endOut) && (Trapped(startOut) || Trapped(endOut) || Enclosed(startOut, endOut) || Enclosed(endOut, startOut)))
         {
             return simple;
@@ -82,14 +84,14 @@ internal static class OrthogonalRouter
         }
     }
 
-    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, DiagramRect source, DiagramRect target, double grid)
+    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
     {
         var simple = LinkRouting.Orthogonal(start, end, stub, grid);
-        return IsClear(simple, obstacles, sourceId, targetId, margin, source, target, []) ? simple : null;
+        return IsClear(simple, obstacles, sourceId, targetId, margin, start.Box, end.Box, []) ? simple : null;
     }
 
-    public static bool Avoids(ImmutableArray<DiagramPoint> route, ObstacleIndex obstacles, string sourceId, string targetId, double margin, DiagramRect source, DiagramRect target) =>
-        IsClear(route, obstacles, sourceId, targetId, margin, source, target, []);
+    public static bool Avoids(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end, ObstacleIndex obstacles, string sourceId, string targetId, double margin) =>
+        IsClear(route, obstacles, sourceId, targetId, margin, start.Box, end.Box, []);
 
     public static bool Crosses(ImmutableArray<DiagramPoint> route, DiagramRect rect)
     {
@@ -558,10 +560,10 @@ internal static class OrthogonalRouter
         }
 
         nodes.Reverse();
-        var points = new List<DiagramPoint>(nodes.Count + 4) { start.Position, startOut };
+        var points = new List<DiagramPoint>(nodes.Count + 4) { start.Outer, startOut };
         points.AddRange(nodes);
         points.Add(endOut);
-        points.Add(end.Position);
+        points.Add(end.Outer);
         return LinkRouting.Simplify(points);
     }
 

@@ -163,7 +163,7 @@ public sealed class MindMapViewTests : BunitContext
         var bridge = new DiagramScriptBridge(cut.Instance);
         var before = Bounds(diagram, "t");
 
-        await cut.InvokeAsync(() => bridge.FitContentAsync(["t", "box", "missing", "t", "t"], [60, 300, 10, Double.NaN, -5], [30, 300, 10, 20, 20]));
+        await cut.InvokeAsync(() => bridge.FitAsync(["t", "box", "missing", "t", "t"], [null, null, null, null, null], [60, 300, 10, Double.NaN, -5], [30, 300, 10, 20, 20]));
 
         var after = Bounds(diagram, "t");
         Assert.Equal((60, 30), (after.Width, after.Height));

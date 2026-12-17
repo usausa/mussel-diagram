@@ -148,9 +148,17 @@ internal sealed record ScriptBox
 
     public required double H { get; init; }
 
+    public bool? Folded { get; init; }
+
     public string? Parent { get; init; }
 
     public IReadOnlyList<string>? Members { get; init; }
+
+    public IReadOnlyList<string>? Bands { get; init; }
+
+    public string? Outline { get; init; }
+
+    public string? Style { get; init; }
 
     public required bool Registered { get; init; }
 
@@ -172,8 +180,14 @@ internal sealed record ScriptBox
 
     public IReadOnlyDictionary<string, string>? Texts { get; init; }
 
+    public IReadOnlyList<ScriptLabel>? Labels { get; init; }
+
     public ScriptAttachment? Attachment { get; init; }
 }
+
+internal sealed record ScriptLabel(string Side, double From, double To, double Far);
+
+internal sealed record ScriptBoxLabels(string Id, IReadOnlyList<ScriptLabel>? Labels);
 
 internal sealed record ScriptAttachment(string Side, double Ratio);
 
@@ -221,9 +235,13 @@ internal sealed record ScriptLink
 
     public string? SourcePort { get; init; }
 
+    public string? SourceBand { get; init; }
+
     public required string Target { get; init; }
 
     public string? TargetPort { get; init; }
+
+    public string? TargetBand { get; init; }
 
     public required double Stub { get; init; }
 
@@ -290,7 +308,13 @@ internal sealed record ScriptType
 
     public string? Path { get; init; }
 
+    public string? Outline { get; init; }
+
+    public IReadOnlyList<double>? Edges { get; init; }
+
     public string? Style { get; init; }
+
+    public bool? Pictured { get; init; }
 
     public required bool Palette { get; init; }
 
@@ -361,7 +385,7 @@ internal sealed record ScriptSchema(IReadOnlyList<ScriptType> Types, IReadOnlyLi
 
 internal sealed record ScriptTable(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptLink> Links);
 
-internal sealed record ScriptChanges(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptLink> Links, IReadOnlyList<string> Removed);
+internal sealed record ScriptChanges(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptBoxLabels> Labels, IReadOnlyList<ScriptLink> Links, IReadOnlyList<string> Removed);
 
 internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? ElementId = null);
 

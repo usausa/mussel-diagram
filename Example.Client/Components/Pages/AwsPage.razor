@@ -8,6 +8,7 @@
             <InputFile OnChange="ImportAsync" accept=".zip" class="diagram-import" data-action="import" />
             <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="Renumber" data-action="renumber">番号を振り直す</MudButton>
             <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="PlaceVpcAsync" data-action="place-vpc">VPC の雛形を置く</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => listOpen = !listOpen)" data-action="open-list">一覧から作る</MudButton>
         </div>
         @if (message is not null)
         {
@@ -20,6 +21,11 @@
         <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" class="example-aws">
             <SelectionButtons />
         </MusselDiagramView>
+        <MusselDiagramMinimap View="view" class="diagram-map" />
         <DiagramMenu @ref="menu" View="view" />
     </div>
+    @if (listOpen)
+    {
+        <AwsListPanel View="view" @bind-Text="list" />
+    }
 </div>

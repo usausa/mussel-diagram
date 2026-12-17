@@ -23,6 +23,10 @@ public sealed partial class AwsPage
 
     private DiagramIconSet? icons;
 
+    private string list = AwsInventory.Sample;
+
+    private bool listOpen;
+
     private string? message;
 
     private Severity severity = Severity.Warning;

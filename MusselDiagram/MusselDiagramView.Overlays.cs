@@ -36,7 +36,7 @@ public sealed partial class MusselDiagramView
 
         foreach (var group in Snapshot.Groups)
         {
-            if (IsShown(group.Id, group.Bounds))
+            if (IsShown(group))
             {
                 AddBadges(builder, group);
             }
@@ -52,7 +52,7 @@ public sealed partial class MusselDiagramView
 
         foreach (var node in Snapshot.Nodes)
         {
-            if (IsShown(node.Id, node.Bounds))
+            if (IsShown(node))
             {
                 AddBadges(builder, node);
             }
@@ -129,7 +129,7 @@ public sealed partial class MusselDiagramView
 
     private DiagramRect? BoundsOf(string id) => Snapshot.Find(id) switch
     {
-        DiagramBox box => box.Bounds,
+        DiagramBox box => Diagram.Index.ShownBounds(box),
         DiagramLink { Route.IsDefaultOrEmpty: false } link => RouteBounds(link),
         _ => null
     };

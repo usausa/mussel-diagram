@@ -109,7 +109,7 @@ internal sealed class ScriptStamps
                     StampOf(now.Id).Ends = version;
                 }
 
-                if (!SnapshotContent.SamePositions(old.LabelPositions, now.LabelPositions))
+                if (!SnapshotContent.SameEntries(old.LabelPositions, now.LabelPositions))
                 {
                     StampOf(now.Id).Positions = version;
                 }
@@ -124,7 +124,7 @@ internal sealed class ScriptStamps
 
     private void CompareBoxes(DiagramBox old, DiagramBox now, long version)
     {
-        if (old.Bounds != now.Bounds)
+        if ((old.Bounds != now.Bounds) || ((now is DiagramGroup) && (old.Collapsed != now.Collapsed)))
         {
             StampOf(now.Id).Bounds = version;
         }

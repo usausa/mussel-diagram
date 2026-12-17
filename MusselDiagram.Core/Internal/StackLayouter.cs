@@ -2,6 +2,8 @@ namespace MusselDiagram.Internal;
 
 internal static class StackLayouter
 {
+    private const double Tolerance = 1e-6;
+
     public static LevelPlacement Arrange(LayoutLevel level, DiagramStackLayout layout, bool[]? resized = null, double[]? least = null)
     {
         var nodes = level.Nodes;
@@ -15,7 +17,7 @@ internal static class StackLayouter
         var horizontal = layout.Direction == DiagramStackDirection.Horizontal;
         var spacing = LayoutValues.Positive(layout.Spacing);
         var wrap = (layout.Wrap > 0) && (layout.Wrap < count) ? layout.Wrap : count;
-        var order = Order(nodes, horizontal, wrap < count, spacing);
+        var order = Order(level, horizontal, wrap, spacing);
         var sizes = layout.Alignment == DiagramStackAlignment.Stretch ? new DiagramSize[count] : null;
         var cross = 0d;
         for (var start = 0; start < count; start += wrap)
@@ -66,39 +68,77 @@ internal static class StackLayouter
         return placement;
     }
 
-    private static int[] Order(LevelNode[] nodes, bool horizontal, bool wrapped, double spacing)
+    private static int[] Order(LayoutLevel level, bool horizontal, int wrap, double spacing)
     {
-        var count = nodes.Length;
-        var order = new int[count];
-        var band = 1d;
-        for (var i = 0; i < count; i++)
-        {
-            order[i] = i;
-            band = Math.Max(band, Across(nodes[i], horizontal) + spacing);
-        }
-
+        var places = level.Places;
+        var lines = wrap < places.Length ? Lines(level, horizontal, wrap) ?? Bands(places, horizontal, spacing) : new double[places.Length];
+        int[] order = [.. Enumerable.Range(0, places.Length)];
         Array.Sort(order, (x, y) =>
         {
-            if (wrapped)
+            var compare = lines[x].CompareTo(lines[y]);
+            if (compare == 0)
             {
-                var line = Math.Floor(CrossCenter(nodes[x], horizontal) / band).CompareTo(Math.Floor(CrossCenter(nodes[y], horizontal) / band));
-                if (line != 0)
-                {
-                    return line;
-                }
+                compare = AlongCenter(places[x], horizontal).CompareTo(AlongCenter(places[y], horizontal));
             }
 
-            var compare = AlongCenter(nodes[x], horizontal).CompareTo(AlongCenter(nodes[y], horizontal));
-            if (compare != 0)
+            if (compare == 0)
             {
-                return compare;
+                compare = CrossCenter(places[x], horizontal).CompareTo(CrossCenter(places[y], horizontal));
             }
 
-            compare = CrossCenter(nodes[x], horizontal).CompareTo(CrossCenter(nodes[y], horizontal));
             return compare != 0 ? compare : x.CompareTo(y);
         });
         return order;
     }
+
+    private static double[] Bands(LevelNode[] places, bool horizontal, double spacing)
+    {
+        var band = Math.Max(1, places.Max(x => Across(x, horizontal) + spacing));
+        return [.. places.Select(x => Math.Floor(CrossCenter(x, horizontal) / band))];
+    }
+
+    private static double[]? Lines(LayoutLevel level, bool horizontal, int wrap)
+    {
+        var lines = new List<(double Start, double End, int Count)>();
+        foreach (var place in level.Places.Where((_, i) => level.Settled?[i] ?? true).OrderBy(x => Cross(x, horizontal)))
+        {
+            var start = Cross(place, horizontal);
+            var end = start + Across(place, horizontal);
+            if ((lines.Count > 0) && (start < lines[^1].End - Tolerance))
+            {
+                lines[^1] = lines[^1] with { End = Math.Max(lines[^1].End, end), Count = lines[^1].Count + 1 };
+            }
+            else
+            {
+                lines.Add((start, end, 1));
+            }
+        }
+
+        if ((lines.Count == 0) || lines.Exists(x => x.Count > wrap) || ((level.Settled is null) && lines.SkipLast(1).Any(x => x.Count < wrap)))
+        {
+            return null;
+        }
+
+        return [.. level.Places.Select(x => LineOf(CrossCenter(x, horizontal)))];
+
+        double LineOf(double center)
+        {
+            if (center < lines[0].Start)
+            {
+                return -1;
+            }
+
+            var i = lines.FindIndex(x => center <= x.End);
+            return i switch
+            {
+                < 0 => lines.Count,
+                > 0 when center < (lines[i - 1].End + lines[i].Start) / 2 => i - 1,
+                _ => i
+            };
+        }
+    }
+
+    private static double Cross(in LevelNode node, bool horizontal) => horizontal ? node.Y : node.X;
 
     private static double Along(in LevelNode node, bool horizontal) => horizontal ? node.Width : node.Height;
 

@@ -2,29 +2,37 @@ namespace MusselDiagram.Internal;
 
 using System.Globalization;
 
-internal readonly record struct CollapseButton(DiagramSide Side, int Count, bool Collapsed)
+internal readonly record struct CollapseButton(DiagramSide? Side, DiagramPoint Center, int Count, bool Collapsed)
 {
     public const double Radius = 8;
 
+    public const double HeaderSpace = (LabelLayout.Padding * 2) + (Radius * 2);
+
     public static CollapseButton? Of(DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, DiagramBox box)
     {
+        var (width, height) = (box.Bounds.Width, box.Bounds.Height);
+        if (index.CollapsibleTypeOf(box) is { } type)
+        {
+            return At(null, new DiagramPoint(width - LabelLayout.Padding - Radius, SchemaIndex.BandHeight(type, height) / 2));
+        }
+
         if (!trees.HasChildren(box.Id) || (SideOf(snapshot, index, trees, box) is not { } side))
         {
             return null;
         }
 
-        return new CollapseButton(side, box.Collapsed ? trees.HiddenCount(box.Id) : 0, box.Collapsed);
+        return At(side, side switch
+        {
+            DiagramSide.Left => new DiagramPoint(-Radius, height / 2),
+            DiagramSide.Right => new DiagramPoint(width + Radius, height / 2),
+            DiagramSide.Top => new DiagramPoint(width / 2, -Radius),
+            _ => new DiagramPoint(width / 2, height + Radius)
+        });
+
+        CollapseButton At(DiagramSide? edge, DiagramPoint center) => new(edge, center, box.Collapsed ? trees.HiddenCount(box.Id) : 0, box.Collapsed);
     }
 
     public string CountText => Count > 99 ? "99+" : Count.ToString(CultureInfo.InvariantCulture);
-
-    public DiagramPoint CenterIn(double width, double height) => Side switch
-    {
-        DiagramSide.Left => new DiagramPoint(-Radius, height / 2),
-        DiagramSide.Right => new DiagramPoint(width + Radius, height / 2),
-        DiagramSide.Top => new DiagramPoint(width / 2, -Radius),
-        _ => new DiagramPoint(width / 2, height + Radius)
-    };
 
     private static DiagramSide? SideOf(DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, DiagramBox box)
     {

@@ -48,6 +48,8 @@ public sealed class DiagramChangedEventArgs : EventArgs
 
     public bool IsReset { get; init; }
 
+    internal bool IsFit { get; init; }
+
     public DiagramChangeParts GetChanges(string id) => parts.GetValueOrDefault(id);
 }
 

@@ -86,6 +86,24 @@ public sealed class LookTests
     }
 
     [Fact]
+    public void AnElementDeletedAndAddedAgainReportsEveryPart()
+    {
+        var diagram = new Diagram(LookSchema);
+        diagram.Add(Node("a", 0, 0));
+        DiagramChangedEventArgs? change = null;
+        diagram.Changed += (_, e) => change = e;
+
+        diagram.Write(null, DiagramChangeOrigin.Api, static editor =>
+        {
+            editor.Delete(["a"]);
+            editor.Add(Node("a", 0, 0) with { Look = new DiagramBoxLook { Fill = "#ffcdd2" } });
+        });
+
+        Assert.Equal(Enum.GetValues<DiagramChangeParts>().Aggregate(static (x, y) => x | y), change!.GetChanges("a"));
+        Assert.Empty(change.Added.Concat(change.Deleted));
+    }
+
+    [Fact]
     public void RoutersAreToldTheFormOfTheLink()
     {
         var router = new FormRouter();

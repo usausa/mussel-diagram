@@ -11,7 +11,7 @@ public interface IDiagramLayout
 
 public interface IDiagramTreeLayout : IDiagramLayout
 {
-    internal DiagramPoint[] Place(LevelNode[] nodes, int[] parents);
+    internal DiagramPoint[] Place(LevelNode[] nodes, LevelNode[] places, int[] parents);
 }
 
 public sealed record DiagramLayoutRequest
@@ -112,8 +112,8 @@ public sealed record DiagramTreeLayout : IDiagramTreeLayout, ILevelLayout
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
         ValueTask.FromResult(TreeLayouter.Arrange(level, new LayoutAxes(Direction), LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing)));
 
-    DiagramPoint[] IDiagramTreeLayout.Place(LevelNode[] nodes, int[] parents) =>
-        TreeLayouter.Place(nodes, parents, new LayoutAxes(Direction), LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing));
+    DiagramPoint[] IDiagramTreeLayout.Place(LevelNode[] nodes, LevelNode[] places, int[] parents) =>
+        TreeLayouter.Place(nodes, places, parents, new LayoutAxes(Direction), LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing));
 }
 
 public sealed record DiagramMindMapLayout : IDiagramTreeLayout, ILevelLayout
@@ -128,8 +128,8 @@ public sealed record DiagramMindMapLayout : IDiagramTreeLayout, ILevelLayout
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
         ValueTask.FromResult(MindMapLayouter.Arrange(level, LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing)));
 
-    DiagramPoint[] IDiagramTreeLayout.Place(LevelNode[] nodes, int[] parents) =>
-        MindMapLayouter.Place(nodes, parents, LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing));
+    DiagramPoint[] IDiagramTreeLayout.Place(LevelNode[] nodes, LevelNode[] places, int[] parents) =>
+        MindMapLayouter.Place(nodes, places, parents, LayoutValues.Positive(Spacing), LayoutValues.Positive(LevelSpacing));
 }
 
 public sealed record DiagramForceLayout : IDiagramLayout, ILevelLayout

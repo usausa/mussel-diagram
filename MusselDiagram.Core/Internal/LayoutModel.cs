@@ -7,13 +7,20 @@ internal interface ILevelLayout
     ValueTask<LevelPlacement> ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken);
 }
 
-internal readonly record struct LevelNode(double X, double Y, double Width, double Height);
+internal readonly record struct LevelNode(double X, double Y, double Width, double Height)
+{
+    public static LevelNode Of(DiagramRect bounds) => new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+}
 
 internal readonly record struct LevelEdge(int Source, int Target, DiagramPoint SourcePort, DiagramPoint TargetPort, DiagramSize LabelSize);
 
 internal sealed class LayoutLevel(LevelNode[] nodes, LevelEdge[] edges, double gridSize)
 {
     public LevelNode[] Nodes { get; } = nodes;
+
+    public LevelNode[] Places { get; init; } = nodes;
+
+    public bool[]? Settled { get; init; }
 
     public LevelEdge[] Edges { get; } = edges;
 
@@ -111,10 +118,10 @@ internal static class LayoutValues
         }
 
         var components = groups.Values.Select(static x => x.ToArray()).ToList();
-        var nodes = level.Nodes;
+        var places = level.Places;
         components.Sort((x, y) =>
         {
-            var compare = x.Min(i => axes.Center(nodes[i])).CompareTo(y.Min(i => axes.Center(nodes[i])));
+            var compare = x.Min(i => axes.Center(places[i])).CompareTo(y.Min(i => axes.Center(places[i])));
             return compare != 0 ? compare : x[0].CompareTo(y[0]);
         });
         return components;

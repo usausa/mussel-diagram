@@ -40,6 +40,8 @@ internal sealed record DiagramJsonBox
 
     public IReadOnlyDictionary<string, string?>? Texts { get; init; }
 
+    public IReadOnlyDictionary<string, DiagramJsonSize?>? LabelSizes { get; init; }
+
     public string? Icon { get; init; }
 
     public DiagramJsonBoxLook? Look { get; init; }
@@ -55,6 +57,13 @@ internal sealed record DiagramJsonBox
     public IReadOnlyList<string>? Members { get; init; }
 
     public DiagramJsonAttachment? Attachment { get; init; }
+}
+
+internal sealed record DiagramJsonSize
+{
+    public double Width { get; init; }
+
+    public double Height { get; init; }
 }
 
 internal sealed record DiagramJsonAttachment

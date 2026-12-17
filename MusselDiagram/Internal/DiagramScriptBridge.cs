@@ -49,7 +49,7 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     public Task ToggleCollapseAsync(string id) => RunAsync(() => view.ToggleCollapseAsync(id));
 
     [JSInvokable]
-    public Task FitContentAsync(string[] ids, double[] widths, double[] heights) => RunAsync(() => view.FitContentAsync(ids, widths, heights));
+    public Task FitAsync(string[] ids, string?[] slots, double[] widths, double[] heights) => RunAsync(() => view.FitAsync(ids, slots, widths, heights));
 
     [JSInvokable]
     public Task OnContextMenuAsync(string? id, string[]? selection, int selectionNumber, double x, double y, double left, double top, double width, double height, string input) =>

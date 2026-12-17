@@ -6,7 +6,7 @@ internal sealed class ChangeSet
 {
     private const DiagramChangeParts AllParts =
         DiagramChangeParts.Position | DiagramChangeParts.Size | DiagramChangeParts.Ends | DiagramChangeParts.Parent |
-        DiagramChangeParts.Members | DiagramChangeParts.Label | DiagramChangeParts.Data | DiagramChangeParts.Order | DiagramChangeParts.Route | DiagramChangeParts.Collapsed;
+        DiagramChangeParts.Members | DiagramChangeParts.Label | DiagramChangeParts.Data | DiagramChangeParts.Order | DiagramChangeParts.Route | DiagramChangeParts.Look | DiagramChangeParts.Collapsed;
 
     private readonly HashSet<string> addedIds = new(StringComparer.Ordinal);
 
@@ -20,41 +20,15 @@ internal sealed class ChangeSet
 
     public HashSet<string> Targets { get; } = new(StringComparer.Ordinal);
 
-    public List<(string[] Ids, OrderMove Move)> Reorders { get; } = [];
+    public IEnumerable<string> Ids => Added.Concat(Deleted).Concat(Updated.Keys).Distinct(StringComparer.Ordinal);
 
     public bool HasChanges => (Added.Count > 0) || (Deleted.Count > 0) || (Updated.Count > 0);
 
-    public static ChangeSet Between(DiagramSnapshot from, DiagramSnapshot to, ChangeSet recorded) =>
-        Between(from, to, recorded, recorded.Added.Concat(recorded.Deleted).Concat(recorded.Updated.Keys));
-
-    public static ChangeSet Restored(DiagramSnapshot from, DiagramSnapshot to, ChangeSet recorded) =>
-        Between(from, to, recorded, recorded.Added.Concat(recorded.Deleted).Concat(recorded.Updated.Keys).Concat(Differing(from, to)));
-
-    private static IEnumerable<string> Differing(DiagramSnapshot from, DiagramSnapshot to)
-    {
-        foreach (var (id, element) in from.Elements)
-        {
-            if (!to.Elements.TryGetValue(id, out var other) || !ReferenceEquals(element, other))
-            {
-                yield return id;
-            }
-        }
-
-        foreach (var id in to.Elements.Keys)
-        {
-            if (!from.Elements.ContainsKey(id))
-            {
-                yield return id;
-            }
-        }
-    }
-
-    private static ChangeSet Between(DiagramSnapshot from, DiagramSnapshot to, ChangeSet recorded, IEnumerable<string> ids)
+    public static ChangeSet Between(DiagramSnapshot from, DiagramSnapshot to, ChangeSet recorded)
     {
         var result = new ChangeSet();
         result.Targets.UnionWith(recorded.Targets);
-        result.Reorders.AddRange(recorded.Reorders);
-        foreach (var id in ids.Distinct(StringComparer.Ordinal))
+        foreach (var id in recorded.Ids)
         {
             var before = from.Find(id);
             var after = to.Find(id);
@@ -84,12 +58,7 @@ internal sealed class ChangeSet
         return result;
     }
 
-    public ChangeSet Copy()
-    {
-        var copy = new ChangeSet();
-        copy.Merge(this);
-        return copy;
-    }
+    public bool HasNewRoute(string id) => addedIds.Contains(id) || ((Updated.GetValueOrDefault(id) & (DiagramChangeParts.Ends | DiagramChangeParts.Route)) != 0);
 
     public void MarkAdded(string id)
     {
@@ -146,10 +115,8 @@ internal sealed class ChangeSet
         {
             MarkUpdated(id, parts);
         }
-
-        Reorders.AddRange(next.Reorders);
     }
 
-    public DiagramChangedEventArgs ToArgs(DiagramSnapshot before, DiagramSnapshot after, DiagramChangeOrigin origin, object? tag) =>
-        new(before, after, origin, tag, [.. Added], [.. Deleted], Updated.ToImmutableDictionary(StringComparer.Ordinal));
+    public DiagramChangedEventArgs ToArgs(DiagramSnapshot before, DiagramSnapshot after, DiagramChangeOrigin origin, object? tag, bool fit = false) =>
+        new(before, after, origin, tag, [.. Added], [.. Deleted], Updated.ToImmutableDictionary(StringComparer.Ordinal)) { IsFit = fit };
 }

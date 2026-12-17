@@ -1,5 +1,6 @@
 namespace MusselDiagram;
 
+using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
@@ -64,7 +65,11 @@ public sealed class ParityTests
                 ]
             }
         ],
-        GroupTypes = [new DiagramGroupType { Name = "zone", DisplayName = "Availability zone", Category = "network" }],
+        GroupTypes =
+        [
+            new DiagramGroupType { Name = "zone", DisplayName = "Availability zone", Category = "network" },
+            new DiagramGroupType { Name = "shelf", Collapsible = true, ConnectsAsWhole = true, Ports = [new DiagramPortDefinition { Id = "in", Side = DiagramSide.Left, Ratio = 0.75 }, new DiagramPortDefinition { Id = "out", Side = DiagramSide.Right, Row = 9 }] }
+        ],
         Categories = [new DiagramCategory { Name = "compute", DisplayName = "Compute" }, new DiagramCategory { Name = "network", DisplayName = "Network" }],
         LinkTypes =
         [
@@ -94,15 +99,21 @@ public sealed class ParityTests
         diagram.Connect(new DiagramLink { Id = "taken", Type = "ortho", Source = new DiagramLinkEnd("s2", "out"), Target = new DiagramLinkEnd("s1", "in") });
         diagram.Connect(new DiagramLink { Id = "ab", Type = "flow", Source = new DiagramLinkEnd("a"), Target = new DiagramLinkEnd("b") });
         diagram.Connect(new DiagramLink { Id = "dup", Type = "ortho", Source = new DiagramLinkEnd("a"), Target = new DiagramLinkEnd("b") });
+        var shelf = new DiagramGroup { Id = "f", Type = "shelf", Bounds = new DiagramRect(800.5, -400, 300, 250) };
+        diagram.Add(shelf);
+        diagram.Add(new DiagramNode { Id = "h", Type = "svc", Bounds = new DiagramRect(850, -300, 120, 60), ParentId = "f" });
+        diagram.Connect(new DiagramLink { Id = "hb", Type = "ortho", Source = new DiagramLinkEnd("h", "out"), Target = new DiagramLinkEnd("b") });
+        diagram.Connect(new DiagramLink { Id = "fa", Type = "ortho", Source = new DiagramLinkEnd("f", "out"), Target = new DiagramLinkEnd("a") });
+        diagram.Replace(shelf with { Collapsed = true });
         var snapshot = diagram.Snapshot;
         var index = diagram.Index;
         var context = new RenderContext(index, "parity", true);
 
-        var ends = snapshot.Nodes.SelectMany(box => index.PortsOf(box).Select(x => new DiagramLinkEnd(box.Id, x.Id)).Append(new DiagramLinkEnd(box.Id))).ToList();
+        var places = ShownBoxes(diagram).Where(static x => x is DiagramNode or { Collapsed: true }).SelectMany(box => index.PortsOf(box).Select(x => new DiagramLinkEnd(box.Id, x.Id)).Append(new DiagramLinkEnd(box.Id))).ToList();
         var routes = new JsonArray();
-        foreach (var source in ends)
+        foreach (var source in places)
         {
-            foreach (var target in ends)
+            foreach (var target in places)
             {
                 if (String.Equals(source.ElementId, target.ElementId, StringComparison.Ordinal))
                 {
@@ -127,9 +138,9 @@ public sealed class ParityTests
         }
 
         var rules = new JsonArray();
-        foreach (var source in ends)
+        foreach (var source in places)
         {
-            foreach (var target in ends)
+            foreach (var target in places)
             {
                 foreach (var linkType in new[] { "ortho", "flow" })
                 {
@@ -170,6 +181,7 @@ public sealed class ParityTests
             previews.Add(new JsonObject { ["width"] = width, ["height"] = height, ["expected"] = String.Join(',', new[] { box.X, box.Y, box.Width, box.Height }.Select(LinkRouting.Format)) });
         }
 
+        var ends = Ends();
         var moves = Moves();
         var selects = Selects();
         var data = new JsonObject
@@ -181,6 +193,7 @@ public sealed class ParityTests
             ["numbers"] = numbers,
             ["searches"] = searches,
             ["previews"] = previews,
+            ["ends"] = ends,
             ["moves"] = moves,
             ["selects"] = selects
         };
@@ -201,7 +214,15 @@ public sealed class ParityTests
             Assert.Contains(rules, x => (string?)x?["expected"] == "limit");
             Assert.Contains(rules, x => (string?)x?["expected"] == "cycle");
             Assert.Contains(searches, x => x?["expected"]?.AsArray().Count == 2);
-            Assert.Contains(moves["cases"]!.AsArray(), x => x?["expected"]?.AsArray().Count == 6);
+            Assert.InRange(ends.Count(static x => x!["depth"]!.GetValue<bool>()), 100, ends.Count);
+            Assert.InRange(ends.Count(static x => x!["figure"]!.GetValue<bool>()), 300, ends.Count);
+            Assert.InRange(ends.Count(static x => x!["straight"]!.GetValue<bool>()), 100, ends.Count);
+            Assert.InRange(ends.Count(static x => x!["hidden"]!.GetValue<bool>()), 100, ends.Count);
+            foreach (var form in new[] { "orthogonal", "straight", "curved" })
+            {
+                Assert.InRange(ends.Count(x => (string?)x!["named"] == form), 100, ends.Count);
+            }
+            Assert.Equal([1, 2, 3, 5, 6, 7], moves["cases"]!.AsArray().Select(static x => x!["expected"]!.AsArray().Count).Distinct().Order());
             var values = selects["cases"]!.AsArray().SelectMany(static x => x!["expected"]!.AsObject()).Select(static x => $"{x.Key}={x.Value!.GetValue<bool>()}").ToHashSet(StringComparer.Ordinal);
             Assert.Equal(SelectNames.Select(static x => $"{x}=True").Concat(SelectNames.Select(static x => $"{x}=False")).Order(StringComparer.Ordinal), values.Order(StringComparer.Ordinal));
             Assert.Contains(selects["readings"]!.AsArray(), x => x!["swapped"]!.GetValue<bool>());
@@ -212,17 +233,123 @@ public sealed class ParityTests
         }
     }
 
+    private static JsonArray Ends()
+    {
+        string?[] portIds = [null, null, null, null, "in", "out", "sql", "top", "far"];
+        DiagramLook[] looks =
+        [
+            new(),
+            new() { Shape = DiagramShape.Ellipse },
+            new() { Shape = DiagramShape.Diamond },
+            new() { Shape = DiagramShape.Path },
+            new() { Shape = DiagramShape.Path, Path = "M0.25,0L0.75,0L1,0.5L0.75,1L0.25,1L0,0.5Z" },
+            new() { Shape = DiagramShape.Path, Path = "M0,0L1,1H0Z" },
+            new() { Shape = DiagramShape.Path, Path = "M0.1,0.2H0.8L0.3,0.55L1.2,0.9H0.2Z" },
+            new() { Shape = DiagramShape.Path, Path = "M0,0.15A0.5,0.15 0 0 1 1,0.15V0.8C0.7,0.6 0.4,1.1 0,0.85ZM0,0.15a0.5,0.15 0 0 0 1,0" }
+        ];
+        double[] sizes = [6, 40, 50, 64.5, 120, 300];
+        DiagramLabelSlot[] slots =
+        [
+            new() { Name = "below", Placement = DiagramLabelPlacement.Below, Width = 90 },
+            new() { Name = "under", Placement = DiagramLabelPlacement.Below, Width = 40, Format = new DiagramTextFormat { Alignment = DiagramTextAlignment.Start } },
+            new() { Name = "above", Placement = DiagramLabelPlacement.Above },
+            new() { Name = "before", Placement = DiagramLabelPlacement.Before, Width = 70, Format = new DiagramTextFormat { Alignment = DiagramTextAlignment.Start } },
+            new() { Name = "after", Placement = DiagramLabelPlacement.After, Width = 60 }
+        ];
+        slots = [.. slots.Select(static x => x with { DefaultText = "name" })];
+        var service = Schema.NodeTypes.Single(static x => x.Name == "svc");
+        service = service with { Slots = [.. slots], Ports = [.. service.Ports, new DiagramPortDefinition { Id = "far", Side = DiagramSide.Bottom, Offset = 30 }] };
+        DiagramNodeType[] types = [.. looks.Select((x, i) => service with { Name = $"type{i}", Look = x })];
+        DiagramGroupType[] groupTypes = [.. types.Select(static x => new DiagramGroupType { Name = x.Name, Look = x.Look, Slots = x.Slots, Ports = x.Ports, Collapsible = true, Padding = new DiagramThickness(0, 30, 0, 0) })];
+        var index = SchemaIndex.For(new DiagramSchema { NodeTypes = [.. types], GroupTypes = [.. groupTypes] });
+        var edges = ScriptTables.Schema(new RenderContext(index, "ends", true), MusselDiagramOptions.Default).Types.Where(static x => !x.Group).ToDictionary(static x => x.Name, static x => x.Edges, StringComparer.Ordinal);
+        var ends = new JsonArray();
+        var random = new RandomNumbers();
+        for (var i = 0; i < 4000; i++)
+        {
+            var source = NextBox("source");
+            var target = NextBox("target");
+            if (i % 16 == 0)
+            {
+                var (center, size) = (source.Box.Bounds.Center, target.Box.Bounds);
+                target.Box = target.Box with { Bounds = new DiagramRect(center.X - (size.Width / 2), center.Y - (size.Height / 2), size.Width, size.Height) };
+            }
+            else if (i % 16 == 8)
+            {
+                target.Box = target.Box with { Bounds = target.Box.Bounds with { X = source.Box.Bounds.Right } };
+            }
+
+            var type = Schema.LinkTypes[random.Next(2) * random.Next(3)];
+            var grid = random.Pick(Grids);
+            var tree = random.Next(4) == 0 ? random.Pick(Flows) : null;
+            var (start, end) = LinkEnds.Anchors(EndOf(source), EndOf(target), type.Form, grid, tree);
+            var bare = LinkEnds.Anchors(EndOf(source) with { Labels = [] }, EndOf(target) with { Labels = [] }, type.Form, grid, tree);
+            var route = LinkRouting.Simple(start, end, type, type.Form, grid);
+            ends.Add(new JsonObject
+            {
+                ["source"] = BoxOf(source.Box),
+                ["target"] = BoxOf(target.Box),
+                ["link"] = new JsonObject { ["sourcePort"] = source.Port, ["sourceBand"] = source.Band, ["targetPort"] = target.Port, ["targetBand"] = target.Band, ["form"] = ScriptTables.FormName(type.Form), ["stub"] = type.StubLength, ["grid"] = grid, ["flow"] = ScriptTables.FlowName(tree) },
+                ["expected"] = LinkRouting.ToPath(route, type.Form, 0, 0, 0),
+                ["depth"] = (bare.Start.Depth > 0) || (bare.End.Depth > 0),
+                ["figure"] = ((EndOf(source) is { Shape: DiagramShape.Path } first) && Reaches(first, bare.Start)) || ((EndOf(target) is { Shape: DiagramShape.Path } second) && Reaches(second, bare.End)),
+                ["named"] = bare != (start, end) ? ScriptTables.FormName(type.Form) : null,
+                ["hidden"] = (source.Band ?? target.Band) is not null,
+                ["straight"] = (type.Form == DiagramLineForm.Orthogonal) && (route.Length == 2)
+            });
+        }
+
+        return ends;
+
+        (DiagramBox Box, string? Port, string? Band) NextBox(string id)
+        {
+            var type = random.Pick(types).Name;
+            var bounds = new DiagramRect(random.Next(1200) / 2d, random.Next(1200) / 2d, random.Pick(sizes), random.Pick(sizes));
+            var names = NextNames();
+            var port = random.Pick(portIds);
+            var folding = random.Next(8);
+            return folding < 5
+                ? (new DiagramNode { Id = id, Type = type, Bounds = bounds, LabelSizes = names }, port, null)
+                : (new DiagramGroup { Id = id, Type = type, Bounds = bounds, LabelSizes = names, Collapsed = folding > 5 }, port, folding == 7 ? id : null);
+        }
+
+        ImmutableDictionary<string, DiagramSize> NextNames()
+        {
+            var chosen = random.Next(2) * random.Next(1 << slots.Length);
+            return slots.Where((_, i) => (chosen & (1 << i)) != 0).ToImmutableDictionary(static x => x.Name, _ => new DiagramSize(10 + random.Next(70), 10 + random.Next(30)), StringComparer.Ordinal);
+        }
+
+        LinkEndBox EndOf((DiagramBox Box, string? Port, string? Band) box) => index.EndOf(box.Box, box.Band is null ? box.Port : null);
+
+        JsonNode BoxOf(DiagramBox box)
+        {
+            var diagram = new Diagram(index.Schema);
+            diagram.Add(box);
+            var table = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, index));
+            var node = JsonNode.Parse(table.GetProperty("boxes")[0].GetRawText())!;
+            if ((string?)node["outline"] == "path")
+            {
+                node["edges"] = edges[box.Type] is { } list ? new JsonArray([.. list.Select(static x => JsonValue.Create(x))]) : null;
+            }
+
+            return node;
+        }
+
+        static bool Reaches(LinkEndBox box, LinkAnchor anchor) =>
+            (box.Port is null) && (anchor.Position.X > box.Bounds.X + 1) && (anchor.Position.X < box.Bounds.Right - 1) && (anchor.Position.Y > box.Bounds.Y + 1) && (anchor.Position.Y < box.Bounds.Bottom - 1);
+    }
+
     private static JsonObject Moves()
     {
         var schema = new DiagramSchema
         {
             NodeTypes = [new DiagramNodeType { Name = "topic" }, new DiagramNodeType { Name = "gate", Size = new DiagramSize(40, 40), Attachable = true }],
-            GroupTypes = [new DiagramGroupType { Name = "area" }, new DiagramGroupType { Name = "set", Kind = DiagramGroupKind.Overlay }],
+            GroupTypes = [new DiagramGroupType { Name = "area" }, new DiagramGroupType { Name = "shelf", Collapsible = true }, new DiagramGroupType { Name = "set", Kind = DiagramGroupKind.Overlay }],
             LinkTypes = [new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "arrow" }]
         };
         var diagram = new Diagram(schema);
         diagram.Add(new DiagramGroup { Id = "area", Type = "area", Bounds = new DiagramRect(600, 0, 400, 300) });
-        foreach (var (id, x, y) in new[] { ("a", 0d, 0d), ("b", 200d, 0d), ("c", 400d, 0d), ("d", 0d, 300d), ("e", 0d, 600d), ("f", 200d, 600d), ("g", 400d, 600d) })
+        foreach (var (id, x, y) in new[] { ("a", 0d, 0d), ("b", 200d, 0d), ("c", 400d, 0d), ("d", 0d, 300d), ("e", 0d, 600d), ("f", 200d, 600d), ("g", 400d, 600d), ("k", 1200d, 1000d), ("l", 1400d, 1000d), ("m", 1600d, 1000d), ("n", 1200d, 1200d) })
         {
             diagram.Add(new DiagramNode { Id = id, Type = "topic", Bounds = new DiagramRect(x, y, 100, 50) });
         }
@@ -230,21 +357,29 @@ public sealed class ParityTests
         diagram.Add(new DiagramNode { Id = "in", Type = "topic", Bounds = new DiagramRect(640, 40, 100, 50), ParentId = "area" });
         diagram.Add(new DiagramNode { Id = "gw", Type = "gate", Bounds = new DiagramRect(0, 0, 40, 40), ParentId = "area", Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
         diagram.Add(new DiagramGroup { Id = "set", Type = "set", Kind = DiagramGroupKind.Overlay, MemberIds = ["e", "f"] });
-        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("bc", "branch", "b", "c"), ("ca", "branch", "c", "a"), ("barea", "branch", "b", "area"), ("ad", "arrow", "a", "d"), ("egw", "branch", "e", "gw"), ("gwg", "branch", "gw", "g"), ("fg", "branch", "f", "g") })
+        var shelf = new DiagramGroup { Id = "shelf", Type = "shelf", Bounds = new DiagramRect(600, 900, 500, 300) };
+        diagram.Add(shelf);
+        diagram.Add(new DiagramGroup { Id = "box", Type = "shelf", Bounds = new DiagramRect(620, 1040, 300, 140), ParentId = "shelf" });
+        diagram.Add(new DiagramNode { Id = "h1", Type = "topic", Bounds = new DiagramRect(640, 960, 100, 50), ParentId = "shelf" });
+        diagram.Add(new DiagramNode { Id = "h2", Type = "topic", Bounds = new DiagramRect(640, 1100, 100, 50), ParentId = "box" });
+        diagram.Add(new DiagramGroup { Id = "pair", Type = "set", Kind = DiagramGroupKind.Overlay, MemberIds = ["h2", "n"] });
+        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("bc", "branch", "b", "c"), ("ca", "branch", "c", "a"), ("barea", "branch", "b", "area"), ("ad", "arrow", "a", "d"), ("egw", "branch", "e", "gw"), ("gwg", "branch", "gw", "g"), ("fg", "branch", "f", "g"), ("kh1", "branch", "k", "h1"), ("h1l", "branch", "h1", "l"), ("lm", "branch", "l", "m"), ("h2n", "arrow", "h2", "n") })
         {
             diagram.Connect(new DiagramLink { Id = id, Type = type, Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) });
         }
 
+        diagram.Replace(shelf with { Collapsed = true });
         var snapshot = diagram.Snapshot;
         var editor = new SnapshotEditor(snapshot, diagram.Index);
-        string[][] rootSets = [["a"], ["c"], ["d"], ["area"], ["gw"], ["set"], ["e", "b"]];
+        var shown = ShownBoxes(diagram).Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
+        string[][] rootSets = [["a"], ["c"], ["d"], ["area"], ["gw"], ["set"], ["e", "b"], ["shelf"], ["k"], ["l"], ["pair"], ["shelf", "k", "pair"]];
         var cases = new JsonArray();
         foreach (var roots in rootSets)
         {
             cases.Add(new JsonObject
             {
                 ["roots"] = new JsonArray([.. roots.Select(static x => JsonValue.Create(x))]),
-                ["expected"] = new JsonArray([.. editor.Moving(roots).Order(StringComparer.Ordinal).Select(static x => JsonValue.Create(x))])
+                ["expected"] = new JsonArray([.. editor.Moving(roots).Where(shown.Contains).Order(StringComparer.Ordinal).Select(static x => JsonValue.Create(x))])
             });
         }
 
@@ -260,27 +395,32 @@ public sealed class ParityTests
         var schema = new DiagramSchema
         {
             NodeTypes = [new DiagramNodeType { Name = "topic" }, new DiagramNodeType { Name = "gate", Size = new DiagramSize(40, 40), Attachable = true }],
-            GroupTypes = [new DiagramGroupType { Name = "area" }],
+            GroupTypes = [new DiagramGroupType { Name = "area" }, new DiagramGroupType { Name = "shelf", Collapsible = true }],
             LinkTypes = [new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "arrow" }]
         };
         var diagram = new Diagram(schema);
         diagram.Add(new DiagramGroup { Id = "area", Type = "area", Bounds = new DiagramRect(600, 0, 400, 300) });
         diagram.Add(new DiagramGroup { Id = "inner", Type = "area", Bounds = new DiagramRect(820, 140, 160, 140), ParentId = "area" });
-        foreach (var (id, x, y, parent) in new[] { ("a", 0d, 0d, null), ("b", 200d, 0d, null), ("c", 400d, 30d, null), ("d", 0d, 300d, null), ("e", 0d, 600d, null), ("lock", 200d, 600d, null), ("in1", 640d, 40d, "area"), ("in2", 800d, 40d, "area"), ("in3", 640d, 180d, "area"), ("deep", 850d, 180d, "inner"), ("out", 1100d, 100d, "area"), ("far", 1400d, 500d, null) })
+        var shelf = new DiagramGroup { Id = "shelf", Type = "shelf", Bounds = new DiagramRect(1700, 400, 500, 900) };
+        diagram.Add(shelf);
+        diagram.Add(new DiagramGroup { Id = "box", Type = "shelf", Bounds = new DiagramRect(1720, 1000, 300, 200), ParentId = "shelf" });
+        foreach (var (id, x, y, parent) in new[] { ("a", 0d, 0d, null), ("b", 200d, 0d, null), ("c", 400d, 30d, null), ("d", 0d, 300d, null), ("e", 0d, 600d, null), ("lock", 200d, 600d, null), ("in1", 640d, 40d, "area"), ("in2", 800d, 40d, "area"), ("in3", 640d, 180d, "area"), ("deep", 850d, 180d, "inner"), ("out", 1100d, 100d, "area"), ("far", 1400d, 500d, null), ("h1", 1720d, 500d, "shelf"), ("h2", 1740d, 1100d, "box"), ("below", 1900d, 900d, null), ("beside", 2400d, 430d, null), ("child", 2400d, 1300d, "area") })
         {
             diagram.Add(new DiagramNode { Id = id, Type = "topic", Bounds = new DiagramRect(x, y, 100, 50), ParentId = parent, Locked = id == "lock" });
         }
 
         diagram.Add(new DiagramNode { Id = "ghost", Type = "topic", Bounds = new DiagramRect(-1000, 300, 100, 50), Permissions = DiagramPermissions.None });
         diagram.Add(new DiagramNode { Id = "gw", Type = "gate", Bounds = new DiagramRect(0, 0, 40, 40), ParentId = "area", Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
-        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("ac", "branch", "a", "c"), ("bin2", "branch", "b", "in2"), ("ad", "arrow", "a", "d"), ("de", "arrow", "d", "e"), ("cfar", "arrow", "c", "far"), ("dghost", "branch", "d", "ghost") })
+        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("ac", "branch", "a", "c"), ("bin2", "branch", "b", "in2"), ("ad", "arrow", "a", "d"), ("de", "arrow", "d", "e"), ("cfar", "arrow", "c", "far"), ("dghost", "branch", "d", "ghost"), ("farh2", "arrow", "far", "h2"), ("h1beside", "branch", "h1", "beside"), ("h2child", "branch", "h2", "child"), ("h1h2", "branch", "h1", "h2"), ("shelfbelow", "branch", "shelf", "below") })
         {
             diagram.Connect(new DiagramLink { Id = id, Type = type, Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) });
         }
 
+        diagram.Replace(shelf with { Collapsed = true });
         var snapshot = diagram.Snapshot;
         var index = diagram.Index;
-        var selections = snapshot.Groups.Concat<DiagramElement>(snapshot.Nodes).Concat(snapshot.Links).Select(static x => new[] { x.Id }).ToList();
+        var trees = snapshot.TreesOf(index);
+        var selections = ShownBoxes(diagram).Concat<DiagramElement>(snapshot.Links.Where(x => !trees.IsHidden(x.Id))).Select(static x => new[] { x.Id }).ToList();
         selections.AddRange([["ab", "c"], ["d", "a"], ["ghost"], ["missing"]]);
         var cases = new JsonArray();
         foreach (var selection in selections)
@@ -324,6 +464,12 @@ public sealed class ParityTests
         };
     }
 
+    private static IEnumerable<DiagramBox> ShownBoxes(Diagram diagram)
+    {
+        var trees = diagram.Snapshot.TreesOf(diagram.Index);
+        return diagram.Snapshot.Groups.Cast<DiagramBox>().Concat(diagram.Snapshot.Nodes).Where(x => !trees.IsHidden(x.Id));
+    }
+
     private static void AddSelect(JsonArray cases, DiagramSnapshot snapshot, SchemaIndex index, string[] selection, DiagramPoint center)
     {
         var (previous, next) = KeySelection.Siblings(snapshot, index, selection);
@@ -365,7 +511,12 @@ public sealed class ParityTests
     {
         var from = (DiagramBox)snapshot.Find(source.ElementId)!;
         var to = (DiagramBox)snapshot.Find(target.ElementId)!;
-        var (start, end) = LinkRouting.Anchors(from.Bounds, index.FindPort(from, source.PortId), to.Bounds, index.FindPort(to, target.PortId), tree);
+        var (start, end) = LinkEnds.Anchors(
+            index.EndOf(from, source.PortId),
+            index.EndOf(to, target.PortId),
+            type.Form,
+            grid,
+            tree);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type);
         var route = LinkRouting.Simple(start, end, type, type.Form, grid);
         var line = LinkLabelLayout.Polyline(route, type.Form);

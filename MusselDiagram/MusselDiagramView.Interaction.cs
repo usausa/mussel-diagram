@@ -17,6 +17,8 @@ public sealed partial class MusselDiagramView
 
     private readonly ScriptStamps stamps = new();
 
+    private readonly SizeCorrections corrections = new();
+
     private int rejections;
 
     private long changedVersion;
@@ -212,6 +214,7 @@ public sealed partial class MusselDiagramView
     private void OnDiagramChanged(object? sender, DiagramChangedEventArgs e)
     {
         changedVersion = ScriptVersion + 1;
+        corrections.Follow(e);
         if (!writing || (e.Origin != DiagramChangeOrigin.User))
         {
             stamps.Record(e, ScriptVersion + 1);

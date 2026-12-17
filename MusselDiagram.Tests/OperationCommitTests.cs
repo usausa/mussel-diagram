@@ -33,6 +33,13 @@ public sealed class OperationCommitTests : BunitContext
         Rules = new DiagramAppRules { CanConnect = static x => x.Target.ElementId == "blocked" ? DiagramRuleResult.Reject("Not this one") : DiagramRuleResult.Allow }
     };
 
+    private static readonly DiagramSchema TreeSchema = Schema with
+    {
+        NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "topic", TreeArrangement = new DiagramMindMapLayout() }],
+        GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "column", Sizing = DiagramSizing.Content, Arrangement = new DiagramStackLayout { Direction = DiagramStackDirection.Vertical } }],
+        LinkTypes = [.. Schema.LinkTypes, new DiagramLinkType { Name = "branch", Tree = true }]
+    };
+
     public OperationCommitTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -60,6 +67,63 @@ public sealed class OperationCommitTests : BunitContext
         Assert.False(pinned.Accepted);
         diagram.Undo();
         Assert.Equal("vpc", ((DiagramBox)diagram.Find("a")!).ParentId);
+    }
+
+    [Fact]
+    public async Task AMoveIntoAnotherGroupLeavesTheFormerGroupAsItIs()
+    {
+        var diagram = CreateDiagram();
+        var former = ((DiagramBox)diagram.Find("vpc")!).Bounds;
+        var bounds = ((DiagramBox)diagram.Find("a")!).Bounds;
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(400, 0), true, "servers", null, cut.Instance.ScriptVersion, 0));
+
+        Assert.Equal(former, ((DiagramBox)diagram.Find("vpc")!).Bounds);
+        Assert.Equal(bounds.Offset(new DiagramPoint(400, 0)), ((DiagramBox)diagram.Find("a")!).Bounds);
+    }
+
+    [Fact]
+    public async Task AMoveIntoAnotherStackTakesThePlaceWhereItIsDropped()
+    {
+        var diagram = new Diagram(TreeSchema);
+        foreach (var (column, count) in new[] { ("left", 2), ("right", 4) })
+        {
+            diagram.Add(new DiagramGroup { Id = column, Type = "column", Bounds = new DiagramRect(column == "left" ? 0 : 300, 0, 100, 100) });
+            for (var i = 0; i < count; i++)
+            {
+                diagram.Add(new DiagramNode { Id = $"{column}{i}", Type = "server", Bounds = new DiagramRect(column == "left" ? 20 : 320, 40 + (i * 100), 100, 50), ParentId = column });
+            }
+        }
+
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["left0"], new DiagramPoint(300, 400), true, "right", null, cut.Instance.ScriptVersion, 0));
+
+        Assert.Equal(["right0", "right1", "right2", "right3", "left0"], diagram.Snapshot.GetChildren("right").OrderBy(static x => x.Bounds.Y).Select(static x => x.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANodeAddedToATreeLeavesItsGroupAsItIsWhenItsPlaceIsInside(bool split)
+    {
+        var diagram = new Diagram(TreeSchema);
+        var group = new DiagramRect(0, 0, 700, 300);
+        diagram.Add(new DiagramGroup { Id = "vpc", Type = "vpc", Bounds = group });
+        diagram.Add(new DiagramNode { Id = "root", Type = "topic", Bounds = new DiagramRect(40, 120, 100, 50), ParentId = "vpc" });
+        diagram.Add(new DiagramNode { Id = "leaf", Type = "topic", Bounds = new DiagramRect(200, 120, 100, 50), ParentId = "vpc" });
+        diagram.Connect(new DiagramLink { Id = "branch", Type = "branch", Source = new DiagramLinkEnd("root"), Target = new DiagramLinkEnd("leaf") });
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var outside = new DiagramRect(660, 280, 100, 50);
+
+        var result = split
+            ? await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("topic", outside, "vpc", null, "branch", cut.Instance.ScriptVersion, 0))
+            : await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("topic", outside, "vpc", new DiagramLinkEnd("root"), "branch", 0));
+
+        Assert.True(result.Accepted);
+        Assert.Equal(2, diagram.Snapshot.Links.Length);
+        Assert.Equal(group, ((DiagramBox)diagram.Find("vpc")!).Bounds);
     }
 
     [Fact]

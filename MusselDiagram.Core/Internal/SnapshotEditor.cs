@@ -4,7 +4,7 @@ using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-internal sealed class SnapshotEditor
+internal sealed partial class SnapshotEditor
 {
     internal const double Limit = 1e12;
 
@@ -46,6 +46,10 @@ internal sealed class SnapshotEditor
 
     private readonly HashSet<string> staleLinks = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, ImmutableArray<LabelExtent>> formerLabels = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, DiagramRect> places = new(StringComparer.Ordinal);
+
     private ObstacleIndex? obstacles;
 
     private Dictionary<string, ImmutableArray<DiagramPoint>>? providedRoutes;
@@ -62,6 +66,10 @@ internal sealed class SnapshotEditor
 
     private bool reorder;
 
+    private bool arranged;
+
+    private bool restored;
+
     private (string ParentId, HashSet<string> Above)? sharedAbove;
 
     public SnapshotEditor(DiagramSnapshot source, SchemaIndex index)
@@ -74,6 +82,10 @@ internal sealed class SnapshotEditor
         links = new ElementList<DiagramLink>(source.Links);
         sharedItems = new ElementList<DiagramSharedItem>(source.SharedItems);
     }
+
+    public ContentSizes? Contents { get; init; }
+
+    public bool OnlyFits { get; init; }
 
     public bool SkipKindCheck { get; init; }
 
@@ -111,14 +123,29 @@ internal sealed class SnapshotEditor
             ReorderGroups();
         }
 
-        if (index.HasTreeLinks)
+        ExpandParents();
+        FitContents();
+        if (index.HasTreeLinks && (treesEdited || (touched.Count > 0)))
         {
-            ExpandParents();
-            ArrangeTrees();
+            ArrangeTrees(treesEdited ? treeSeeds.Concat(touched).Concat(Trees().ChangedFrom(shownTrees ?? source.TreesOf(index))) : touched);
         }
 
-        ResizeGroups();
+        var resized = ResizeGroups();
+        if (index.HasTreeLinks && resized.Any(x => Trees().ParentOf(x) is not null))
+        {
+            arranged = true;
+            ArrangeTrees(resized);
+            ResizeGroups();
+        }
+
         PlaceAttachments();
+        ResizeOverlays();
+        if (OnlyFits && Changes.Updated.Keys.All(x => SnapshotContent.Same(source.Find(x)!, elements[x])))
+        {
+            Changes.Updated.Clear();
+            return;
+        }
+
         if (treesEdited)
         {
             UpdateHidden();
@@ -128,7 +155,7 @@ internal sealed class SnapshotEditor
         {
             if (treesEdited)
             {
-                FindStaleTreeLinks();
+                FindStaleLinks();
             }
 
             RerouteLinks();
@@ -138,8 +165,11 @@ internal sealed class SnapshotEditor
         rerouted.Clear();
         dirty.Clear();
         staleLinks.Clear();
+        formerLabels.Clear();
+        places.Clear();
         treeSeeds.Clear();
         reorder = false;
+        arranged = false;
         allChildren = null;
         if (WaitForRoutes)
         {
@@ -156,25 +186,14 @@ internal sealed class SnapshotEditor
     public void AddWithRoute(DiagramLink link)
     {
         Changes.Targets.Add(link.Id);
-        if ((link.Route.Length >= 2) &&
-            (elements.GetValueOrDefault(link.Source.ElementId) is DiagramBox sourceBox) &&
-            (elements.GetValueOrDefault(link.Target.ElementId) is DiagramBox targetBox))
+        if ((link.Route.Length < 2) || !HasEnds(link))
         {
-            if (IsTreeLink(link))
-            {
-                Add(link with { RouteState = DiagramRouteState.Routed, RouteError = null }, false);
-                return;
-            }
-
-            var (start, end) = AnchorsOf(link, sourceBox, targetBox);
-            if (Near(start.Position, link.Route[0]) && Near(end.Position, link.Route[^1]))
-            {
-                Add(link with { RouteState = DiagramRouteState.Routed, RouteError = null }, false);
-                return;
-            }
+            Add(link, true);
+            return;
         }
 
-        Add(link, true);
+        (providedRoutes ??= new Dictionary<string, ImmutableArray<DiagramPoint>>(StringComparer.Ordinal))[link.Id] = link.Route;
+        Add(link with { RouteState = DiagramRouteState.Routed, RouteError = null }, false);
     }
 
     public void Resize(string id, DiagramRect bounds)
@@ -199,19 +218,34 @@ internal sealed class SnapshotEditor
             return;
         }
 
-        var width = Math.Max(size.Width, type.MinSize?.Width ?? 0);
-        var height = Math.Max(size.Height, type.MinSize?.Height ?? 0);
-        var bounds = node.Bounds;
-        if (Near(bounds.Width, width) && Near(bounds.Height, height))
+        var content = new DiagramSize(Math.Max(size.Width, type.MinSize?.Width ?? 0), Math.Max(size.Height, type.MinSize?.Height ?? 0));
+        Contents?.Set(node, content);
+        if (!IsFitted(node, content))
         {
-            return;
+            Replace(node with { Bounds = Around(node.Bounds, content) });
         }
-
-        Replace(node with { Bounds = new DiagramRect(bounds.X + ((bounds.Width - width) / 2), bounds.Y + ((bounds.Height - height) / 2), width, height) });
     }
 
-    public void ApplyLayout(List<(string Id, DiagramRect Bounds)> boxes, Dictionary<string, ImmutableArray<DiagramPoint>> routes)
+    public bool FitLabel(string id, string slot, DiagramSize size)
     {
+        if ((elements.GetValueOrDefault(id) is not DiagramBox box) || (index.FindBoxType(box) is not { } type) ||
+            !type.Slots.Any(x => OutsideLabels.Contains(x) && String.Equals(x.Name, slot, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        Replace(box with { LabelSizes = OutsideLabels.IsSize(size) ? box.LabelSizes.SetItem(slot, size) : box.LabelSizes.Remove(slot) });
+        return true;
+    }
+
+    public void ApplyLayout(List<(string Id, DiagramRect Bounds)> boxes, Dictionary<string, ImmutableArray<DiagramPoint>> routes, string? groupId)
+    {
+        arranged = true;
+        if (elements.GetValueOrDefault(groupId ?? string.Empty) is DiagramBox group)
+        {
+            places.Add(group.Id, index.ShownBounds(group));
+        }
+
         foreach (var (id, bounds) in boxes)
         {
             if ((elements.GetValueOrDefault(id) is DiagramBox box) && !Near(box.Bounds, bounds))
@@ -304,20 +338,21 @@ internal sealed class SnapshotEditor
         }
     }
 
-    private bool SameRoute(DiagramLink current, DiagramLink routed, DiagramSnapshot routing) =>
-        (current.Source == routed.Source) && (current.Target == routed.Target) && String.Equals(current.Type, routed.Type, StringComparison.Ordinal) &&
-        (LinkRouting.FormOf(index.FindLinkType(current.Type), current.Look) == LinkRouting.FormOf(index.FindLinkType(routed.Type), routed.Look)) &&
-        SameEnd(current.Source.ElementId, routing) && SameEnd(current.Target.ElementId, routing);
+    private bool SameRoute(DiagramLink current, DiagramLink routed, DiagramSnapshot routing)
+    {
+        var ends = ShownEnds(current);
+        return (current.Source == routed.Source) && (current.Target == routed.Target) && String.Equals(current.Type, routed.Type, StringComparison.Ordinal) &&
+            (FormOf(current) == FormOf(routed)) && (ends == routing.TreesOf(index).ShownEnds(routed)) &&
+            SameEnd(ends.Source.ElementId, routing) && SameEnd(ends.Target.ElementId, routing);
+    }
 
     private bool SameEnd(string id, DiagramSnapshot routing) =>
         (elements.GetValueOrDefault(id) is { } mine) && (routing.Find(id) is { } theirs) && SnapshotContent.Same(mine, theirs);
 
     private bool Avoids(DiagramLink link)
     {
-        var sourceBox = (DiagramBox)elements[link.Source.ElementId];
-        var targetBox = (DiagramBox)elements[link.Target.ElementId];
-        var margin = index.FindLinkType(link.Type)?.ObstacleMargin ?? LinkRouting.DefaultObstacleMargin;
-        return OrthogonalRouter.Avoids(link.Route, Obstacles, sourceBox.Id, targetBox.Id, margin, sourceBox.Bounds, targetBox.Bounds);
+        var (start, end, type, _) = Ends(link);
+        return LinkRouting.Avoids(link.Route, start, end, type, Obstacles, link.Source.ElementId, link.Target.ElementId);
     }
 
     public void CompleteRoute(PendingRoute route, Task<DiagramRouteResult> task)
@@ -387,37 +422,50 @@ internal sealed class SnapshotEditor
         {
             case DiagramGroup group:
                 ValidateBox(group);
-                elements[group.Id] = group;
-                groups.Add(group);
-                TreesChanged();
+                Insert(group);
+                BoxAdded(group);
                 reorder |= group.ParentId is not null;
-                touched.Add(group.Id);
                 break;
             case DiagramNode node:
                 ValidateBox(node);
-                elements[node.Id] = node;
-                nodes.Add(node);
-                TreesChanged();
-                NodesChanged();
-                touched.Add(node.Id);
+                Insert(node);
+                BoxAdded(node);
                 dirty.Add(node.Bounds);
                 break;
             case DiagramLink link:
                 ValidateLink(link);
-                var routed = route && !SkipRoutes ? Track(RouteOf(link)) : link;
-                elements[routed.Id] = routed;
-                links.Add(routed);
+                Insert(route && !SkipRoutes ? Track(RouteOf(link)) : link);
                 LinkChanged(null, link);
                 break;
             case DiagramSharedItem item:
-                elements[item.Id] = item;
-                sharedItems.Add(item);
+                Insert(item);
                 break;
             default:
                 throw new DiagramException($"The element '{element.Id}' is not supported.");
         }
 
         Changes.MarkAdded(element.Id);
+    }
+
+    private void Insert(DiagramElement element)
+    {
+        elements[element.Id] = element;
+        switch (element)
+        {
+            case DiagramNode node:
+                nodes.Add(node);
+                NodesChanged();
+                break;
+            case DiagramGroup group:
+                groups.Add(group);
+                break;
+            case DiagramLink link:
+                links.Add(link);
+                break;
+            case DiagramSharedItem item:
+                sharedItems.Add(item);
+                break;
+        }
     }
 
     public void Delete(IEnumerable<string> ids)
@@ -485,22 +533,33 @@ internal sealed class SnapshotEditor
                 var boxParts = BoxParts(before, box);
                 Put(box);
                 Changes.MarkUpdated(box.Id, boxParts);
-                if ((boxParts & DiagramChangeParts.Collapsed) != 0)
+                if (((boxParts & DiagramChangeParts.Collapsed) != 0) || (index.IsFolded(before) != index.IsFolded(box)) || (index.TreeArrangementOf(before) != index.TreeArrangementOf(box)))
                 {
                     TreesChanged(box.Id);
                 }
-                else if ((boxParts & DiagramChangeParts.Parent) != 0)
+                else if (((boxParts & DiagramChangeParts.Parent) != 0) || (IsAttached(before) != IsAttached(box)))
                 {
                     TreesChanged();
                 }
 
-                if (((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size | DiagramChangeParts.Parent | DiagramChangeParts.Members)) != 0) || ((box is DiagramGroup) && !String.Equals(before.Type, box.Type, StringComparison.Ordinal)))
+                if ((boxParts & DiagramChangeParts.Parent) != 0)
+                {
+                    OpenParent(box);
+                }
+
+                var reshaped = index.ShownBounds(before) != index.ShownBounds(box);
+                if (reshaped || ((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size | DiagramChangeParts.Parent | DiagramChangeParts.Members)) != 0) || ((box is DiagramGroup) && !String.Equals(before.Type, box.Type, StringComparison.Ordinal)))
                 {
                     touched.Add(box.Id);
                     if (before.ParentId is { } formerParent)
                     {
                         touched.Add(formerParent);
                     }
+                }
+
+                if ((box is DiagramGroup) && !String.Equals(before.Type, box.Type, StringComparison.Ordinal))
+                {
+                    touched.UnionWith(ChildrenMap().GetValueOrDefault(box.Id, []));
                 }
 
                 reorder |= (box is DiagramGroup) && ((boxParts & DiagramChangeParts.Parent) != 0);
@@ -510,8 +569,14 @@ internal sealed class SnapshotEditor
                     dirty.Add(box.Bounds);
                 }
 
+                var labels = index.LabelsOf(before);
+                if (!labels.SequenceEqual(index.LabelsOf(box)))
+                {
+                    formerLabels.TryAdd(box.Id, labels);
+                }
+
                 RemoveLinksToLostPorts(before, box);
-                if (((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size)) != 0) || !index.PortsOf(before).SequenceEqual(index.PortsOf(box)))
+                if (reshaped || ((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size)) != 0) || (index.ShapeOf(before) != index.ShapeOf(box)) || (index.OutlineOf(before) != index.OutlineOf(box)) || !index.PortsOf(before).SequenceEqual(index.PortsOf(box)))
                 {
                     rerouted.Add(box.Id);
                 }
@@ -521,9 +586,8 @@ internal sealed class SnapshotEditor
                 ValidateLink(link);
                 var old = (DiagramLink)current;
                 var linkParts = LinkParts(old, link);
-                var linkType = index.FindLinkType(link.Type);
                 var connects = ((linkParts & DiagramChangeParts.Ends) != 0) || !String.Equals(old.Type, link.Type, StringComparison.Ordinal);
-                var reroute = connects || (LinkRouting.FormOf(linkType, old.Look) != LinkRouting.FormOf(linkType, link.Look)) || !link.Route.All(IsInRouteRange);
+                var reroute = connects || (FormOf(old) != FormOf(link)) || !link.Route.All(IsInRouteRange);
                 Put(reroute ? Track(RouteOf(link)) : link);
                 if (connects)
                 {
@@ -756,6 +820,8 @@ internal sealed class SnapshotEditor
             }
 
             Put(moved);
+            TreesChanged();
+            OpenParent(moved);
             Changes.MarkUpdated(id, DiagramChangeParts.Parent);
             Changes.Targets.Add(id);
             touched.Add(id);
@@ -817,7 +883,7 @@ internal sealed class SnapshotEditor
             parts |= DiagramChangeParts.Parent;
         }
 
-        if (!String.Equals(before.Label, after.Label, StringComparison.Ordinal) || !SnapshotContent.SameTexts(before.Texts, after.Texts))
+        if (!String.Equals(before.Label, after.Label, StringComparison.Ordinal) || !SnapshotContent.SameTexts(before.Texts, after.Texts) || !SnapshotContent.SameEntries(before.LabelSizes, after.LabelSizes))
         {
             parts |= DiagramChangeParts.Label;
         }
@@ -863,7 +929,7 @@ internal sealed class SnapshotEditor
             parts |= DiagramChangeParts.Route;
         }
 
-        if (!String.Equals(before.Label, after.Label, StringComparison.Ordinal) || !SnapshotContent.SameTexts(before.Texts, after.Texts) || !SnapshotContent.SamePositions(before.LabelPositions, after.LabelPositions))
+        if (!String.Equals(before.Label, after.Label, StringComparison.Ordinal) || !SnapshotContent.SameTexts(before.Texts, after.Texts) || !SnapshotContent.SameEntries(before.LabelPositions, after.LabelPositions))
         {
             parts |= DiagramChangeParts.Label;
         }
@@ -921,21 +987,20 @@ internal sealed class SnapshotEditor
         return new DiagramRect(left, top, Math.Max(first.Right, second.Right) - left, Math.Max(first.Bottom, second.Bottom) - top);
     }
 
-    private DiagramRect? ContentOf(List<string> ids)
+    private DiagramRect? ContentOf(IEnumerable<DiagramBox> boxes)
     {
         var left = Double.PositiveInfinity;
         var top = Double.PositiveInfinity;
         var right = Double.NegativeInfinity;
         var bottom = Double.NegativeInfinity;
-        foreach (var id in ids)
+        foreach (var box in boxes)
         {
-            var box = (DiagramBox)elements[id];
             if (box is DiagramNode { Attachment: not null })
             {
                 continue;
             }
 
-            var rect = box.Bounds;
+            var rect = index.ShownBounds(box);
             left = Math.Min(left, rect.X);
             top = Math.Min(top, rect.Y);
             right = Math.Max(right, rect.Right);
@@ -1009,6 +1074,11 @@ internal sealed class SnapshotEditor
             }
         }
 
+        RemoveItems(targets);
+    }
+
+    private void RemoveItems(HashSet<string> targets)
+    {
         if (nodes.RemoveAll(x => targets.Contains(x.Id)) > 0)
         {
             NodesChanged();
@@ -1132,9 +1202,17 @@ internal sealed class SnapshotEditor
 
     private void CheckCycle(DiagramBox box)
     {
-        if (SkipCycleCheck || (box.ParentId is not { } parentId))
+        if (!SkipCycleCheck && HasCycle(box))
         {
-            return;
+            throw new DiagramException($"The parents of '{box.Id}' form a cycle.");
+        }
+    }
+
+    private bool HasCycle(DiagramBox box)
+    {
+        if (box.ParentId is not { } parentId)
+        {
+            return false;
         }
 
         if ((sharedAbove is not { } shared) || !String.Equals(shared.ParentId, parentId, StringComparison.Ordinal))
@@ -1143,10 +1221,7 @@ internal sealed class SnapshotEditor
             sharedAbove = shared;
         }
 
-        if (shared.Above.Contains(box.Id))
-        {
-            throw new DiagramException($"The parents of '{box.Id}' form a cycle.");
-        }
+        return shared.Above.Contains(box.Id);
     }
 
     private HashSet<string> Above(string parentId)
@@ -1293,6 +1368,11 @@ internal sealed class SnapshotEditor
     private static bool SameRequest(DiagramRouteRequest x, DiagramRouteRequest y) =>
         (x.Source == y.Source) && (x.Target == y.Target) && ReferenceEquals(x.LinkType, y.LinkType) && (x.Form == y.Form) && x.Obstacles.SequenceEqual(y.Obstacles);
 
+    private static bool Meets(ImmutableArray<DiagramPoint> route, (LinkAnchor Start, LinkAnchor End) ends) =>
+        (route.Length >= 2) && Near(ends.Start.Position, route[0]) && Near(ends.End.Position, route[^1]);
+
+    private DiagramLineForm FormOf(DiagramLink link) => LinkRouting.FormOf(index.FindLinkType(link.Type), link.Look);
+
     private DiagramLink Track((DiagramLink Link, PendingRoute? Pending) routed)
     {
         if (routed.Pending is { } pending)
@@ -1303,57 +1383,80 @@ internal sealed class SnapshotEditor
         return routed.Link;
     }
 
-    private (LinkAnchor Start, LinkAnchor End) AnchorsOf(DiagramLink link, DiagramBox sourceBox, DiagramBox targetBox) =>
-        AnchorsOf(link, sourceBox, targetBox, IsTreeLink(link) && (!treesEdited || (currentTrees is not null)) ? TreeLayoutOf(link, Trees()) : null);
+    private bool HasEnds(DiagramLink link) =>
+        (elements.GetValueOrDefault(link.Source.ElementId) is DiagramBox) && (elements.GetValueOrDefault(link.Target.ElementId) is DiagramBox);
 
-    private (LinkAnchor Start, LinkAnchor End) AnchorsOf(DiagramLink link, DiagramBox sourceBox, DiagramBox targetBox, IDiagramTreeLayout? tree) =>
-        LinkRouting.Anchors(sourceBox.Bounds, index.FindPort(sourceBox, link.Source.PortId), targetBox.Bounds, index.FindPort(targetBox, link.Target.PortId), tree);
+    private (DiagramLinkEnd Source, DiagramLinkEnd Target) ShownEnds(DiagramLink link) =>
+        index.HasCollapsibleGroups && (!treesEdited || (currentTrees is not null)) ? Trees().ShownEnds(link) : (link.Source, link.Target);
+
+    private (LinkAnchor Start, LinkAnchor End) AnchorsOf(DiagramLink link)
+    {
+        var (start, end) = ShownEnds(link);
+        return AnchorsOf(link, EndOf(start), EndOf(end), TreeLayoutOf(link));
+    }
+
+    private (LinkAnchor Start, LinkAnchor End) AnchorsOf(DiagramLink link, LinkEndBox start, LinkEndBox end, IDiagramTreeLayout? tree) =>
+        LinkEnds.Anchors(start, end, FormOf(link), index.Schema.GridSize, tree);
+
+    private LinkEndBox EndOf(DiagramLinkEnd end) => index.EndOf((DiagramBox)elements[end.ElementId], end.PortId);
+
+    private LinkEndBox FormerEndOf(DiagramLinkEnd end) =>
+        formerLabels.TryGetValue(end.ElementId, out var labels) ? EndOf(end) with { Labels = labels } : EndOf(end);
+
+    private bool EndsMove(DiagramLink link)
+    {
+        var (start, end) = ShownEnds(link);
+        return rerouted.Contains(start.ElementId) || rerouted.Contains(end.ElementId) ||
+            ((formerLabels.ContainsKey(start.ElementId) || formerLabels.ContainsKey(end.ElementId)) &&
+                (AnchorsOf(link) != AnchorsOf(link, FormerEndOf(start), FormerEndOf(end), TreeLayoutOf(link))));
+    }
+
+    private IDiagramTreeLayout? TreeLayoutOf(DiagramLink link) =>
+        IsTreeLink(link) && (!treesEdited || (currentTrees is not null)) ? TreeLayoutOf(link, Trees()) : null;
 
     private IDiagramTreeLayout? TreeLayoutOf(DiagramLink link, TreeIndex trees) =>
+        (trees.HoldersOf(link) == (null, null)) &&
         String.Equals(trees.ParentLinkOf(link.Target.ElementId), link.Id, StringComparison.Ordinal) &&
-        (elements.GetValueOrDefault(trees.RootOf(link.Target.ElementId)) is DiagramNode { Attachment: null } root) &&
-        (index.FindBoxType(root) is DiagramNodeType { TreeArrangement: { } layout })
-            ? layout
+        (elements.GetValueOrDefault(trees.RootOf(link.Target.ElementId)) is DiagramBox root)
+            ? index.TreeArrangementOf(root)
             : null;
 
-    private void FindStaleTreeLinks()
+    private void FindStaleLinks()
     {
         var trees = Trees();
+        var former = source.TreesOf(index);
+        var folds = trees.HasHolders || former.HasHolders;
+        if (!folds && !index.HasTreeLinks)
+        {
+            return;
+        }
+
         foreach (var link in links.Items)
         {
-            if (!IsTreeLink(link) || (link.Route.Length < 2) ||
-                (elements.GetValueOrDefault(link.Source.ElementId) is not DiagramBox sourceBox) ||
-                (elements.GetValueOrDefault(link.Target.ElementId) is not DiagramBox targetBox))
-            {
-                continue;
-            }
-
-            var (start, end) = AnchorsOf(link, sourceBox, targetBox, TreeLayoutOf(link, trees));
-            if (!Near(start.Position, link.Route[0]) || !Near(end.Position, link.Route[^1]))
+            if ((folds && (source.Find(link.Id) is DiagramLink before) && (former.HoldersOf(before) != trees.HoldersOf(link))) ||
+                ((IsTreeLink(link) || (folds && Changes.HasNewRoute(link.Id))) && (link.Route.Length >= 2) && HasEnds(link) && !Meets(link.Route, AnchorsOf(link))))
             {
                 staleLinks.Add(link.Id);
             }
         }
     }
 
-    private (LinkAnchor Start, LinkAnchor End, DiagramBox Source, DiagramBox Target, DiagramLinkType? Type, DiagramLineForm Form) Ends(DiagramLink link)
+    private (LinkAnchor Start, LinkAnchor End, DiagramLinkType? Type, DiagramLineForm Form) Ends(DiagramLink link)
     {
-        var sourceBox = (DiagramBox)elements[link.Source.ElementId];
-        var targetBox = (DiagramBox)elements[link.Target.ElementId];
         var type = index.FindLinkType(link.Type);
-        var (start, end) = AnchorsOf(link, sourceBox, targetBox);
-        return (start, end, sourceBox, targetBox, type, LinkRouting.FormOf(type, link.Look));
+        var (start, end) = AnchorsOf(link);
+        return (start, end, type, LinkRouting.FormOf(type, link.Look));
     }
 
-    private (LinkAnchor Start, LinkAnchor End, DiagramBox Source, DiagramBox Target, DiagramLinkType? Type, DiagramLineForm Form, IDiagramRouter? Router, ImmutableArray<DiagramPoint> Simple, DiagramRouteRequest? Request) Prepare(DiagramLink link)
+    private (LinkAnchor Start, LinkAnchor End, DiagramLinkType? Type, DiagramLineForm Form, IDiagramRouter? Router, ImmutableArray<DiagramPoint> Simple, DiagramRouteRequest? Request) Prepare(DiagramLink link)
     {
-        var (start, end, sourceBox, targetBox, type, form) = Ends(link);
+        var (start, end, type, form) = Ends(link);
         var router = type?.Router ?? index.Schema.Router;
         DiagramRouteRequest? request = null;
         if ((router is not null) && !SkipAppRouter)
         {
             var obstacleList = new List<DiagramRect>();
-            Obstacles.All(sourceBox.Id, targetBox.Id, obstacleList);
+            Obstacles.All(link.Source.ElementId, link.Target.ElementId, obstacleList);
             request = new DiagramRouteRequest
             {
                 Source = new DiagramRouteEnd { Position = start.Position, Direction = start.Side },
@@ -1365,7 +1468,7 @@ internal sealed class SnapshotEditor
             };
         }
 
-        return (start, end, sourceBox, targetBox, type, form, router, LinkRouting.Simple(start, end, type, form, index.Schema.GridSize), request);
+        return (start, end, type, form, router, LinkRouting.Simple(start, end, type, form, index.Schema.GridSize), request);
     }
 
     private (DiagramLink Link, PendingRoute? Pending) RouteOf(DiagramLink link, bool force = false)
@@ -1381,29 +1484,18 @@ internal sealed class SnapshotEditor
             var type = prepared.Type;
             if (!force && (Budget is { Exceeded: true }) && (prepared.Form == DiagramLineForm.Orthogonal))
             {
-                var clear = OrthogonalRouter.Clear(
-                    prepared.Start,
-                    prepared.End,
-                    type?.StubLength ?? LinkRouting.DefaultStubLength,
-                    type?.ObstacleMargin ?? LinkRouting.DefaultObstacleMargin,
-                    Obstacles,
-                    prepared.Source.Id,
-                    prepared.Target.Id,
-                    prepared.Source.Bounds,
-                    prepared.Target.Bounds,
-                    index.Schema.GridSize);
-                if (clear is null)
+                if (LinkRouting.Clear(prepared.Start, prepared.End, type, Obstacles, link.Source.ElementId, link.Target.ElementId, index.Schema.GridSize) is not { } clear)
                 {
                     deferred.Add(link.Id);
                     return (link with { Route = prepared.Simple, RouteState = DiagramRouteState.Provisional, RouteError = null }, null);
                 }
 
                 deferred.Remove(link.Id);
-                return (link with { Route = clear.Value, RouteState = DiagramRouteState.Routed, RouteError = null }, null);
+                return (link with { Route = clear, RouteState = DiagramRouteState.Routed, RouteError = null }, null);
             }
 
             deferred.Remove(link.Id);
-            var route = LinkRouting.Route(prepared.Start, prepared.End, type, prepared.Form, Obstacles, prepared.Source, prepared.Target, index.Schema.GridSize);
+            var route = LinkRouting.Route(prepared.Start, prepared.End, type, prepared.Form, Obstacles, link.Source.ElementId, link.Target.ElementId, index.Schema.GridSize);
             return (link with { Route = route, RouteState = DiagramRouteState.Routed, RouteError = null }, null);
         }
 
@@ -1435,15 +1527,46 @@ internal sealed class SnapshotEditor
 
     private DiagramLink Deferred(DiagramLink link)
     {
-        var (start, end, _, _, type, form) = Ends(link);
-        return (link.Route.Length >= 2) && Near(start.Position, link.Route[0]) && Near(end.Position, link.Route[^1]) && ((form != DiagramLineForm.Orthogonal) || Avoids(link))
-            ? link
-            : link with { Route = LinkRouting.Simple(start, end, type, form, index.Schema.GridSize), RouteState = DiagramRouteState.Provisional, RouteError = null };
+        if (Fits(link))
+        {
+            return link;
+        }
+
+        var (start, end, type, form) = Ends(link);
+        return link with { Route = LinkRouting.Simple(start, end, type, form, index.Schema.GridSize), RouteState = DiagramRouteState.Provisional, RouteError = null };
+    }
+
+    private bool Fits(DiagramLink link) =>
+        Meets(link.Route, AnchorsOf(link)) && ((FormOf(link) != DiagramLineForm.Orthogonal) || Avoids(link));
+
+    private bool Carry(DiagramLink link)
+    {
+        if (link.Route.Length < 2)
+        {
+            return false;
+        }
+
+        var ends = AnchorsOf(link);
+        var start = ends.Start.Position;
+        var (x, y) = (start.X - link.Route[0].X, start.Y - link.Route[0].Y);
+        ImmutableArray<DiagramPoint> route = [.. link.Route.Select(point => new DiagramPoint(point.X + x, point.Y + y))];
+        if (!Meets(route, ends) || !route.All(IsInRouteRange))
+        {
+            return false;
+        }
+
+        if (!route.SequenceEqual(link.Route))
+        {
+            Put(link with { Route = route });
+            Changes.MarkUpdated(link.Id, DiagramChangeParts.Route);
+        }
+
+        return true;
     }
 
     private void RerouteLinks()
     {
-        if ((rerouted.Count == 0) && (dirty.Count == 0) && (staleLinks.Count == 0))
+        if ((rerouted.Count == 0) && (dirty.Count == 0) && (staleLinks.Count == 0) && (formerLabels.Count == 0) && (providedRoutes is null))
         {
             return;
         }
@@ -1461,17 +1584,31 @@ internal sealed class SnapshotEditor
             reach = new DiagramRect(dirtyArea.X - margin, dirtyArea.Y - margin, dirtyArea.Width + (margin * 2), dirtyArea.Height + (margin * 2));
         }
 
+        var trees = Trees();
+        var former = source.TreesOf(index);
         foreach (var link in links.Items.ToArray())
         {
-            if ((providedRoutes is not null) && providedRoutes.TryGetValue(link.Id, out var provided) && TakeRoute(link, provided))
+            ImmutableArray<DiagramPoint> provided = default;
+            if ((providedRoutes is not null) && providedRoutes.TryGetValue(link.Id, out provided) && TakeRoute(link, provided))
             {
                 continue;
             }
 
-            if (!rerouted.Contains(link.Source.ElementId) && !rerouted.Contains(link.Target.ElementId) && !staleLinks.Contains(link.Id) &&
-                ((reach is not { } area) || !OverlapsRoute(link.Route, area) || !CrossesDirty(link)))
+            if (!staleLinks.Contains(link.Id) && (provided.IsDefault || (link.Route != provided)))
             {
-                continue;
+                var hidden = trees.IsHidden(link.Id);
+                if (EndsMove(link))
+                {
+                    if (hidden && Carry(link))
+                    {
+                        continue;
+                    }
+                }
+                else if (hidden || (reach is not { } area) || !OverlapsRoute(link.Route, area) ||
+                    (former.IsHidden(link.Id) ? (link.RouteState == DiagramRouteState.Routed) && Fits(link) : !CrossesDirty(link)))
+                {
+                    continue;
+                }
             }
 
             Reroute(link, false);
@@ -1482,15 +1619,7 @@ internal sealed class SnapshotEditor
 
     private bool TakeRoute(DiagramLink link, ImmutableArray<DiagramPoint> route)
     {
-        if ((route.Length < 2) || !route.All(IsInRouteRange) ||
-            (elements.GetValueOrDefault(link.Source.ElementId) is not DiagramBox sourceBox) ||
-            (elements.GetValueOrDefault(link.Target.ElementId) is not DiagramBox targetBox))
-        {
-            return false;
-        }
-
-        var (start, end) = AnchorsOf(link, sourceBox, targetBox);
-        if (!Near(start.Position, route[0]) || !Near(end.Position, route[^1]))
+        if ((route.Length < 2) || !route.All(IsInRouteRange) || !HasEnds(link) || !Meets(route, AnchorsOf(link)))
         {
             return false;
         }
@@ -1559,7 +1688,7 @@ internal sealed class SnapshotEditor
 
     private void TreesChanged(params ReadOnlySpan<string> ids)
     {
-        if (!index.HasTreeLinks)
+        if (!index.CanHide)
         {
             return;
         }
@@ -1572,9 +1701,28 @@ internal sealed class SnapshotEditor
         }
     }
 
+    private void BoxAdded(DiagramBox box)
+    {
+        if (box.Collapsed || HasCollapsed())
+        {
+            TreesChanged();
+        }
+
+        OpenParent(box);
+        touched.Add(box.Id);
+    }
+
+    private void OpenParent(DiagramBox box)
+    {
+        if ((box.ParentId is { } parentId) && (elements.GetValueOrDefault(parentId) is DiagramGroup parent) && index.IsFolded(parent))
+        {
+            newParents.Add(parentId);
+        }
+    }
+
     private void LinkChanged(DiagramLink? before, DiagramLink after)
     {
-        if (!index.HasTreeLinks)
+        if (!IsTreeLink(after) && ((before is null) || !IsTreeLink(before)) && !HasCollapsed())
         {
             return;
         }
@@ -1593,6 +1741,8 @@ internal sealed class SnapshotEditor
             newParents.Add(after.Source.ElementId);
         }
     }
+
+    private bool HasCollapsed() => index.CanHide && ((treesEdited && (currentTrees is null)) || Trees().HasCollapsed);
 
     private TreeIndex Trees()
     {
@@ -1614,7 +1764,7 @@ internal sealed class SnapshotEditor
 
     private IReadOnlyList<DiagramNode> VisibleNodes()
     {
-        if (!index.HasTreeLinks)
+        if (!index.CanHide)
         {
             return nodes.Items;
         }
@@ -1639,17 +1789,17 @@ internal sealed class SnapshotEditor
                 Put(box with { Collapsed = false });
                 Changes.MarkUpdated(id, DiagramChangeParts.Collapsed);
                 TreesChanged(id);
+                if (index.IsFolded(box))
+                {
+                    touched.Add(id);
+                    rerouted.Add(id);
+                }
             }
         }
     }
 
-    private void ArrangeTrees()
+    private void ArrangeTrees(IEnumerable<string> seeds)
     {
-        if ((treeSeeds.Count == 0) && (touched.Count == 0))
-        {
-            return;
-        }
-
         var trees = Trees();
         if (!trees.HasTrees)
         {
@@ -1658,7 +1808,7 @@ internal sealed class SnapshotEditor
 
         var roots = new List<(DiagramNode Root, IDiagramTreeLayout Layout)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var id in treeSeeds.Concat(touched))
+        foreach (var id in seeds)
         {
             if (!elements.ContainsKey(id))
             {
@@ -1666,8 +1816,7 @@ internal sealed class SnapshotEditor
             }
 
             var rootId = trees.RootOf(id);
-            if (seen.Add(rootId) && trees.HasChildren(rootId) && (elements.GetValueOrDefault(rootId) is DiagramNode { Attachment: null } root) &&
-                (index.FindBoxType(root) is DiagramNodeType { TreeArrangement: { } layout }))
+            if (seen.Add(rootId) && trees.HasChildren(rootId) && (elements.GetValueOrDefault(rootId) is DiagramNode root) && (index.TreeArrangementOf(root) is { } layout))
             {
                 roots.Add((root, layout));
             }
@@ -1689,7 +1838,7 @@ internal sealed class SnapshotEditor
             var id = members[i].Id;
             foreach (var child in trees.ChildrenOf(id))
             {
-                if (!trees.IsHidden(child) && String.Equals(trees.ParentOf(child), id, StringComparison.Ordinal) && reached.Add(child) &&
+                if (!trees.IsInClosedBranch(child) && String.Equals(trees.ParentOf(child), id, StringComparison.Ordinal) && reached.Add(child) &&
                     (elements.GetValueOrDefault(child) is DiagramBox box))
                 {
                     members.Add(box);
@@ -1704,13 +1853,14 @@ internal sealed class SnapshotEditor
         }
 
         var entries = new LevelNode[members.Count];
+        var formers = new LevelNode[members.Count];
         for (var i = 0; i < members.Count; i++)
         {
-            var bounds = members[i].Bounds;
-            entries[i] = new LevelNode(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            entries[i] = LevelNode.Of(index.ShownBounds(members[i]));
+            formers[i] = LevelNode.Of(TakePlace(members[i]));
         }
 
-        var positions = layout.Place(entries, [.. parents]);
+        var positions = layout.Place(entries, formers, [.. parents]);
         var done = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 1; i < members.Count; i++)
         {
@@ -1731,6 +1881,26 @@ internal sealed class SnapshotEditor
             }
         }
     }
+
+    private DiagramRect PlaceOf(DiagramBox box)
+    {
+        if (places.TryGetValue(box.Id, out var place))
+        {
+            return place;
+        }
+
+        return index.ShownBounds(!arranged && (source.Find(box.Id) is DiagramBox before) && KeepsCorner(before.Bounds, box.Bounds) ? before : box);
+    }
+
+    private DiagramRect TakePlace(DiagramBox box)
+    {
+        var place = PlaceOf(box);
+        places.Remove(box.Id);
+        return place;
+    }
+
+    private static bool KeepsCorner(DiagramRect before, DiagramRect after) =>
+        (Near(before.X, after.X) || Near(before.Right, after.Right)) && (Near(before.Y, after.Y) || Near(before.Bottom, after.Bottom));
 
     private void UpdateHidden()
     {
@@ -1781,7 +1951,7 @@ internal sealed class SnapshotEditor
         return false;
     }
 
-    private void ResizeGroups()
+    private HashSet<string> ResizeGroups()
     {
         var tree = new HashSet<string>(StringComparer.Ordinal);
         var walked = new HashSet<string>(StringComparer.Ordinal);
@@ -1824,7 +1994,7 @@ internal sealed class SnapshotEditor
                     ArrangeChildren(group, padding, arrangement, members);
                 }
 
-                var content = children.TryGetValue(id, out var list) ? ContentOf(list) : null;
+                var content = ContentOf(BoxesOf(children, id));
                 DiagramRect bounds;
                 if (type?.Sizing == DiagramSizing.Content)
                 {
@@ -1843,26 +2013,8 @@ internal sealed class SnapshotEditor
             }
         }
 
-        var overlays = new List<DiagramGroup>();
-        foreach (var group in groups.Items)
-        {
-            if ((group.Kind == DiagramGroupKind.Overlay) && (touched.Contains(group.Id) || group.MemberIds.Any(x => touched.Contains(x) || resized.Contains(x))))
-            {
-                overlays.Add(group);
-            }
-        }
-
-        foreach (var group in overlays)
-        {
-            var members = group.MemberIds.Select(elements.GetValueOrDefault).OfType<DiagramBox>().Select(static x => x.Bounds).ToList();
-            var padding = (index.FindBoxType(group) as DiagramGroupType)?.Padding ?? DefaultPadding;
-            if ((members.Count > 0) && FitGroup(group, Expand(Union(members), padding)))
-            {
-                resized.Add(group.Id);
-            }
-        }
-
         rerouted.UnionWith(resized);
+        return resized;
 
         int Depth(string id)
         {
@@ -1891,6 +2043,29 @@ internal sealed class SnapshotEditor
         }
     }
 
+    private void ResizeOverlays()
+    {
+        var trees = Trees();
+        var former = shownTrees ?? source.TreesOf(index);
+        var overlays = groups.Items.Where(x => (x.Kind == DiagramGroupKind.Overlay) && (touched.Contains(x.Id) || x.MemberIds.Any(Moves))).ToArray();
+        foreach (var group in overlays)
+        {
+            var members = group.MemberIds.Select(x => elements.GetValueOrDefault(trees.HolderOf(x) ?? x)).OfType<DiagramBox>().Select(index.ShownBounds).ToList();
+            var padding = (index.FindBoxType(group) as DiagramGroupType)?.Padding ?? DefaultPadding;
+            if ((members.Count > 0) && FitGroup(group, Expand(Union(members), padding)))
+            {
+                rerouted.Add(group.Id);
+            }
+        }
+
+        bool Moves(string id)
+        {
+            var holder = trees.HolderOf(id);
+            var shown = holder ?? id;
+            return touched.Contains(shown) || rerouted.Contains(shown) || !String.Equals(holder, former.HolderOf(id), StringComparison.Ordinal);
+        }
+    }
+
     private void ArrangeChildren(DiagramGroup group, DiagramThickness padding, DiagramStackLayout arrangement, List<string> members)
     {
         var boxes = new List<DiagramBox>(members.Count);
@@ -1908,24 +2083,48 @@ internal sealed class SnapshotEditor
         }
 
         var entries = new LevelNode[boxes.Count];
-        var stretch = arrangement.Alignment == DiagramStackAlignment.Stretch;
+        var formers = new LevelNode[boxes.Count];
+        var settled = new bool[boxes.Count];
         var horizontal = arrangement.Direction == DiagramStackDirection.Horizontal;
-        var resized = stretch ? new bool[boxes.Count] : null;
-        var least = stretch ? new double[boxes.Count] : null;
+        var (resized, least) = arrangement.Alignment == DiagramStackAlignment.Stretch ? (new bool[boxes.Count], new double[boxes.Count]) : (null, null);
         for (var i = 0; i < boxes.Count; i++)
         {
             var box = boxes[i];
-            var bounds = box.Bounds;
-            entries[i] = new LevelNode(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-            if ((resized is not null) && (least is not null))
+            var place = TakePlace(box);
+            entries[i] = LevelNode.Of(index.ShownBounds(box));
+            formers[i] = LevelNode.Of(place);
+            var before = (source.Find(box.Id) is DiagramBox other) && String.Equals(other.ParentId, group.Id, StringComparison.Ordinal) ? other : null;
+            settled[i] = !arranged && (before is not null) && IsSettled(before, place, group);
+            if ((resized is null) || (least is null))
             {
-                resized[i] = (source.Find(box.Id) is DiagramBox before) && String.Equals(before.ParentId, group.Id, StringComparison.Ordinal) &&
-                    !Near(horizontal ? before.Bounds.Height : before.Bounds.Width, horizontal ? bounds.Height : bounds.Width);
-                least[i] = LeastAcross(box, horizontal);
+                continue;
+            }
+
+            least[i] = LeastAcross(box, horizontal, BoxesOf(allChildren ??= ChildrenMap(), box.Id));
+            if (ContentSizeOf(box) is { } size)
+            {
+                least[i] = Math.Max(least[i], horizontal ? size.Height : size.Width);
+                entries[i] = entries[i] with { Width = size.Width, Height = size.Height };
+                continue;
+            }
+
+            var across = horizontal ? box.Bounds.Height : box.Bounds.Width;
+            var content = index.FindBoxType(box) is DiagramGroupType { Sizing: DiagramSizing.Content };
+            if (content)
+            {
+                across = least[i];
+                entries[i] = horizontal ? entries[i] with { Height = across } : entries[i] with { Width = across };
+            }
+
+            if ((before is not null) && !restored && !(horizontal && index.IsFolded(box)))
+            {
+                var formerAcross = horizontal ? before.Bounds.Height : before.Bounds.Width;
+                resized[i] = !Near(across, formerAcross) && (!content || Near(formerAcross, LeastAcross(before, horizontal, source.TryGetChildren(box.Id, out var children) ? children : [])));
             }
         }
 
-        var placement = StackLayouter.Arrange(new LayoutLevel(entries, [], 0), arrangement, resized, least);
+        var level = new LayoutLevel(entries, [], 0) { Places = formers, Settled = settled.Contains(true) ? settled : null };
+        var placement = StackLayouter.Arrange(level, arrangement, resized, least);
         var left = group.Bounds.X + padding.Left;
         var top = group.Bounds.Y + padding.Top;
         for (var i = 0; i < boxes.Count; i++)
@@ -1937,31 +2136,84 @@ internal sealed class SnapshotEditor
                 Shift(box.Id, offset);
             }
 
-            if ((placement.Sizes is { } sizes) && (!Near(sizes[i].Width, box.Bounds.Width) || !Near(sizes[i].Height, box.Bounds.Height)))
+            if (placement.Sizes is not { } sizes)
+            {
+                continue;
+            }
+
+            var height = index.IsFolded(box) ? box.Bounds.Height : sizes[i].Height;
+            if (!Near(sizes[i].Width, box.Bounds.Width) || !Near(height, box.Bounds.Height))
             {
                 var current = (DiagramBox)elements[box.Id];
-                var stretched = current with { Bounds = current.Bounds with { Width = sizes[i].Width, Height = sizes[i].Height } };
-                Put(stretched);
-                Changes.MarkUpdated(box.Id, DiagramChangeParts.Size);
-                touched.Add(box.Id);
-                rerouted.Add(box.Id);
-                if (current is DiagramNode)
-                {
-                    dirty.Add(current.Bounds);
-                    dirty.Add(stretched.Bounds);
-                }
+                Reshape(current, current.Bounds with { Width = sizes[i].Width, Height = height });
             }
         }
     }
 
-    private double LeastAcross(DiagramBox box, bool horizontal)
+    private void Reshape(DiagramBox box, DiagramRect bounds)
     {
+        var reshaped = box with { Bounds = bounds };
+        Put(reshaped);
+        Changes.MarkUpdated(box.Id, BoxParts(box, reshaped));
+        touched.Add(box.Id);
+        rerouted.Add(box.Id);
+        if (box is DiagramNode)
+        {
+            dirty.Add(box.Bounds);
+            dirty.Add(bounds);
+        }
+    }
+
+    private DiagramSize? ContentSizeOf(DiagramBox box) => box is DiagramNode node ? Contents?.Find(node) : null;
+
+    private static bool IsFitted(DiagramNode node, DiagramSize content) => Near(node.Bounds.Width, content.Width) && Near(node.Bounds.Height, content.Height);
+
+    private static DiagramRect Around(DiagramRect bounds, DiagramSize size) =>
+        new(bounds.X + ((bounds.Width - size.Width) / 2), bounds.Y + ((bounds.Height - size.Height) / 2), size.Width, size.Height);
+
+    private void FitContents()
+    {
+        foreach (var id in touched.ToArray())
+        {
+            if ((elements.GetValueOrDefault(id) is DiagramNode node) && (ContentSizeOf(node) is { } content) && !IsFitted(node, content) && !IsStretched(node))
+            {
+                Reshape(node, Around(node.Bounds, content));
+            }
+        }
+    }
+
+    private bool IsStretched(DiagramNode node) =>
+        (node.Attachment is null) && (node.ParentId is { } parentId) && (elements.GetValueOrDefault(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree } parent) &&
+        (index.FindBoxType(parent) is DiagramGroupType { Arrangement.Alignment: DiagramStackAlignment.Stretch });
+
+    private bool IsSettled(DiagramBox before, DiagramRect place, DiagramGroup group)
+    {
+        var former = index.ShownBounds(before);
+        return Near(place, former) || ((source.Find(group.Id) is DiagramBox parent) && Near(place, former.Offset(OffsetOf(parent, group))));
+    }
+
+    private static DiagramPoint OffsetOf(DiagramBox before, DiagramBox after) => new(after.Bounds.X - before.Bounds.X, after.Bounds.Y - before.Bounds.Y);
+
+    private IEnumerable<DiagramBox> BoxesOf(Dictionary<string, List<string>> children, string id) =>
+        children.TryGetValue(id, out var ids) ? ids.Select(x => (DiagramBox)elements[x]) : [];
+
+    private double LeastAcross(DiagramBox box, bool horizontal, IEnumerable<DiagramBox> children)
+    {
+        if (horizontal && index.IsFolded(box))
+        {
+            return index.ShownBounds(box).Height;
+        }
+
         var type = index.FindBoxType(box);
         var least = type?.MinSize is { } minimum ? (horizontal ? minimum.Height : minimum.Width) : 0;
-        if ((box is DiagramGroup { Kind: DiagramGroupKind.Tree }) && (allChildren ??= ChildrenMap()).TryGetValue(box.Id, out var children) && (ContentOf(children) is { } content))
+        if (ContentOf(children) is { } content)
         {
             var padding = (type as DiagramGroupType)?.Padding ?? DefaultPadding;
             least = Math.Max(least, horizontal ? content.Bottom + padding.Bottom - box.Bounds.Y : content.Right + padding.Right - box.Bounds.X);
+        }
+        else if (type is DiagramGroupType { Sizing: DiagramSizing.Content })
+        {
+            least = Math.Max(least, horizontal ? type.Size.Height : type.Size.Width);
         }
 
         return least;
@@ -1982,6 +2234,11 @@ internal sealed class SnapshotEditor
 
             var moved = box with { Bounds = box.Bounds.Offset(offset) };
             Put(moved);
+            if (places.TryGetValue(current, out var place))
+            {
+                places[current] = place.Offset(offset);
+            }
+
             Changes.MarkUpdated(current, DiagramChangeParts.Position);
             touched.Add(current);
             rerouted.Add(current);
@@ -2039,6 +2296,7 @@ internal sealed class SnapshotEditor
             return false;
         }
 
+        places.TryAdd(group.Id, PlaceOf(group));
         var resized = group with { Bounds = inside };
         Put(resized);
         Changes.MarkUpdated(group.Id, BoxParts(group, resized));
@@ -2049,9 +2307,13 @@ internal sealed class SnapshotEditor
     {
         var targets = ids.ToHashSet(StringComparer.Ordinal);
         Changes.Targets.UnionWith(targets);
-        Changes.Reorders.Add(([.. targets], move));
         Shift(nodes, targets, move, static _ => string.Empty);
         Shift(links, targets, move, static _ => string.Empty);
+        foreach (var link in targets.Select(elements.GetValueOrDefault).OfType<DiagramLink>().Where(IsTreeLink))
+        {
+            TreesChanged(link.Source.ElementId, link.Target.ElementId);
+        }
+
         if (!groups.Items.Any(x => targets.Contains(x.Id)))
         {
             return;

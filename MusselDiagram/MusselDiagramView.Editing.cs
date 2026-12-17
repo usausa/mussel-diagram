@@ -114,17 +114,11 @@ public sealed partial class MusselDiagramView
                 await Dropping.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () =>
+            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
             {
-                using (Diagram.BeginUpdate(null, DiagramChangeOrigin.User))
-                {
-                    Diagram.Add(element!);
-                    if (split is { } splice)
-                    {
-                        ApplySplice(splice);
-                    }
-                }
-            },
+                editor.Add(element!);
+                ApplySplice(editor, split);
+            }),
             async snapshot =>
             {
                 await UseTypeAsync(type).ConfigureAwait(true);
@@ -201,7 +195,7 @@ public sealed partial class MusselDiagramView
                             DiagramLink link => WithText(link, slot, newText),
                             _ => element
                         });
-                        if (size is { } fit)
+                        if (!editor.FitLabel(elementId, slot, size ?? default) && (size is { } fit))
                         {
                             editor.Fit(elementId, fit);
                         }
@@ -213,21 +207,22 @@ public sealed partial class MusselDiagramView
                 : TextCommitted.InvokeAsync(new DiagramTextCommittedEventArgs(elementId, slot, oldText, newText, snapshot)));
     }
 
-    internal Task FitContentAsync(IReadOnlyList<string> ids, IReadOnlyList<double> widths, IReadOnlyList<double> heights)
+    internal Task FitAsync(IReadOnlyList<string> ids, IReadOnlyList<string?> slots, IReadOnlyList<double> widths, IReadOnlyList<double> heights)
     {
-        var count = Math.Min(ids.Count, Math.Min(widths.Count, heights.Count));
-        var sizes = new List<(string Id, DiagramSize Size)>(count);
+        var count = Math.Min(Math.Min(ids.Count, slots.Count), Math.Min(widths.Count, heights.Count));
+        var sizes = new List<MeasuredSize>(count);
         for (var i = 0; i < count; i++)
         {
-            if (Double.IsFinite(widths[i]) && Double.IsFinite(heights[i]) && (widths[i] > 0) && (heights[i] > 0))
+            var size = new MeasuredSize(ids[i], slots[i], new DiagramSize(widths[i], heights[i]));
+            if (Double.IsFinite(widths[i]) && Double.IsFinite(heights[i]) && (widths[i] > 0) && (heights[i] > 0) && corrections.Add(size, Snapshot))
             {
-                sizes.Add((ids[i], new DiagramSize(widths[i], heights[i])));
+                sizes.Add(size);
             }
         }
 
         if (sizes.Count > 0)
         {
-            Diagram.FitContent(sizes);
+            Diagram.Fit(sizes);
         }
 
         return Task.CompletedTask;
@@ -411,10 +406,13 @@ public sealed partial class MusselDiagramView
         return (incoming is { } into) && (outgoing is { } outOf) ? new Splice(link, into, outOf, DiagramIds.Create()) : null;
     }
 
-    private void ApplySplice(Splice splice)
+    private void ApplySplice(SnapshotEditor editor, Splice? splice)
     {
-        Diagram.Reconnect(splice.Link.Id, DiagramLinkEndSide.Target, splice.In, null, DiagramChangeOrigin.User);
-        Diagram.Connect(NewLink(splice.NewLinkId, splice.Out, splice.Link.Target, splice.Link.Type));
+        if (splice is not null)
+        {
+            editor.Reconnect(splice.Link.Id, DiagramLinkEndSide.Target, splice.In);
+            editor.Add(NewLink(splice.NewLinkId, splice.Out, splice.Link.Target, splice.Link.Type));
+        }
     }
 
     private void WatchClipboard(DiagramClipboard? clipboard)

@@ -28,10 +28,10 @@ internal static class Grouping
             return GroupingResult.Rejected(limit);
         }
 
-        var left = boxes.Min(static x => x.Bounds.X) - type.Padding.Left;
-        var top = boxes.Min(static x => x.Bounds.Y) - type.Padding.Top;
-        var right = boxes.Max(static x => x.Bounds.Right) + type.Padding.Right;
-        var bottom = boxes.Max(static x => x.Bounds.Bottom) + type.Padding.Bottom;
+        var left = boxes.Min(x => index.ShownBounds(x).X) - type.Padding.Left;
+        var top = boxes.Min(x => index.ShownBounds(x).Y) - type.Padding.Top;
+        var right = boxes.Max(x => index.ShownBounds(x).Right) + type.Padding.Right;
+        var bottom = boxes.Max(x => index.ShownBounds(x).Bottom) + type.Padding.Bottom;
         var group = new DiagramGroup { Type = type.Name, Bounds = SnapshotEditor.Clamp(new DiagramRect(left, top, right - left, bottom - top)), ParentId = parentId, Data = type.DefaultData };
         var children = boxes.Select(static x => x.Id).ToArray();
         var editor = new SnapshotEditor(snapshot, index) { SkipRoutes = true };

@@ -56,15 +56,15 @@ internal static class Svg
         _ => null
     };
 
-    public static string? ShapeStyle(DiagramLook look)
+    public static string? ShapeStyle(string? fill, string? stroke)
     {
         var style = string.Empty;
-        if (look.Fill is { } fill)
+        if (fill is not null)
         {
             style += $"--mussel-diagram-shape-fill: {fill};";
         }
 
-        if (look.Stroke is { } stroke)
+        if (stroke is not null)
         {
             style += $"--mussel-diagram-shape-stroke: {stroke};";
         }

@@ -7,8 +7,6 @@ using MusselDiagram.Internal;
 
 public sealed class DiagramSnapshot
 {
-    private TreeIndex? trees;
-
     internal DiagramSnapshot(
         long version,
         ImmutableDictionary<string, DiagramElement> elements,
@@ -20,7 +18,7 @@ public sealed class DiagramSnapshot
         TreeIndex? trees = null)
     {
         CachedObstacles = obstacles;
-        this.trees = trees;
+        CachedTrees = trees;
         Version = version;
         Elements = elements;
         Nodes = nodes;
@@ -50,6 +48,8 @@ public sealed class DiagramSnapshot
     internal ImmutableDictionary<string, DiagramElement> Elements { get; }
 
     internal ObstacleIndex? CachedObstacles { get; private set; }
+
+    internal TreeIndex? CachedTrees { get; private set; }
 
     private Lookup Index => field ??= new Lookup(this);
 
@@ -168,13 +168,13 @@ public sealed class DiagramSnapshot
 
     internal TreeIndex TreesOf(SchemaIndex index)
     {
-        if ((trees is { } cached) && ReferenceEquals(cached.Schema, index))
+        if ((CachedTrees is { } cached) && ReferenceEquals(cached.Schema, index))
         {
             return cached;
         }
 
-        trees = TreeIndex.For(this, index);
-        return trees;
+        CachedTrees = TreeIndex.For(this, index);
+        return CachedTrees;
     }
 
     internal ObstacleIndex ObstaclesFor(SchemaIndex index)
@@ -188,8 +188,6 @@ public sealed class DiagramSnapshot
         CachedObstacles = new ObstacleIndex(hidden.Count == 0 ? Nodes : [.. Nodes.Where(x => !hidden.Contains(x.Id))], index);
         return CachedObstacles;
     }
-
-    internal DiagramSnapshot WithVersion(long version) => new(version, Elements, Nodes, Groups, Links, SharedItems, CachedObstacles, trees);
 
     internal bool TryGetChildren(string id, [NotNullWhen(true)] out List<DiagramBox>? children) =>
         Index.ChildrenByParent.TryGetValue(id, out children);

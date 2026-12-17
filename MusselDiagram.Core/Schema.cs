@@ -146,6 +146,8 @@ public sealed record DiagramGroupType : DiagramBoxType
 
     public bool FillHitTest { get; init; }
 
+    public bool Collapsible { get; init; }
+
     public IDiagramLayout? Layout { get; init; }
 
     public DiagramStackLayout? Arrangement { get; init; }

@@ -22,10 +22,11 @@ The behaviour of the diagram. Parameters, types, theme variables and limits are 
 | Rule | Whether a connection, nesting, move or delete is allowed. Rules declared in the types are checked the same way in the browser and in C#. Rules the app adds in C# are checked at commit |
 | View (`MusselDiagramView`) | The component that shows and edits a diagram. It can be read-only |
 | Palette | The component that lists the types that can be placed. It sits apart from the view |
+| Minimap | The component that shows the whole diagram in small, with the area the view shows |
 | Type picker | A small list that opens over the view to find and choose a type. It adds an element from a link, an arrow or a port, and searches and places a type |
 | Command | A named operation in the command registry, run by keys or by the toolbar and menus of the app |
 | Commit | Writing the result of an operation to the model, with events before and after |
-| Snapshot | The state of the model at one time. The model never changes in place: each change makes a new snapshot, and undo goes back to an earlier one |
+| Snapshot | The state of the model at one time. The model never changes in place: each change, undo and redo included, makes a new snapshot |
 | World coordinates | One coordinate system for the whole diagram. Elements in nested groups use it too, not coordinates relative to their parent |
 | Badge | A mark of state drawn over an element without changing the model |
 
@@ -44,7 +45,7 @@ Esc or a lost pointer capture during a drag returns to idle without changing the
 | Package | Contents | References |
 |---|---|---|
 | `MusselDiagram.Core` | The diagram model, types and rules, validation, routing, undo, JSON reading and writing, icon import. No UI | .NET standard libraries only |
-| `MusselDiagram` | The view and palette components, the command registry, JS and CSS | `MusselDiagram.Core` (the same version), `Microsoft.AspNetCore.Components.Web` |
+| `MusselDiagram` | The view, palette and minimap components, the command registry, JS and CSS | `MusselDiagram.Core` (the same version), `Microsoft.AspNetCore.Components.Web` |
 
 With `MusselDiagram.Core` alone, a server, a worker or a command-line tool can create, validate and save diagrams.
 
@@ -52,6 +53,7 @@ With `MusselDiagram.Core` alone, a server, a worker or a command-line tool can c
 |---|---|
 | `MusselDiagramView` | The view. It draws the diagram and handles selection, moving, connecting, panning and zooming |
 | `MusselDiagramPalette` | The palette. It lists the types that can be placed and drags them onto the view |
+| `MusselDiagramMinimap` | The minimap. It shows the whole diagram in small, and pans and zooms the view |
 | `DiagramCommandRegistry` | The command registry. Not a visual component. It holds the named operations and whether each is enabled |
 | `MusselDiagramDragSource` | Wraps an HTML element of the app so that a drag into the view under the pointer can start from it (Palette) |
 
@@ -59,6 +61,7 @@ Each is used on its own.
 
 - A view works alone. Without a palette, the app adds elements through the API
 - A palette places into the one view passed as its parameter. A drag source takes no view and places into the view under the pointer. Both can be anywhere on the page, and drags start outside the view
+- A minimap shows the one view passed as its parameter. It goes beside the view or over it (Minimap)
 - Each view has a command registry. The keys of the view and the toolbar and menus of the app run the same commands. There are no toolbar, menu or property panel components; the view reports a menu that is asked for and places a template of the app beside the selection (Selection and moving)
 - A `ReadOnly` view takes no editing operations (move, resize, connect, delete, drop, text editing). Panning, zooming, selection, hover and tooltips stay. All but hover can be turned off with their `…Enabled`
 
@@ -67,7 +70,7 @@ The view takes its size from its parent element. When the parent is resized, it 
 | Item | Content |
 |---|---|
 | Render modes | Works the same in Interactive Server, WebAssembly and Auto. Showing the diagram while prerendering and in static SSR is not supported in the first version |
-| Handled in the browser | Pointer and keys, the display while dragging, snapping, connection candidates, the simple route while dragging, label wrapping |
+| Handled in the browser | Pointer and keys, the display while dragging, snapping, connection candidates, the simple route while dragging, label wrapping, the minimap |
 | Handled in C# | The model, commits, validation, routing, rendering |
 | Drawing nodes | By default the component draws the shape the type declares. A type with a template registered on the view is drawn by that Razor template, which renders SVG elements |
 | Static assets | Two: the ES module `MusselDiagram.js`, with no external libraries, and `MusselDiagram.css` |
@@ -102,6 +105,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - A link keeps the places of the labels the user dragged (`LabelPositions`, by slot name): the place along the route (a ratio of the length for a slot at the middle, the distance from the end for a slot at an end) and an offset from that point
 - An empty slot shows the default text of the type, which is not saved. Without default text it shows nothing
 - Text for slots the type does not have is kept and not drawn
+- A node or a group keeps the sizes of its labels outside the shape (`LabelSizes`, by slot name), which the view measures (Rendering), so that links stop in front of the labels also where there is no view (Link routes)
 - In-place editing works on editable slots only (Commands and keys)
 - Placement, format and wrapping are in Rendering, group headers in AWS architecture diagrams. Labels of nodes and groups stay at the places of their slots
 
@@ -116,9 +120,12 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 
 ### Collapsing
 
-- A node or a group with tree links going out can be collapsed (`Collapsed`). It is saved and undone like any other change
+- A node or a group with tree links going out can be collapsed (`Collapsed`), and so can a tree group of a `Collapsible` type (not by default). It is saved and undone like any other change
 - A collapsed element hides what its tree links reach, the descendants of the tree groups among them, and the links with a hidden end. Hidden elements are not drawn, hit or selected (collapsing takes them out of the selection), and keys, export, fitting the view, routes and arranging leave them out
-- Moving a collapsed element moves its hidden descendants too. Adding a child to a collapsed element by a tree link, or dropping one on it, expands it in the same change
+- A collapsed group of a `Collapsible` type also hides its descendants, the elements on its frame included, and takes the form of its header band: the top left and the width stay, and the height is the top padding of the type (at least 24 px, at most the height of the group). The band stands for the group in drawing, hit testing, snapping, fitting, arranging and export, and a parent sized to its contents shrinks to it. `Bounds` keeps the open size
+- A link between a descendant of a collapsed group and an element outside it is drawn to the band, the outermost one when collapsed groups are nested. A link with both ends at the same band is hidden. The ends in the model do not change, and expanding routes the link to them again in the same change
+- Moving a collapsed element moves what it hides too. Adding a child to a collapsed element, by a tree link or into a group, or dropping one on an element with tree links, expands it in the same change (only that element, not the collapsed groups around it). Nothing can be dropped into a collapsed group
+- A collapsed group stays collapsed when it is loaded or pasted with its contents, and when undo brings its contents back
 
 ### Groups
 
@@ -127,7 +134,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 | Contents | Children (nodes and tree groups). The child refers to its parent, and it has only one | Members (nodes and tree groups). The group holds the list. Members can have different parents, and an element can be in several overlay groups |
 | Size | Set by the type. A manually sized group grows when its children plus the padding of the type no longer fit, and never shrinks. A group sized to its contents is the bounds of its children plus the padding of the type (the size of the type when empty), and cannot be resized by hand | The union of the bounds of the members plus the padding of the type. Cannot be resized by hand |
 | Moving the group | The descendants move by the same amount | The members and their descendants move by the same amount. The parents of the members do not change |
-| The contents move, grow or shrink | A group sized to its contents is resized in the same change | The frame is computed again in the same change |
+| The contents move, grow or shrink | A group sized to its contents is resized in the same change | The frame is computed again in the same change. A member hidden in a collapsed group counts with its band |
 | Deleting the group | The descendants are deleted | The members stay |
 | No contents left | Stays | Deleted in the same change |
 | Where it can be | At the top level or in a tree group. The tree has no cycles | It has no parent and is never a member of an overlay group |
@@ -135,7 +142,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 Changing parents:
 
 - Operations decide the parent, and positions never decide it again. A child that sticks out of its frame or overlaps a crossing group keeps its parent
-- When elements moved in the view are released (the selected elements whose ancestors are not selected) and all of them have the same parent, the new parent is the innermost tree group under the pointer that accepts all of them (by the nesting rules). When no group accepts them, they go to the top level, and when one of them cannot be at the top level, the move is rejected with `Nesting`
+- When elements moved in the view are released (the selected elements whose ancestors are not selected) and all of them have the same parent, the new parent is the innermost tree group under the pointer that accepts all of them (by the nesting rules; a collapsed group accepts none). When no group accepts them, they go to the top level, and when one of them cannot be at the top level, the move is rejected with `Nesting`
 - Moving elements with different parents together, or moving an overlay group, does not change parents
 - Overlay groups are never parents or drop targets. Their members change through commands (Commands and keys) and the API
 - `Move` in the API does not change the parent. `SetParent` changes the parent, and `SetMembers` the members
@@ -161,7 +168,7 @@ Changing parents:
 - The data of an element (`Data`) is a C# record of the app. The schema takes the `JsonTypeInfo<T>` of the data type (source generated)
 - Only the data type registered for the type, or `JsonElement`, can be written, or no data. Anything else throws on writing
 - The data of unregistered types, and of types with no registered data type, is kept as `JsonElement` and saved as it is
-- Data is treated as immutable, lists inside the records included. Changing it after writing also changes the snapshots kept for undo
+- Data is treated as immutable, lists inside the records included. Changing it after writing also changes the values kept for undo
 - An element placed from the palette gets the default data of its type
 - Shared items are not drawn, and are never link ends, parents or members. The app builds their list and settings panel
 - Other elements hold the IDs of shared items in their data. The type registers a function that returns the IDs its data refers to
@@ -189,7 +196,7 @@ Changing parents:
 
 | Event | When | Content |
 |---|---|---|
-| `Diagram.Changed` | Once after each change, whatever its origin | The snapshots before and after, the origin, the tag, the changed elements (added, deleted, changed) and what changed (position, size, ends, parent, members, label, data, order, route, look). A change of only the icon, the lock or the permissions, or of only the type of a node, a group or a shared item, has none of these. Loading reports only that everything changed, without listing elements |
+| `Diagram.Changed` | Once after each change, whatever its origin | The snapshots before and after, the origin, the tag, the changed elements (added, deleted, changed) and what changed (position, size, ends, parent, members, label or its measured size, data, order, route, look, collapsed). A change of only the icon, the lock or the permissions, or of only the type of a node, a group or a shared item, has none of these. Loading reports only that everything changed, without listing elements |
 | `…ing` of the view | Before a user operation is written | What will be written. `Cancel` stops it (Commit and validation) |
 | `…ed` of the view | After a user operation is written | What was written |
 
@@ -244,7 +251,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Start | Start mark (Counts and permissions) | Nodes, groups |
 | Permissions | Select, move, resize, delete, connect, edit text, and for nodes and groups the axis a move goes along (`MoveAxis`, Selection and moving) | Nodes, groups, links |
 | Tooltip | A function that returns text from the data (Selection and moving) | Nodes, groups, links |
-| Groups only | Kind (tree or overlay), sizing (manual or to the contents), padding, header form (AWS architecture diagrams), allowed child or member types | Groups |
+| Groups only | Kind (tree or overlay), sizing (manual or to the contents), padding, header form (AWS architecture diagrams), allowed child or member types, whether a tree group can be collapsed (`Collapsible`, Model) | Groups |
 | Links only | Line form, corner radius, stub length, end markers, a replacement router (Link routes), whether self, duplicate, cross-parent and cyclic links are allowed (Connection rules), and whether its links are tree links (Model) | Links |
 
 - The `Kind` of a group must equal the kind of its type. Otherwise writing throws
@@ -413,10 +420,12 @@ From back to front:
 - In a template, an element with the class `mussel-diagram-shape` gets the built-in looks of states, issues and render overrides, and an element with `data-slot` set to a slot name is edited in place (Commands and keys)
 - Icons are `<symbol>` elements drawn with `<use>`. When the `Icon` of an element is an image URL, it is drawn with `<image>`
 - An icon with a form for dark backgrounds is drawn with two `<use>`, and only the one for the theme shows (`.mussel-dark`). The palette and badges do the same, and an export has the one that shows. When the form for dark backgrounds cannot be read, the light form shows in its place
-- A group draws its frame, fill and header (icon and name). The fill is not hit-tested; the frame, the header and the ports are (the type can make the fill hit-tested too)
+- A group draws its frame, fill and header (icon and name). The fill is not hit-tested; the frame, the header and the ports are (the type can make the fill hit-tested too). With a `Collapsible` type, the whole header band is hit-tested
+- A collapsed group (Model) shows its name (the first slot), the labels in the header, at the top and outside, its icon, its ports and its button. A port in a row below the band moves to the bottom of the band
 - Group headers and presets for AWS are in AWS architecture diagrams
-- A node of a type with `Sizing` set to `Content` takes the size of the labels of its inside slots: JS wraps them at the `Width` of each slot (only at line breaks without one), adds a padding of 6 px and keeps `MinSize`. Committing text in place sends the text and the size as one change, and while typing, the input widens up to the `Width` of the slot without moving anything. After other changes, loading and font loading, JS sends the sizes that differ, also in a read-only view (Undo). These nodes have no resize handles
+- A node of a type with `Sizing` set to `Content` takes the size of the labels of its inside slots: JS wraps them at the `Width` of each slot (only at line breaks without one), adds a padding of 6 px and keeps `MinSize`. Committing text in place sends the text and the size as one change, and while typing, the input widens up to the `Width` of the slot without moving anything. After other changes, loading and font loading, JS sends the sizes that differ, also in a read-only view (Undo). In an arrangement with stretch, such a node grows to the size of its line, and takes the size of its text again when it leaves the arrangement (Groups). These nodes have no resize handles
 - An element with tree links going out shows a round button outside the side its children come out of: the side of the branch in a mind map, the direction of an arranged tree, otherwise the side toward the middle of the children. A root with branches on both sides has none. Collapsed, it shows the number of hidden nodes; expanded, it shows "−" while hovered or selected. Pressing it collapses or expands without changing the selection. It hides below `DetailZoom`, and a read-only view has none
+- A group of a `Collapsible` type has its button at the right end inside the header band, also without contents, and the labels there leave 28 px for it. The number counts the hidden nodes and groups
 
 ### Labels
 
@@ -437,7 +446,8 @@ From back to front:
 - Lines break between words, and inside a word only when the word is wider than the slot. A punctuation mark or a closing bracket never starts a line. A line break in the text always breaks. A line does not break after a word in `KeepWithNext` of the slot (such as AWS and Amazon) or at a no-break space, unless the two words never fit on one line
 - Past the maximum lines, the end of the last line becomes "…", the rest is left out, and `<title>` holds the full text. Without a maximum, all lines are drawn
 - The text is wrapped again when fonts finish loading, and when the text, the width of the slot or the format changes
-- The number of lines is not returned to C#. The size of a label does not change the size or position of an element, except for nodes sized by their text (Nodes and groups)
+- JS measures the labels outside an element and sends C# the sizes that differ from `LabelSizes`: when the element is first drawn, and when the text, the width of the slot, the format or the fonts change, also in a read-only view (Undo). Lines then stop in front of the real text (Ends in Link routes). Until then the former sizes count. With views whose fonts differ, the size sent last stays. Elements drawn by a template are not measured
+- The size of a label does not change the size or position of an element, except for nodes sized by their text (Nodes and groups)
 - Export writes the wrapped lines (Saving and export)
 
 ### Port positions
@@ -462,7 +472,7 @@ C# and JS compute the port positions with the same formula from the type and the
 - The `Look` of an element takes priority over the look of its type, and render overrides (State overlays) take priority over the `Look`. The text color of an element takes priority over the colors of the slot formats
 - The SVG elements of an element have a class for its kind (`mussel-diagram-node` and so on) and an attribute with its type name, so CSS of the app can style each type
 - CSS draws each state: selected, hover, not allowed, connection candidate, drop target, awaiting commit, error, warning
-- Colors are `--mussel-diagram-…` CSS variables, which default to the shared `--mussel-…` variables. Dark mode is `.mussel-dark` on a container, or on the view or the palette itself. All of these variables are declared in `:where`, so an app overrides them from any selector and in any file order
+- Colors are `--mussel-diagram-…` CSS variables, which default to the shared `--mussel-…` variables. Dark mode is `.mussel-dark` on a container, or on the view, the palette or the minimap itself. All of these variables are declared in `:where`, so an app overrides them from any selector and in any file order
 - With forced colors, these variables and the colors of elements are replaced with system colors, declared `!important` in `:where` (Accessibility). To change them there, an app uses `!important` inside `@media (forced-colors: active)`
 - The selection frame, the handles, the guides, the preview lines and the marks of connection candidates keep the same size and width on screen at any zoom
 
@@ -533,7 +543,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 
 - A resizable element shows handles at its corners and the middle of its sides when selected (on each selected element). Only the element of the handle changes
 - An element never gets smaller than the minimum size of its type, or 10 when the type has none. A tree group never gets smaller than the bounds of its children without the elements on its frame plus its padding. The children neither move nor change size, except that the elements on its frame follow it (Model)
-- Groups sized to their contents, overlay groups and elements on a frame show no handles
+- Groups sized to their contents, groups collapsed to their band, overlay groups and elements on a frame show no handles
 - Ports follow by ratio. While resizing, the edges snap to the grid and the guides
 - With Shift held, a resize keeps the aspect ratio of the element at the press. A corner handle keeps the opposite corner and follows the pointer on the axis that grows more. A side handle sets the size along its axis, and the other axis grows from the top or the left edge, as in draw.io. Only the edges of that axis snap, and the minimum size and the children of a tree group are kept with the ratio
 
@@ -592,7 +602,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 
 ### Keys
 
-- The view takes keys only when it has the focus. The focus of the view is in a transparent input inside it (the resident input), and the root has `tabindex="-1"`. The input is the only stop of the view in the Tab order of the page, at the place of the root. Pressing the view gives the input the focus. On touch, the root takes the focus instead, so that selecting does not open the on-screen keyboard
+- The view takes keys only when it has the focus. The focus of the view is in a transparent input inside it (the resident input), and the root has `tabindex="-1"`. The input is the only stop of the view in the Tab order of the page, at the place of the root. Pressing the view gives the input the focus. On touch and pen, the root takes the focus instead, so that selecting does not open the on-screen keyboard
 - The resident input lies at the first editable slot of the selected element, and becomes the text editor when typing starts (Commands and keys)
 - While the diagram has the focus outside the text editor and the inputs of templates, the keys it does not use that would scroll the page (arrows toward where nothing can move or with nothing selected, PageUp, PageDown, Home, End, Ctrl+Home, Ctrl+End and Space, and on Mac also Option+Up, Option+Down, ⌘+Up and ⌘+Down) have their default action prevented, so the page does not scroll. They are not stopped and reach the app with `defaultPrevented` set. Keys during IME composition are left as they are
 - With a selection, the back and forward keys of the browser (Alt+Left and Alt+Right on Windows, ⌘+Left and ⌘+Right on Mac) are stopped, even when their commands are disabled, wherever the focus is in the view. In the text editor and the other text inputs in the view, only Alt+Left and Alt+Right on Windows are stopped (⌘+Left and ⌘+Right on Mac go to the start and the end of the line). The text inputs are `textarea`, `contenteditable` and `input` of the types text, search, url, tel, email, password and number; other inputs such as check boxes, ranges, dates and times are not
@@ -617,9 +627,9 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 - Elements that cannot be selected (without the `Select` permission) are skipped, and locked elements are not. With `SelectionEnabled` off, all of these are disabled
 - Tab and Shift+Tab select the next and the previous element, only while something is selected. With nothing selected they are disabled and the key goes to the browser, so tabbing through the view selects nothing. Tab on the last element (Shift+Tab on the first) clears the selection and moves the focus out of the view
 - The Tab order is the reading order among siblings (rows by vertical position, left to right in a row, by ID at the same position; an element whose center is less than 100 px below the center of the last element of a row joins that row; along a row, the element after the next comes before the next when it is nearer (the squared distance below 0.9 times) and within 20° of horizontal), and goes into groups: a group, its children, then its next sibling. A link is placed by its middle (the midpoint of the centers of its end elements), inside the nearest group common to both ends. The inside of a group that cannot be selected is still visited
-- Ctrl+arrows select the neighbor in that direction. First the elements linked directly (any link type and direction) within 45° (the side offset, with sizes taken into account, at most the forward distance) are looked at, otherwise all nodes and groups. Either way, only elements whose center is beyond the edge of the current element count, and the smallest forward distance + (1.5 × side offset)² ÷ forward distance wins. It is measured between centers; when the sizes differ, the larger element is measured as if it had the size of the smaller one, at its side toward the other. Within 10% (at least 1), linked elements prefer the targets of outgoing links, then the sources of incoming links, then the one nearer the center line (within 1 px counts the same), then the reading order; all elements prefer the one nearer the center line, then the reading order. Ancestors and descendants of the current element are never chosen
+- Ctrl+arrows select the neighbor in that direction. First the elements linked directly (any link type and direction; a link drawn to a collapsed group leads to that group) within 45° (the side offset, with sizes taken into account, at most the forward distance) are looked at, otherwise all nodes and groups. Either way, only elements whose center is beyond the edge of the current element count, and the smallest forward distance + (1.5 × side offset)² ÷ forward distance wins. It is measured between centers; when the sizes differ, the larger element is measured as if it had the size of the smaller one, at its side toward the other. Within 10% (at least 1), linked elements prefer the targets of outgoing links, then the sources of incoming links, then the one nearer the center line (within 1 px counts the same), then the reading order; all elements prefer the one nearer the center line, then the reading order. Ancestors and descendants of the current element are never chosen
 - With nothing selected, Ctrl+arrows look among all nodes and groups from the middle of the view, as a point of size 0. With several elements selected, they start from the first selected node or group. With only links selected, they start from the middle of the first selected link, and its two ends count as the linked elements. With no candidate in that direction, the command is disabled
-- Ctrl+Shift+Up selects the parent, Ctrl+Shift+Down the first child, and Ctrl+Shift+Left and Right the previous and the next sibling. The parent is the source of the incoming tree link (the first in the order of links when there are several), otherwise the containing group. The child comes from the targets of tree links when one of them can be selected, otherwise from the children of the group, nodes on its frame included. Siblings are the children of the same parent, and elements without a parent are siblings at the top level. Children and siblings follow the reading order of Tab. At the ends the commands are disabled; they do not wrap. With several elements selected, they start from the first selected node or group. With only links selected, they are disabled. Hidden elements are skipped, so Ctrl+Shift+Down is disabled on a collapsed node
+- Ctrl+Shift+Up selects the parent, Ctrl+Shift+Down the first child, and Ctrl+Shift+Left and Right the previous and the next sibling. The parent is the source of the incoming tree link (the first in the order of links when there are several) unless it is hidden, otherwise the containing group. The child comes from the targets of tree links when one of them can be selected, otherwise from the children of the group, nodes on its frame included. Siblings are the children of the same parent, and elements without a parent are siblings at the top level. Children and siblings follow the reading order of Tab. At the ends the commands are disabled; they do not wrap. With several elements selected, they start from the first selected node or group. With only links selected, they are disabled. Hidden elements are skipped, so Ctrl+Shift+Down is disabled on a collapsed element
 - When a key selects an element (also when the command runs from C#) that is not inside a 40 px margin from the edges of the view, the view moves just enough to bring it in, and centers it along an axis where it does not fit with the margin. A node or a group is measured by its frame, and a link by the bounds of its end elements, without labels. Then `ViewportChanged` is raised
 - During text editing, Tab and Shift+Tab commit the text and, once the commit is answered, select the next or the previous element without editing it. On the last element (the first for Shift+Tab), the focus leaves the view and the text is committed
 
@@ -711,7 +721,7 @@ When the rules of C# reject the commit, the preview line goes away and the reaso
 
 - A selected link has a handle at each end. Dragging an end handle reconnects that end to another target. Targets, checks and snapping work as when drawing, and the moving link does not count for limits, duplicates or cycles
 - Releasing on empty space puts the end back
-- Links and end elements whose permissions or lock stop connecting show no handles
+- Links and end elements whose permissions or lock stop connecting show no handles, and neither does an end drawn to the band of a collapsed group in place of an element inside it
 
 ### Events
 
@@ -738,24 +748,26 @@ The link type declares the form, and the `Look` of a link can change it for that
 | Curved | A cubic Bézier. The control points stick out from each end in the direction of the end |
 
 - The direction of an end is outwards from the side of its port, or, for a whole element, outwards from the side facing the other end
-- An end attached to a whole element leaves from the middle of the side facing the other end. Ends that slide along the outline are planned for the next version
+- An end attached to a whole element lies on the outline where it faces the other end
+  - Orthogonal: where the facing sides of the two elements overlap, both ends lie on one line through the middle of the overlap, and the link is straight. A port counts as its point, and the 5 px next to a corner are not used. When the overlap is only a part of both sides, the line is on the grid line nearest its middle, if there is one. Without an overlap, the end leaves from the middle of the side facing the other end
+  - Straight and curved: where the line from the center to the other center (or port) crosses the outline
 - In a tree arranged by its root (Layout), an end of a parent link without a port leaves from the middle of the side along the flow instead: the right of the parent and the left of the child in a tree to the right (likewise in the other directions), and in a mind map the right of the parent and the left of the child when the child is on the right, the reverse on the left. Links whose tree changed are routed again at the end of the change, and the lines JS draws while dragging follow the same rule
 - A corner radius (`CornerRadius`, 0 by default) rounds the bends of a polyline with quadratic Bézier curves. The rounding shrinks to half of the shorter segment beside the bend. It does not apply to curves. The `Look` of a link can change it for that link. Labels and badges are placed along the polyline before rounding
 - Editing waypoints and jumps over crossing lines are planned for the next version
 
 ### Orthogonal routes
 
-- A route leaves each end straight out for the stub length of the link type (default 20) before it turns
-- It avoids the nodes as rectangles with a margin (default 10). The two end elements are avoided too, beyond the stubs, with half the stub length as the margin when that is smaller. Groups are not avoided, and routes may cross group frames
+- A route leaves each end straight out before it turns, for the stub length of the link type (default 20) from the bounds of the element, or from outside the label that the end stops in front of (Ends)
+- It avoids the nodes as rectangles with a margin (default 10). The two end elements are avoided too, beyond the stubs, with half the stub length as the margin when that is smaller. Groups, collapsed ones included, and the labels of other elements are not avoided, and routes may cross group frames
 - It takes the route with the lowest length plus a penalty per bend. The same layout always gives the same route
-- Bends lie on the grid of the schema (`GridSize`). The bend between the stubs is on the grid line nearest the middle, or in the middle when no grid line is between the stubs. Turns around nodes are on the grid lines just outside the margin. The ends and the stubs are not rounded. `GridSize` 0 turns this off
+- Bends lie on the grid of the schema (`GridSize`). The bend between the stubs is on the grid line nearest the middle, or in the middle when no grid line is between the stubs. Turns around nodes are on the grid lines just outside the margin. The stubs are not rounded, and where the ends lie is in Line forms. `GridSize` 0 turns this off
 - Points on one straight line are removed
 - When no route avoids the nodes (for example, the end of a stub is inside another node), the simple orthogonal route that does not avoid them is used
 
 ### When routes are computed again
 
 - When an element is added, deleted, moved or resized, the links attached to it, and the links whose routes pass within the margin of its rectangle before or after, are computed again. The routes of the other links do not change
-- When the ports of an element change, the links attached to it are computed again
+- When the ports of an element or the sizes of the labels outside it change, the links attached to it are computed again. When an element collapses or expands, the links whose drawn ends change are, and those passing the nodes that were hidden or show again
 - The new routes are in the same change as the operation, for up to 20 ms of computing per change. Beyond that, a link whose simple route avoids the nodes gets it at once, and the others get a provisional simple route and are computed afterwards, 4 ms at a time with the browser drawing in between. Loading works the same way
 - The later results join the change without a new undo step. They are written together when all are done, or when the oldest has waited a second. A result that crosses a node added or moved in the meantime is computed again, and so are such links after undoing a step that moved nodes
 - Computing afterwards needs the browser (WebAssembly) or a `SynchronizationContext` (Blazor Server). Elsewhere, such as in a console or on a server without a view, every route is computed in the change, and the change waits for asynchronous routers
@@ -764,7 +776,7 @@ The link type declares the form, and the `Look` of a link can change it for that
 
 ### Replacing the router and reading routes
 
-- The app can replace the router by registering one in the schema, also per link type. It receives the positions and directions of both ends, the rectangles of the nodes to avoid, the link type, the line form and the grid size, and returns a list of points from the position of the source end to that of the target end, or the reason it could not route. Loading and undo or redo compute again the routes that do not start and end there
+- The app can replace the router by registering one in the schema, also per link type. It receives the positions and directions of both ends, the rectangles of the nodes to avoid, the link type, the line form and the grid size, and returns a list of points from the position of the source end to that of the target end, or the reason it could not route. An end that stops in front of a label is given outside the label (Ends). Loading and undo or redo compute again the routes that do not start and end there
 - With an asynchronous router, where routes can be computed afterwards, the commit stores a simple route, and only the route is replaced when the router finishes. The replacement joins the undo step of the operation. When the diagram has changed in the meantime, the result is thrown away and the route is computed again (Commit and validation)
 - The cancellation token of a request is canceled when its result is no longer needed: the route is asked for again, the link is deleted (by undo too), or the diagram is loaded. Links that are provisional without a request after undo and redo, and in a diagram made from a snapshot, are asked for again
 - A link knows whether its route is provisional or a result of the router, or why it could not be made
@@ -773,10 +785,11 @@ The link type declares the form, and the `Look` of a link can change it for that
 ### Ends
 
 - The end markers are none, arrow, open arrow, circle and diamond, chosen separately for the source and the target (link type, and the `Look` of a link)
-- An end attached to a whole element stops at its outline: the shape for rectangles, ellipses and diamonds, the bounds for path shapes and icons (an AWS resource icon stops at its 48 px frame)
+- An end attached to a whole element stops at its outline: the shape, or the bounds for icons (an AWS resource icon stops at its 48 px frame)
+  - A path shape counts as closed, and only inside its bounds. An orthogonal line looks for the outline up to the second diagonal of the bounds, a straight or curved line takes the farthest one from the center, and an end that finds none stops at the bounds
 - An end attached to a port stops at the port
 - At an end with a marker, the line is shortened by the marker so that it does not stick out of it
-- Stopping before a label placed outside the element is planned for the next version
+- A line that would cross a label outside its own end element stops in front of the label: 4 px above or below the text, or 6 px before or after it. At a port, the line goes on to the port, and only the stub starts outside the label. When less than 10 px would be left between the ends, the labels do not count
 
 ### Line styles and hit testing
 
@@ -798,7 +811,7 @@ The diagram places its elements by a built-in layout or one the app adds (`Arran
 - It places the whole diagram, or the children of one tree group. Without a layout given, it uses the arrangement or layout of the group type (for a group), the layout of the schema, then the layered layout
 - The result is one undo step and keeps the top-left of what it places. Locked elements are placed too. The built-in layouts snap node centers and group top-lefts to the grid
 - A route from the layout is kept when both of its ends match; the other links are routed again
-- The built-in layouts compute in slices so that the view keeps responding. A newer call takes over from the older one. When the diagram changes while the layout runs, nothing is applied and the call says so
+- The built-in layouts compute in slices so that the view keeps responding. A newer call takes over from the older one. When the diagram changes while the layout runs (collapsing included), nothing is applied and the call says so
 - Nothing is animated. The app fits the view afterwards when it wants to
 
 ### Built-in layouts
@@ -806,19 +819,23 @@ The diagram places its elements by a built-in layout or one the app adds (`Arran
 - Layered (the default): layers along the links with few crossings. Links are reversed to break cycles, and link labels widen the gap of their layers. Spacing 30 in a layer and 60 between layers
 - Tree: the roots are the nodes without incoming links, a node with more than one parent goes under the first, and children keep their order. Spacing 20 between siblings and 60 between levels
 - Force: 300 rounds from the current positions, so the same start gives the same result. Spacing 80
-- Stack: a row or a column that wraps after a count, with spacing 20 and the alignment start, center, end or stretch. The order follows the current positions
+- Stack: a row or a column that wraps after a count, with spacing 20 and the alignment start, center, end or stretch. The order follows the positions (Groups)
 - Layered and tree layouts go down, right, up or left. Labels outside the nodes take their room
 
 ### Groups
 
 - Groups are placed from the inside out: the children first (by the layout of the group type when it has one), then the group takes the size of its children and padding (not under its minimum size) and is placed as one node
 - A link across group frames counts as a link between the groups that contain its ends. Overlay groups follow their members, and elements on a frame stay on it with their links counting as the group's
-- A group type can have an arrangement (a stack) that places the children again in every change that adds, deletes, moves or resizes them, so dragging a child changes the order. With stretch, a line follows the child resized in the change, or else the largest child, and is not less than its children need
+- A collapsed group is placed as a node of the size of its band, and what it hides moves with it. Arranging the collapsed group itself places its hidden children
+- A group type can have an arrangement (a stack) that places the children again in every change that adds, deletes, moves, resizes, collapses or expands them. With stretch, a line follows the child resized in the change, or else the largest child, and is not less than its children need (a group sized to its contents counts with the size of its contents, a node sized by its text with the size of its text, and the height of a collapsed group neither counts nor changes)
+- In an arrangement, the children are ordered by their positions, and only moving changes the order: dragging a child past another does, and resizing (by any handle), collapsing, expanding and growing with the contents do not. Arranging the diagram or the group keeps the order too
 
 ### Tree arrangement
 
 - A node type can arrange the tree under its nodes (`TreeArrangement`: `DiagramTreeLayout` or `DiagramMindMapLayout`). For a node of such a type without an incoming tree link, what its tree links reach is placed again in every change that adds or deletes nodes or tree links in the tree, reconnects them, resizes or moves nodes, or collapses or expands; it stays one undo step. The root keeps its position
-- The mind map layout puts the children of the root on its left and right, and deeper nodes on the side of their parent. A column of children is the level spacing (60) away from the side of the parent, sibling branches are stacked by their bounds with the spacing (20), and a parent is centered on its children on each side. Siblings keep their vertical order. A child of the root goes to the side its center is on; within half its width of the center of the root, it goes to the side with the smaller total of branch heights and spacing (the right on a tie)
+- The mind map layout puts the children of the root on its left and right, and deeper nodes on the side of their parent. A column of children is the level spacing (60) away from the side of the parent, sibling branches are stacked by their bounds with the spacing (20), and a parent is centered on its children on each side. A child of the root goes to the side its center is on; within half its width of the center of the root, it goes to the side with the smaller total of branch heights and spacing (the right on a tie)
+- Siblings are ordered by their positions. As in an arrangement (Groups), only moving changes the order and the side of the root
+- A node inside a collapsed group keeps its place in the tree
 - Arranging the whole diagram places an arranged tree with its root as one block, arranged inside by its own layout
 
 ### Outside layouts
@@ -873,7 +890,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 
 ### Parent and where an element can be placed
 
-- The parent is the innermost tree group under the pointer at the release that accepts the type (as for moving, Model). Locked groups are never parents. Without such a group, the element goes to the top level. An element that snapped onto a frame goes on it, and that group is the parent
+- The parent is the innermost tree group under the pointer at the release that accepts the type (as for moving, Model). Locked groups and collapsed groups are never parents. Without such a group, the element goes to the top level. An element that snapped onto a frame goes on it, and that group is the parent
 - The following checks run in order, and the first one that fails gives the reason. JS checks while dragging, and C# at commit
 
 | Order | Check | Reason |
@@ -893,7 +910,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - On a link means that the pointer is in the hit area of the link (`LinkHitWidth`). With several links, the frontmost counts
 - Splicing works only when both new links, from the old source to the node and from the node to the old target, pass the connection rules with the link type of the old link. The connection points of the node, on the incoming and on the outgoing side, are the first declared ones that can connect
 - When splicing works, the link is highlighted. On release, the target of the old link moves to the node, and a link of the same type goes from the node to the old target (with the default data of the type). The old link keeps its ID and data
-- When splicing does not work, the link is not highlighted, and the release places the node normally
+- When splicing does not work, as for a link drawn to the band of a collapsed group in place of an element inside it, the link is not highlighted, and the release places the node normally
 - While Alt is held, or while the node snaps onto a frame, nothing is spliced. Groups are never spliced
 
 ### Type picker
@@ -942,6 +959,33 @@ A small list that opens over the view to find and choose a type. It has a search
 - An icon is placed in the document once, the first time something shows it (Rendering). The view, the palette and the type picker reference the same one
 - Two versions of a set can be compared (`Compare`): the core gives the references (`prefix:ID`) added and removed, each once and in ordinal order. Only the prefixes and the IDs are compared, not the content, so sets taken as a list are not read. An icon whose name changed is both removed and added. Replacing the types and the `Icon` of elements with a map of the app is planned for the next version
 - How to read the official AWS package and make its IDs is in AWS architecture diagrams
+
+## 🗺️ Minimap
+
+The minimap (`MusselDiagramMinimap`) shows the whole diagram in small, and a frame around the visible area of the view. JS draws it on a canvas from the element table (Commit and validation), without rendering in C#.
+
+- It shows the view passed as a parameter (`View`), and nothing while `View` is null
+- The app sets its place and its size with CSS, beside the view or over it, but not in the child content of the view. Operating it does not take the focus from the view
+
+### What it shows
+
+- Nodes are filled boxes, and groups frames with a light fill (a collapsed group is its band), whatever their shapes. Links, labels, hidden elements, states and render overrides are not shown
+- The colors are the fill and the stroke of the `Look` of the element, then those of its type. The theme (`--mussel-diagram-minimap-…`) gives the color of a fill that draws nothing and of a stroke that is not declared. The colors of a node type with an icon do not count, and with forced colors only those of the theme do. Selected elements show in the selection color
+- The area the view shows has a frame, and a cover lies over the rest
+- The range is the whole diagram and the area the view shows together, fitted with its proportions and a margin of 4 px
+- A change of the elements, the selection, the schema, the theme or the size of the minimap draws it again, at most once a frame. Panning and zooming draw only the frame and the cover while the range stays the same. Dragged elements show at their new place after the commit
+
+### Operations
+
+| Operation | Behaviour |
+|---|---|
+| Drag the frame | Pans the view. The range stays the same until the release |
+| Press outside the frame | Centers the view there. Dragging pans on from there |
+| Wheel | Zooms the view around its center, whatever `WheelMode` is |
+
+- The left mouse button, a pen and one finger drag
+- `PanEnabled`, `ZoomEnabled`, `MinZoom`, `MaxZoom` and `PanBounds` of the view apply. With `ZoomEnabled` false, the wheel goes to the page
+- `ViewportChanged` of the view reports the result when the movement stops and at the release
 
 ## 🚦 Commit and validation
 
@@ -1006,6 +1050,7 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 
 - Until the rendering of the snapshot after the commit arrives from C#, JS keeps the provisional display (the moved elements, links with simple routes, the preview of a placed element, the written text). Each rendering carries its snapshot number, which tells JS which one has arrived. When another diagram is passed to the view, the provisional display of the commits that wait is dropped as on a rejection, and the elements are drawn anew from the new diagram. An operation under way (a drag in the view, a drag from a palette or a drag source, text editing, the type picker) is canceled as with Esc and sends nothing
 - A rendering that arrives before the commit is sent does not undo its provisional display. Once the commit is sent, JS shows the renderings as they arrive, because the next one may be the commit's own; a rendering by another writer that arrives within that round trip can show the earlier state for a moment
+- An element or a link that the commit leaves as it was (a link whose route stays the same, for example) goes back to how it was drawn before the operation
 - When the answer tells the snapshot number of the commit before its rendering arrives, JS writes the provisional display back over the renderings until that one arrives. On Server the answer can come first, since renderings wait while too many are not acknowledged
 - An element that two commits, or a commit and the current drag, wrote follows the later writer: while the later commit waits for its answer, the renderings show as they arrive, even when the earlier one has its answer
 - Two overlaps within the round trip of a commit are left as they are, since the final state is right: in Wait, text committed just after another writer changed the same slot is rejected, and committing it again is rejected once more until that change reaches JS; and while a later commit of the same elements waits, the table changes of the earlier one put the selection back for a moment, so grabbing the element again in that moment starts its preview from there
@@ -1040,7 +1085,7 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 
 ## ⏪ Undo
 
-The diagram (`Diagram`) holds one undo history, which every view of the diagram goes through. A step is the snapshots before and after a change.
+The diagram (`Diagram`) holds one undo history, which every view of the diagram goes through. A step is the values that a change wrote, before and after it.
 
 ### What is recorded
 
@@ -1063,31 +1108,31 @@ The diagram (`Diagram`) holds one undo history, which every view of the diagram 
 - Recording a step clears the steps to redo. `Skip` changes do not clear them
 - The history keeps up to `UndoLimit` steps (default 100), dropping the oldest
 - Code that builds a diagram writes with `Skip`, or clears the history with `ClearHistory` when it is done
-- The sizes JS sends for nodes sized by their text join the last step when the last change was recorded, and otherwise leave the history as it is (the steps to redo stay). They do not turn `IsModified` on
+- The sizes JS measures (of nodes sized by their text and of labels outside elements) join the last step when it was the last change and added the element or changed its type, size or text. Otherwise they leave the history as it is (the steps to redo stay). They do not turn `IsModified` on
 
 ### Changes that are not recorded
 
-A `Skip` change is not undone. It is applied to the snapshots of every step in the history too, and steps that no longer change anything are removed.
+A `Skip` change is not undone, and does not touch the steps. Undoing or redoing a step from before it puts back only the values that are still as the step left them.
 
-- An added element is added to the snapshots that have its parent and ends
-- A deleted element is removed from every snapshot, with its links and the descendants the change deleted. A box inside it that the change did not delete moves to its parent after the change when the snapshot has that parent, or to the top
-- A changed element is changed, in what changed only, in the snapshots that have it. When a parent, an end or a member refers to an element that a snapshot does not have, that part is not applied there
-- Routes are not worked out again there. A link keeps its route while the route still meets its ends and goes around the nodes (as when it is taken from the change); otherwise it becomes provisional and is routed when undo or redo brings that snapshot back
+- The values count one by one: the position, the size, the parent, the type, each text, the look, each end and so on (the data as a whole). What a `Skip` change has written since stays, and the rest goes back
+- An element the step deleted comes back, unless a `Skip` change has added one with its ID. An element the step added goes away with its links, and what a `Skip` change has put into it moves out to its parent
+- A parent, an end or a member that no longer exists is left out, and the rest goes back. A link without an end, and an overlay group without members, do not come back
+- The change then goes on as any write does: arrangements, group sizes and routes follow. A link takes its former route when it still has the same line form, meets its ends and goes around the nodes, and is routed again otherwise
+- A step that would no longer change anything is dropped
 
 ### Undo and redo
 
-- Undo replaces the snapshot with the one before the step, redo with the one after. Both get a new snapshot number, and `Diagram.Changed` reports them with the origin `Undo` or `Redo`, listing the changed elements
+- Undo puts back the values from before the step, and redo those from after it, with the places of the elements in the stacking order. Without a `Skip` change in between, the diagram is exactly what it was. Both make a new snapshot, and `Diagram.Changed` reports them with the origin `Undo` or `Redo`, listing the changed elements
 - They pass neither the rules nor the before and after events (Commit and validation)
-- When a command of a view runs them, that view selects the elements the step worked on that still exist (not those that changed along with them, such as descendants, routes and group sizes)
+- When a command of a view runs them, that view selects the elements the step worked on that still exist (not those that changed along with them, such as descendants, routes, group sizes and measured sizes)
 - The app can call `Undo` and `Redo` too. `CanUndo` and `CanRedo` tell whether they can run (for enabling commands)
 - They are not taken during a drag, or while a commit is awaited with `Wait`. With `Optimistic`, they run after the commits that wait for an answer
 - The keys are in Commands and keys. During text editing, they undo and redo inside the editor
 - Names for steps and saving the history are added later, when needed
 
-### Snapshots in the history
+### What a step holds
 
-- Snapshots are immutable and share the unchanged elements with the previous snapshot (Model). Recording a step does not copy the whole diagram
-- A step holds the snapshots before and after, the changed elements and what changed, and the origin. The changes that are not recorded are applied to the snapshots of the steps too, so undoing only replaces the snapshot
+- A step holds the changed elements as they were before and after, and their places in the stacking order. It holds no snapshot, so the history takes memory for what changed, not for the size of the diagram
 
 ## ⌨️ Commands and keys
 
@@ -1149,7 +1194,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Move a branch (Selection and moving) | `MoveBranchUp`, `MoveBranchDown`, `MoveBranchLeft`, `MoveBranchRight` | Alt+Shift+arrows |
 
 - Toggle lock locks all the selected elements when any of them is unlocked, and otherwise unlocks them all
-- Collapse or expand collapses the selected elements with tree links going out when any of them is expanded, and otherwise expands them. Expand all expands the selected elements and everything under them (the whole diagram without a selection), and collapse all collapses the elements with children under the selected ones (under every root without a selection). In a read-only view they are disabled
+- Collapse or expand collapses the selected elements that can be collapsed (Model) when any of them is expanded, and otherwise expands them. Expand all expands the selected elements and everything under them, along tree links and into groups (the whole diagram without a selection). Collapse all collapses what can be collapsed under the selected elements (without a selection, under the roots of the trees, and every group of a `Collapsible` type). In a read-only view they are disabled
 - Zooming by keys and commands keeps the center of the view still. 100% sets the zoom to 1 and keeps the center
 
 ### Delete
@@ -1272,7 +1317,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 
 ### Modified flag
 
-- `IsModified` tells whether the contents of the diagram have changed since `MarkSaved` was last called. `Load` and `MarkSaved` clear it, and routes that the router gives afterwards do not set it while nothing else has changed
+- `IsModified` tells whether the contents of the diagram have changed since `MarkSaved` was last called. `Load` and `MarkSaved` clear it, and neither provisional routes, nor the routes that the router gives for them afterwards, nor measured sizes (What is recorded in Undo) set it
 - Undoing back to the contents at the time of saving clears it. `Skip` changes set it too
 - It can be read again on each `Diagram.Changed` (to enable a save button, for example)
 
@@ -1287,7 +1332,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 ### SVG export
 
 - `ExportSvgAsync` of the view returns the whole diagram, the chosen elements or an area as one SVG. Export without a view is added later, when needed
-- It has the groups, links and nodes, and the wrapped labels. Culled elements are drawn before writing. The selection frame, handles, guides, preview lines and the grid are left out
+- It has the groups, links and nodes, and the wrapped labels. Culled elements are drawn before writing. The selection frame, handles, guides, preview lines and the grid are left out. The button of a collapsed element stays, with its number
 - State overlays (states, render overrides, badges) and issue badges are included when chosen (not by default)
 - The area is the bounds of all the elements plus a margin (default 10). A margin that is not finite counts as 10
 - When elements are chosen, only those are written, with the descendants of tree groups, the members of overlay groups, the links between them and the links given. An overlay group is written when all its members are, chosen or not, because its frame goes around all of them. The area is the bounds of what is written plus the margin, and the background is cut to it. IDs not in the diagram are ignored, and when nothing is left nothing is exported
@@ -1295,7 +1340,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - The background is transparent by default, and can be filled with the background color. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes of the elements as computed values, so the SVG looks the same without CSS and in apps such as Word. Colors are written in hex with their alpha as the opacity, text is placed on the alphabetic baseline, and the paths of `DiagramShape.Path` are written in pixels
 - Export waits for the icons in use that are still being read, and up to 5 seconds for the routes still being computed (links still waiting after that keep their simple routes). Each `<use>` of an icon is replaced with a copy of its content, with the IDs inside made unique per copy. An icon from an image URL is embedded as a data URL when it can be fetched, and otherwise left out and reported as an issue (because of CORS, for example). End markers are written in the color of the link's look or type, not as `context-stroke`, so a state color that an overlay gives the line does not reach them
-- Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs
+- Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs. The language of the page (the nearest `lang` around the view) is written as `xml:lang` of the root, because the browser picks generic fonts such as `sans-serif` by the language
 - Tooltips, classes, styles and the hit areas of links are left out. `data-id` and `data-type` are kept
 - PDF is planned for a later version
 
@@ -1368,7 +1413,7 @@ AWS architecture diagrams are drawn with the general features of the library. Th
 | Element of the diagram | How |
 |---|---|
 | Service and resource icons | Node types. The icons are 80 px for services and 48 px for resources, and permissions turn resizing off. The name is under the icon (outside, below), up to 2 lines |
-| Groups such as AWS Cloud, Region, VPC and subnets | Tree group types. Manually sized, with the header and line look from presets (Group headers and Types in the Example below) |
+| Groups such as AWS Cloud, Region, VPC and subnets | Tree group types. Manually sized, with the header and line look from presets (Group headers and Types in the Example below). VPC and subnets can be collapsed |
 | Availability Zone | A tree group when it is placed inside a VPC, an overlay group when it crosses a VPC |
 | Auto Scaling group | An overlay group (across Availability Zones and subnets) |
 | Arrows | Link types: open arrows (at one end, both ends, none), orthogonal routes, ends attached to whole elements (Link routes) |
@@ -1417,6 +1462,24 @@ A group type declares the form of its header.
 - Arrows: three link types, with open arrows at one end, at both ends and at none. Lines are 1.25 pt and black (#8FA7C4 on dark backgrounds)
 - Numbered callouts: large (0.36 in, 14 pt bold) and small (0.30 in, 11 pt bold), a black circle with a white number (white with black on dark backgrounds). A new callout gets the largest number plus one, and a button in the panel numbers them 1, 2, … in the order of their numbers, as one change
 - Examples of nesting rules (a subnet only inside a VPC or an Availability Zone, and so on)
+- A general resource with the name of its type in it, for a resource without an icon (below)
+
+### A diagram from a list of resources
+
+The AWS page makes a diagram from a list of resources in JSON, typed in its panel (a sample is there at first) or read from a file, and replaces the diagram with it as one change.
+
+| Field | Content |
+|---|---|
+| `id`, `type` | Required. The type is the name in CloudFormation and AWS Config (`AWS::EC2::Instance`) |
+| `name`, `region` | The label, and the Region the resource is in |
+| `parent` | The ID of the VPC or the subnet it belongs to |
+| `zone` | The Availability Zone (subnets only) |
+| `links` | The IDs of the resources it connects to |
+
+- VPCs and subnets become groups. A subnet with "public" in its name is a public subnet, otherwise a private one. The groups of Availability Zones, Regions and AWS Cloud are made from the fields of the resources
+- The icon is looked for among the icons read, by the words of the type: that of the resource first, then that of the service
+- The result is arranged with the layered layout to the right
+- An entry without an `id` or a `type`, an `id` used before, a `parent` that is not a VPC or a subnet in the list, and a link to an `id` that is not in the list are mistakes. The diagram is made without that entry, parent or link, and the panel shows how many there were
 
 ### Documentation and images
 
@@ -1447,7 +1510,7 @@ There is no screen reader support.
 
 - Available: the command keys (Commands and keys), moving and selecting elements with keys (Selection and moving), starting to edit by typing (Commands and keys), the type picker to search and place by keys (Palette), the tooltips of elements, ports and badges (`<title>`), and labels as SVG text
 - A visible focus: from when the view gets the focus from the keyboard, or a key is pressed while it has the focus, a 2 px ring in the selection color (`--mussel-diagram-selection-color`) is drawn inside its edge (`data-focus-ring` on the root). Pressing the view does not show it, and pressing does not hide it once shown (as `:focus-visible` of a focused `div`). When the view takes the focus back (closing the text editor or the type picker, placing from the palette and so on), the ring is shown after a key and not after a press. The search boxes of the palette and the type picker show their border in the selection color while they have the focus
-- High contrast: with forced colors (`forced-colors: active`), the view and the palette use system colors: Canvas for the background and fills, CanvasText for strokes, text, link ends and badges, GrayText for the grid, and Highlight for the selection, handles, connection candidates, guides and drop targets. The colors of types, elements and render overrides are replaced too, and fills and strokes that are `none` or `transparent` stay undrawn (unless a render override gives a color). Icons and the inside of templates keep their colors. Instead of colors, errors have a solid stroke of width 3, warnings a dashed stroke of width 3, and places that are not allowed a dashed stroke. The chosen item of the type picker and the hovered item of the palette are drawn in Highlight with HighlightText. Exports use the colors on screen
+- High contrast: with forced colors (`forced-colors: active`), the view, the palette and the minimap use system colors: Canvas for the background and fills, CanvasText for strokes, text, link ends and badges, GrayText for the grid, and Highlight for the selection, handles, connection candidates, guides and drop targets. The colors of types, elements and render overrides are replaced too, and fills and strokes that are `none` or `transparent` stay undrawn (unless a render override gives a color). Icons and the inside of templates keep their colors. Instead of colors, errors have a solid stroke of width 3, warnings a dashed stroke of width 3, and places that are not allowed a dashed stroke. The chosen item of the type picker and the hovered item of the palette are drawn in Highlight with HighlightText. Exports use the colors on screen
 - Reduced motion: the view has no animations. Panning, zooming, fitting and centering move at once, and the icon of an item that was not placed goes away without moving back (Palette). Auto-panning at the edges while dragging stays, as part of the drag
 - Not planned for now: ARIA and screen readers
 - Later, when needed: connecting and creating elements with keys, and other keyboard and reading features

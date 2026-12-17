@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, limitView, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, aimAxis, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
-    keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, firstById, commandKey,
+    keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, markWritten, restoreUnchanged, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
-    isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize,
-    parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath,
+    isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize, fitMessages,
+    parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -148,17 +148,63 @@ test('links are routed the same way as in C#', () => {
     assert.equal(toPath(routeLink(link('a', 'c'), box('a', 0, 0), box('c', 0, 300))), 'M50,50L50,300');
     assert.equal(toPath(routeLink(link('a', 'b', 'out', 'in'), service('a', 0, 0), service('b', 300, 100))), 'M100,25L200,25L200,125L300,125');
     assert.equal(toPath(routeLink(link('a', 'c', 'out', 'top'), service('a', 0, 0), service('c', 300, 400))), 'M100,25L325,25L325,400');
-    assert.equal(toPath(routeLink({ ...link('a', 'b'), form: 'straight' }, box('a', 0, 0), box('b', 300, 100))), 'M100,25L300,125');
+    assert.equal(toPath(routeLink({ ...link('a', 'b'), form: 'straight' }, box('a', 0, 0), box('b', 300, 150))), 'M100,50L300,150');
     assert.equal(toPath(routeLink({ ...link('a', 'b'), form: 'curved' }, box('a', 0, 0), box('b', 400, 0)), 'curved'), 'M100,25C250,25 250,25 400,25');
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 300, 0)), 'orthogonal', 10, 10), 'M110,25L290,25');
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 403, 100), 10)), 'M100,25L250,25L250,125L403,125');
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 403, 100))), 'M100,25L251.5,25L251.5,125L403,125');
 });
 
+test('an orthogonal link between sides that overlap runs straight at their shared middle', () => {
+    const link = { stub: 20, form: 'orthogonal' };
+    const sized = (id, x, y, w, h) => ({ ...box(id, x, y), w, h });
+    const route = (target, grid) => toPath(routeLink(link, sized('a', 0, 0, 100, 50), target, grid));
+    assert.equal(route(sized('b', 300, 18, 100, 50)), 'M100,34L300,34');
+    assert.equal(route(sized('b', 300, 18, 100, 50), 10), 'M100,30L300,30');
+    assert.equal(route(sized('b', 300, 12, 100, 33), 10), 'M100,28.5L300,28.5');
+    assert.equal(route(sized('b', 300, 40, 100, 50)), 'M100,45L300,45');
+    assert.equal(route(sized('b', 300, 41, 100, 50)), 'M100,25L200,25L200,66L300,66');
+    assert.equal(route(sized('b', -300, 200, 500, 50)), 'M50,50L50,200');
+    assert.equal(route(sized('b', 60, 30, 100, 50)), 'M100,25L80,25L80,55L60,55');
+});
+
+test('an orthogonal link to a port that faces it runs straight and to another port keeps the middle', () => {
+    const link = { stub: 20, form: 'orthogonal', targetPort: 'in' };
+    assert.equal(toPath(routeLink(link, box('a', 0, 0), service('b', 300, 15))), 'M100,40L300,40');
+    assert.equal(toPath(routeLink(link, box('a', 0, 0), service('b', 300, 30))), 'M100,25L200,25L200,55L300,55');
+    assert.equal(toPath(routeLink({ ...link, targetPort: 'top' }, box('a', 0, 0), service('b', 60, 200))), 'M85,50L85,200');
+});
+
+test('links end on the outline of ellipses and diamonds', () => {
+    const shaped = (outline, x, y) => ({ ...box('b', x, y), outline });
+    const link = (form) => ({ stub: 20, form });
+    assert.equal(toPath(routeLink(link('orthogonal'), box('a', 0, 0), shaped('diamond', 300, 20))), 'M100,35L320,35');
+    assert.equal(toPath(routeLink(link('orthogonal'), box('a', 0, 0), shaped('ellipse', 300, 20))), 'M100,35L304.17,35');
+    assert.equal(toPath(routeLink(link('straight'), box('a', 0, 0), shaped('diamond', 300, 150))), 'M100,50L325,162.5');
+    assert.equal(toPath(routeLink(link('straight'), box('a', 0, 0), shaped('ellipse', 300, 150))), 'M100,50L314.64,157.32');
+});
+
+test('links end on the edges of a path', () => {
+    const triangle = [0.5, 0, 1, 1, 1, 1, 0, 1, 0, 1, 0.5, 0];
+    const bracket = [0.3, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0.3, 1, 0.3, 1, 0.3, 0];
+    const shaped = (x, y, edges, outline = 'path') => ({ ...box('b', x, y), outline, edges });
+    const link = (form) => ({ source: 'a', target: 'b', form, stub: 20 });
+    const route = (target, form = 'orthogonal', flow = null) => toPath(routeLink(link(form), box('a', 0, 0), target, 0, flow));
+    assert.equal(route(shaped(300, 0, triangle)), 'M100,25L325,25');
+    assert.equal(route(shaped(300, 20, triangle)), 'M100,35L335,35');
+    assert.equal(route(shaped(60, 200, triangle)), 'M80,50L80,230');
+    assert.equal(route(shaped(300, 200, triangle), 'orthogonal', 'right'), 'M100,25L200,25L200,225L325,225');
+    assert.equal(route(shaped(300, 0, triangle), 'straight'), 'M100,25L325,25');
+    assert.equal(route(shaped(-300, 0, bracket)), 'M0,25L-200,25');
+    assert.equal(route(shaped(-300, 0, bracket), 'straight'), 'M0,25L-200,25');
+    assert.equal(route(shaped(300, 0, undefined)), 'M100,25L300,25');
+    assert.equal(route(shaped(300, 0, triangle, null)), 'M100,25L300,25');
+});
+
 test('a link of an arranged tree joins the sides of its flow and a port still wins', () => {
     const link = (targetPort) => ({ source: 'a', target: 'b', targetPort, stub: 20, form: 'straight' });
     const far = box('b', 160, -300);
-    assert.equal(toPath(routeLink(link(), box('a', 0, 0), far)), 'M50,0L210,-250');
+    assert.equal(toPath(routeLink(link(), box('a', 0, 0), box('b', 160, -320))), 'M62.5,0L197.5,-270');
     assert.equal(toPath(routeLink(link(), box('a', 0, 0), far, 0, 'right')), 'M100,25L160,-275');
     assert.equal(toPath(routeLink(link(), box('a', 0, 0), far, 0, 'left')), 'M0,25L260,-275');
     assert.equal(toPath(routeLink(link(), box('a', 0, 0), far, 0, 'down')), 'M50,50L210,-300');
@@ -205,6 +251,20 @@ test('the size of content fits the cells of its labels, its padding and its mini
     assert.deepEqual(contentSize([label('middle', 'middle', 10, 10)], 6, 40, 30), { width: 40, height: 30 });
     assert.deepEqual(contentSize([label('middle', 'middle', 50.2, 20.1)], 6, 0, 0), { width: 63, height: 33 });
     assert.deepEqual(contentSize([], 6, 0, 0), { width: 12, height: 12 });
+});
+
+test('measured sizes are sent in messages that stay below the size limit of a connection', () => {
+    const size = (id, slot) => ({ id, slot, width: 100, height: 20 });
+    assert.deepEqual(fitMessages([]), []);
+    assert.deepEqual(fitMessages([size('a', null), size('b', 'label')]), [{ ids: ['a', 'b'], slots: [null, 'label'], widths: [100, 100], heights: [20, 20] }]);
+    const long = '\u540d'.repeat(30);
+    for (const many of [(i) => size(`${long}${i}`, 'label'), (i) => size(String(i), long), (i) => ({ id: String(i), slot: null, width: 1234.5678, height: 1234.5678 })]) {
+        const sizes = Array.from({ length: 2000 }, (_, i) => many(i));
+        const messages = fitMessages(sizes);
+        assert.deepEqual(messages.flatMap((message) => message.ids), sizes.map((item) => item.id));
+        assert.ok(messages.every((message) => new TextEncoder().encode(JSON.stringify(Object.values(message))).length < 30000));
+    }
+    assert.equal(fitMessages([size('x'.repeat(50000), 'label'), size('b', 'label')]).length, 2);
 });
 
 test('pan bounds keep the visible area inside them and center bounds that are smaller', () => {
@@ -278,10 +338,14 @@ test('the table knows descendants, moving sets and links', () => {
     assert.deepEqual([...table.movingSet(['asg'])], ['b', 'asg']);
     assert.deepEqual([...table.movingSet(['a'])], ['a']);
     assert.deepEqual([...table.linksOf(['a'])].map((l) => l.id), ['ab']);
-    table.apply({ version: 4, boxes: [box('c', 0, 0)], links: [], removed: ['ab'] });
+    const below = [{ side: 'bottom', from: -10, to: 90, far: 23 }];
+    table.apply({ version: 4, boxes: [box('c', 0, 0)], labels: [{ id: 'a', labels: below }], links: [], removed: ['ab'] });
     assert.equal(table.version, 4);
     assert.equal(table.linksOf(['a']).size, 0);
     assert.ok(table.boxes.has('c'));
+    assert.deepEqual(table.boxes.get('a'), { ...box('a', 20, 20), parent: 'subnet', labels: below });
+    table.apply({ version: 5, boxes: [], labels: [{ id: 'a' }], links: [], removed: [] });
+    assert.equal(table.boxes.get('a').labels, undefined);
 });
 
 test('the moving set follows tree links forward once each and not through nodes on a frame', () => {
@@ -335,6 +399,101 @@ test('links are framed by their ends and overlay groups by their members', () =>
     assert.deepEqual(elementBounds(table, ['ag']), { x: 0, y: 0, width: 600, height: 150 });
     assert.deepEqual(elementBounds(table, ['asg']), { x: 500, y: 100, width: 100, height: 50 });
     assert.equal(elementBounds(table, ['missing']), null);
+});
+
+test('a link to an element hidden in a collapsed group joins the header and not a port', () => {
+    const header = { id: 'g', kind: 'group', x: 0, y: 0, w: 400, h: 40, folded: true, ports: [{ id: 'out', side: 'right', ratio: 0.25, offset: 0 }] };
+    const link = { source: 'n', sourcePort: 'out', sourceBand: 'g', target: 'b', stub: 20, form: 'orthogonal' };
+    const back = { source: 'b', target: 'n', targetPort: 'out', targetBand: 'g', stub: 20, form: 'orthogonal' };
+    assert.equal(toPath(routeLink(link, header, box('b', 600, 0))), 'M400,20L600,20');
+    assert.equal(toPath(routeLink(back, box('b', 600, 0), header)), 'M600,20L400,20');
+    assert.equal(toPath(routeLink({ ...link, source: 'g', sourceBand: undefined }, header, box('b', 600, 0))), 'M400,10L600,10');
+});
+
+test('the table knows the header that hides the ends of links and the members of overlays', () => {
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [
+            { ...box('g', 0, 0), kind: 'group', w: 400, h: 40, folded: true, selectable: true },
+            { ...box('b', 600, 0), selectable: true },
+            { ...box('c', 600, 300), selectable: true },
+            { ...box('d', 900, 300), selectable: true },
+            { ...box('both', 0, 0), kind: 'overlay', members: ['b'], bands: ['g'] },
+            { ...box('inside', 0, 0), kind: 'overlay', members: [], bands: ['g'] },
+            { ...box('empty', 0, 0), kind: 'overlay', members: [] },
+        ],
+        links: [
+            { id: 'nb', source: 'n', sourceBand: 'g', target: 'b', tree: true, selectable: true },
+            { id: 'cm', source: 'c', target: 'm', targetBand: 'g', tree: true, selectable: true },
+            { id: 'md', source: 'm', sourceBand: 'g', target: 'd' },
+        ],
+    });
+    assert.deepEqual(elementBounds(table, ['nb']), { x: 0, y: 0, width: 700, height: 50 });
+    assert.deepEqual(elementBounds(table, ['both']), { x: 0, y: 0, width: 700, height: 50 });
+    assert.deepEqual(elementBounds(table, ['inside']), { x: 0, y: 0, width: 400, height: 40 });
+    assert.deepEqual([...table.movingSet(['g'])].sort(), ['b', 'both', 'g', 'inside']);
+    assert.deepEqual([...table.movingSet(['b'])], ['b']);
+    assert.deepEqual([...table.movingSet(['c'])], ['c']);
+    assert.deepEqual([...table.linksOf(['g'])].map((l) => l.id), ['nb', 'cm', 'md']);
+    assert.deepEqual([...table.linksOf(['m'])].map((l) => l.id), ['cm', 'md']);
+    assert.deepEqual(table.linkMiddle(table.links.get('nb')), { x: 425, y: 22.5 });
+    assert.equal(table.parentOf('b'), null);
+    assert.equal(table.treeParent('b'), null);
+    assert.deepEqual(table.treeChildren('g'), []);
+    assert.equal(table.neighborOf(['g'], null, 'right'), 'b');
+    assert.equal(table.neighborOf(['b'], null, 'left'), 'g');
+    assert.equal(table.neighborOf(['nb'], null, 'left'), 'g');
+    assert.deepEqual(table.tabOrder(null), ['g', 'nb', 'b', 'cm', 'c', 'd']);
+});
+
+test('the moving set goes on through a hidden element to the nodes that its tree links end at', () => {
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [{ ...box('g', 0, 0), kind: 'group', folded: true }, { ...box('h', 0, 300), kind: 'group', folded: true }, box('a', 600, 0), box('b', 900, 0), box('c', 1200, 0)],
+        links: [
+            { id: 'am', source: 'a', target: 'm', targetBand: 'g', tree: true },
+            { id: 'mb', source: 'm', sourceBand: 'g', target: 'b', tree: true },
+            { id: 'bc', source: 'b', target: 'c', tree: true },
+            { id: 'mp', source: 'm', sourceBand: 'g', target: 'p', targetBand: 'h', tree: true },
+            { id: 'pm', source: 'p', sourceBand: 'h', target: 'm', targetBand: 'g', tree: true },
+        ],
+    });
+    assert.deepEqual([...table.movingSet(['a'])].sort(), ['a', 'b', 'c']);
+    assert.deepEqual([...table.movingSet(['g'])].sort(), ['b', 'c', 'g']);
+    assert.deepEqual([...table.movingSet(['h'])].sort(), ['b', 'c', 'h']);
+});
+
+test('a link to a header comes in the tab order between the header and its other end', () => {
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [
+            { ...box('area', 0, 0), kind: 'group', w: 900, h: 600, selectable: true },
+            { ...box('g', 20, 100), kind: 'group', w: 400, h: 40, folded: true, parent: 'area', selectable: true },
+            { ...box('b', 600, 100), parent: 'area', selectable: true },
+            { ...box('c', 1200, 100), selectable: true },
+        ],
+        links: [
+            { id: 'nb', source: 'n', sourceBand: 'g', target: 'b', selectable: true },
+            { id: 'bn', source: 'b', target: 'n', targetBand: 'g', selectable: true },
+        ],
+    });
+    assert.deepEqual(table.tabOrder(null), ['c', 'area', 'g', 'bn', 'nb', 'b']);
+});
+
+test('the arrow keys go along a link to a header before a nearer element', () => {
+    const left = (selected, link) => new DiagramTable({
+        version: 1,
+        boxes: [
+            { ...box('g', 0, 0), kind: 'group', w: 400, h: 40, folded: true, selectable: true },
+            { ...box('near', 450, 0), selectable: true },
+            { ...box('b', 1000, 0), selectable: true },
+        ],
+        links: [link],
+    }).neighborOf([selected], null, 'left');
+    const out = { id: 'nb', source: 'n', sourceBand: 'g', target: 'b' };
+    const back = { id: 'bn', source: 'b', target: 'n', targetBand: 'g' };
+    assert.deepEqual([left('b', out), left('b', back), left('nb', out), left('bn', back)], ['g', 'g', 'g', 'g']);
+    assert.equal(left('b', { id: 'other', source: 'near', target: 'g' }), 'near');
 });
 
 test('moving edges snap to the nearest line, then to the grid', () => {
@@ -619,6 +778,26 @@ test('connections follow the declared rules', () => {
     assert.equal(checkConnection(table, schema, { element: 'a', port: 'out' }, { element: 'b', port: 'in' }, 'arrow', 'ab'), null);
 });
 
+test('a connection from an element hidden in a collapsed group is checked only where the script knows the ends', () => {
+    const port = (id, direction, extra) => ({ id, side: 'left', ratio: 0.5, offset: 0, direction, ...extra });
+    const node = (id, ports, extra) => ({ id, type: 'box', kind: 'node', x: 0, y: 0, w: 100, h: 50, registered: true, connectable: true, whole: !ports, ports, ...extra });
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [node('g', null, { kind: 'group', folded: true, connectable: false }), node('a', null), node('b', [port('in', 'in', { max: 1 }), port('out', 'out')], { parent: 'p' }), node('c', null, { connectable: false })],
+        links: [{ id: 'na', type: 'arrow', source: 'n', sourceBand: 'g', target: 'a' }, { id: 'ab', type: 'arrow', source: 'a', target: 'b', targetPort: 'in' }],
+    });
+    const schema = { types: new Map(), linkTypes: new Map([['arrow', { allowSelf: false, allowDuplicate: false, allowCrossParent: false, allowCycles: false }]]) };
+    const hidden = { element: 'n', port: null, band: 'g' };
+    const check = (source, target, except = null) => checkConnection(table, schema, source, target, 'arrow', except);
+    assert.equal(check(hidden, { element: 'a', port: null }, 'na'), null);
+    assert.equal(check(hidden, { element: 'a', port: null }), 'selfOrDuplicate');
+    assert.equal(check(hidden, { element: 'b', port: 'in' }, 'na'), 'limit');
+    assert.equal(check(hidden, { element: 'b', port: 'out' }, 'na'), 'direction');
+    assert.equal(check(hidden, { element: 'b', port: null }, 'na'), 'noConnectionPoint');
+    assert.equal(check(hidden, { element: 'c', port: null }, 'na'), 'permission');
+    assert.equal(check({ element: 'a', port: null }, hidden), 'cycle');
+});
+
 test('nesting follows the allowed parents and children', () => {
     const schema = {
         types: new Map([
@@ -632,7 +811,9 @@ test('nesting follows the allowed parents and children', () => {
     assert.equal(canNest(schema, 'db', group('subnet')), true);
     assert.equal(canNest(schema, 'db', group('vpc')), false);
     assert.equal(canNest(schema, 'web', group('subnet')), false);
+    assert.equal(canNest(schema, 'web', group('vpc')), true);
     assert.equal(canNest(schema, 'web', group('vpc', { locked: true })), false);
+    assert.equal(canNest(schema, 'web', group('vpc', { folded: true })), false);
     assert.equal(canNest(schema, 'db', null), false);
     assert.equal(canNest(schema, 'web', null), true);
 });
@@ -941,6 +1122,60 @@ test('the commits that stay write their values back after a later one is reverte
     assert.deepEqual([kept, restored, element.getAttribute('transform')], ['translate(20,0)', 'translate(5,0)', 'translate(10,0)']);
 });
 
+test('what the renderings left alone after an accepted commit goes back to the value before the drag', () => {
+    const left = fakeElement([['transform', 'translate(0,0)']]);
+    const rendered = fakeElement([['transform', 'translate(0,0)']]);
+    const cleared = fakeElement([['transform', 'translate(0,0)']]);
+    const hidden = fakeElement([]);
+    const label = fakeElement([['data-label', 'Old']]);
+    const saved = new Map([left, rendered, cleared, hidden].map((element) => [element, new Map([['transform', element.getAttribute('transform')]])]));
+    const dragged = new Map();
+    for (const element of saved.keys()) {
+        writeAttribute(dragged, element, 'transform', 'translate(50,0)', saved);
+    }
+    const during = left.getAttribute('transform');
+    cleared.removeAttribute('transform');
+    saved.set(label, new Map([['data-label', 'Old'], ['data-default', null]]));
+    label.setAttribute('data-label', 'New');
+
+    const written = new Map([...saved].map(([element, values]) => [element, new Map([...values.keys()].map((attribute) => [attribute, markWritten(element, attribute)]))]));
+    rendered.setAttribute('transform', 'translate(50,0)');
+    restoreUnchanged({ saved, written }, []);
+
+    assert.equal(during, 'translate(50,0)');
+    assert.deepEqual([left, rendered, cleared, hidden].map((element) => element.getAttribute('transform')), ['translate(0,0)', 'translate(50,0)', null, null]);
+    assert.deepEqual([label.getAttribute('data-label'), label.getAttribute('data-default')], ['New', null]);
+});
+
+test('a drag that starts before the answer of the last commit goes back to what that answer leaves', () => {
+    const elements = ['M0 0', 'M0 0', 'M0 0'].map((value) => fakeElement([['d', value]]));
+    const [left, rendered, early] = elements;
+    const drag = (value) => {
+        const state = { saved: new Map(elements.map((element) => [element, new Map([['d', element.getAttribute('d')]])])), written: new Map() };
+        for (const element of elements) {
+            writeAttribute(state.written, element, 'd', value, state.saved);
+        }
+        return state;
+    };
+    const first = drag('M5 5');
+    first.written = new Map(elements.map((element) => [element, new Map([['d', markWritten(element, 'd')]])]));
+    const again = markWritten(left, 'd');
+    early.setAttribute('d', 'M5 5');
+    const second = drag('M9 9');
+    rendered.setAttribute('d', 'M9 9');
+
+    restoreUnchanged(first, [second.saved, new Map()]);
+    for (const element of elements) {
+        writeAttribute(second.written, element, 'd', 'M9 9', second.saved);
+    }
+    const written = elements.map((element) => element.getAttribute('d').trim());
+    restore(second.saved, second.written);
+
+    assert.equal(again, first.written.get(left).get('d'));
+    assert.deepEqual(written, ['M9 9', 'M9 9', 'M9 9']);
+    assert.deepEqual(elements.map((element) => element.getAttribute('d')), ['M0 0', 'M9 9', 'M5 5']);
+});
+
 test('a selection that the view already has is not sent again', () => {
     const sent = new Set(['a', 'b']);
     assert.equal(changedSelection(new Set(['b', 'a']), sent), null);
@@ -1028,6 +1263,7 @@ test('a route comes back from the path of a link, and a dragged label finds its 
     assert.deepEqual(routePoints('M100,25L300,25'), [{ x: 100, y: 25 }, { x: 300, y: 25 }]);
     assert.equal(routePoints('M0,0C50,0 50,100 100,100').length, 4);
     assert.deepEqual(translateOf('translate(12.5,-3)'), { x: 12.5, y: -3 });
+    assert.deepEqual(translateOf('translate(12.5,-3) '), { x: 12.5, y: -3 });
     assert.deepEqual(translateOf(null), { x: 0, y: 0 });
     const route = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }];
     assert.deepEqual(nearestAlong(route, 90, 20), { x: 100, y: 20, distance: 120, total: 150 });
@@ -1294,6 +1530,35 @@ test('the inner bounds of a group leave out the attached children', () => {
     const alone = new DiagramTable({ version: 1, boxes: [vpc, gw], links: [] });
     assert.deepEqual(table.innerBounds('vpc', [20, 40, 20, 20]), { left: 20, top: 40, right: 160, bottom: 150 });
     assert.equal(alone.innerBounds('vpc', [20, 40, 20, 20]), null);
+});
+
+test('the minimap covers the diagram together with the visible area', () => {
+    const extent = { left: 0, top: 10, right: 400, bottom: 210 };
+    const empty = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    assert.deepEqual(minimapBounds(extent, { x: 100, y: 50, w: 100, h: 50 }), { x: 0, y: 10, w: 400, h: 200 });
+    assert.deepEqual(minimapBounds(extent, { x: -50, y: 100, w: 200, h: 300 }), { x: -50, y: 10, w: 450, h: 390 });
+    assert.deepEqual(minimapBounds(empty, { x: 5, y: 6, w: 70, h: 80 }), { x: 5, y: 6, w: 70, h: 80 });
+});
+
+test('the minimap keeps the proportions and centers what it covers', () => {
+    assert.deepEqual(fitMinimap({ x: 0, y: 0, w: 400, h: 200 }, 208, 208), { zoom: 0.5, x: 4, y: 54 });
+    assert.deepEqual(fitMinimap({ x: 0, y: 0, w: 200, h: 400 }, 208, 208), { zoom: 0.5, x: 54, y: 4 });
+    assert.deepEqual(fitMinimap({ x: -100, y: 40, w: 400, h: 800 }, 108, 208), { zoom: 0.25, x: 29, y: -6 });
+    assert.equal(fitMinimap({ x: 0, y: 0, w: 400, h: 200 }, 8, 208), null);
+    assert.equal(fitMinimap({ x: 0, y: 0, w: 0, h: 0 }, 208, 208), null);
+});
+
+test('a box on the minimap takes the colors of the theme where it has none of its own', () => {
+    const theme = { fill: 'gray', stroke: 'black' };
+    assert.deepEqual(minimapPaint({ fill: 'red', stroke: 'blue' }, theme), { fill: 'red', stroke: 'blue' });
+    assert.deepEqual(minimapPaint({ fill: undefined, stroke: undefined }, theme), { fill: 'gray', stroke: 'black' });
+    assert.deepEqual(minimapPaint({ fill: null, stroke: null }, theme), { fill: 'gray', stroke: null });
+});
+
+test('the view during a gesture is the view before it with the gesture applied', () => {
+    const view = { zoom: 2, x: 10, y: 20 };
+    assert.equal(composeView(view, null), view);
+    assert.deepEqual(composeView(view, { k: 1.5, x: 4, y: -6 }), { zoom: 3, x: 19, y: 24 });
 });
 
 test('a typed character is one character without a command modifier', () => {

@@ -68,7 +68,7 @@ public sealed partial class StyleSheetTests
     public void TheConnectToolShowsACrosshairOverElementsThatCanConnect()
     {
         var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
-        const string crosshair = ":where(.mussel-diagram-connect-tool .mussel-diagram-node, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-icon)";
+        const string crosshair = ":where(.mussel-diagram-connect-tool .mussel-diagram-node, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-shape, .mussel-diagram-connect-tool .mussel-diagram-group-hit, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-label, .mussel-diagram-connect-tool .mussel-diagram-group > .mussel-diagram-icon)";
         const string unconnectable = ":where(.mussel-diagram-connect-tool .mussel-diagram-unconnectable, .mussel-diagram-connect-tool .mussel-diagram-group.mussel-diagram-unconnectable > *)";
 
         Assert.Contains("cursor: crosshair;", BodyOf(css, crosshair), StringComparison.Ordinal);
@@ -108,7 +108,7 @@ public sealed partial class StyleSheetTests
         var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
         var forced = ForcedBlock(css);
         var plain = css[..css.IndexOf(ForcedMedia, StringComparison.Ordinal)];
-        string[] selectors = [":where(.mussel-diagram)", ":where(.mussel-diagram-palette)"];
+        string[] selectors = [":where(.mussel-diagram)", ":where(.mussel-diagram-palette)", ":where(.mussel-diagram-minimap)"];
         string[] notColors = ["--mussel-diagram-link-width", "--mussel-diagram-pending-opacity", "--mussel-diagram-font"];
 
         foreach (var selector in selectors)

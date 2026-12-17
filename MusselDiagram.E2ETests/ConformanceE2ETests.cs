@@ -239,7 +239,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Keyboard.UpAsync("Alt");
 
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
-        await Expect(pin).ToHaveAttributeAsync("transform", "translate(126,226)");
+        await Expect(pin).ToHaveAttributeAsync("transform", new Regex(@"^translate\(126,226\) ?$"));
         Assert.Equal("[[80,70,null]]", await page.EvaluateAsync<string>("() => JSON.stringify(window.moves)"));
         await page.EvaluateAsync("() => window.heldMoves[0]()");
     }
@@ -523,7 +523,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var editor = opened.View.Locator("textarea.mussel-diagram-text-editor");
         await DragAsync(250, 170, 60, 40, null);
         await Expect(star1).Not.ToHaveAttributeAsync("transform", "translate(226,146)");
-        var moved = await star1.GetAttributeAsync("transform");
+        var moved = (await star1.GetAttributeAsync("transform") ?? string.Empty).TrimEnd();
         await page.Keyboard.PressAsync("Control+Z");
         await Expect(star1).ToHaveAttributeAsync("transform", "translate(226,146)");
 
@@ -535,7 +535,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Keyboard.PressAsync("Escape");
         await Expect(editor).ToHaveCountAsync(0);
         await page.Keyboard.PressAsync("Control+Shift+Z");
-        await Expect(star1).ToHaveAttributeAsync("transform", moved!);
+        await Expect(star1).ToHaveAttributeAsync("transform", moved);
 
         await page.Keyboard.PressAsync("F2");
         await Expect(editor).ToBeVisibleAsync();
@@ -756,7 +756,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await DragAsync(250, 170, 60, 0, null);
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
         await DragAsync(310, 170, 0, 40, null);
-        var shown = await star1.GetAttributeAsync("transform");
+        var shown = await star1.GetAttributeAsync("transform") ?? string.Empty;
         var version = await opened.View.GetAttributeAsync("data-version");
         await page.EvaluateAsync("() => window.heldMoves[0]()");
         await Expect(opened.View).Not.ToHaveAttributeAsync("data-version", version!);
@@ -765,7 +765,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.EvaluateAsync("() => window.heldMoves[1]()");
 
         Assert.Equal(shown, afterEarlier);
-        await Expect(star1).ToHaveAttributeAsync("transform", shown!);
+        await Expect(star1).ToHaveAttributeAsync("transform", shown.TrimEnd());
     }
 
     [Theory]
@@ -849,7 +849,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await DragAsync(250, 170, 0, 20, null);
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
-        var shown = await line.GetAttributeAsync("d");
+        var shown = (await line.GetAttributeAsync("d") ?? string.Empty).TrimEnd();
         var (left, top) = await OriginAsync();
         string? rendered = null;
         await DragAsync(250, 190, 30, 0, async () =>
@@ -864,6 +864,37 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         Assert.NotEqual(shown, rendered);
         await Expect(line).ToHaveAttributeAsync("d", rendered!);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ALinkStaysOnTheOutlineOfAPathDuringADrag(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var hexagon = opened.View.Locator("g.mussel-diagram-node[data-id='hexagon']");
+        var line = opened.View.Locator("g.mussel-diagram-link[data-id='hexagon-card'] > path.mussel-diagram-link-hit");
+        await Expect(line).ToHaveAttributeAsync("d", new Regex("^M429.92,686.56L"));
+
+        await DragAsync(360, 690, 0, -40, async () => await Expect(line).ToHaveAttributeAsync("d", new Regex("^M435.22,653.63L")).ConfigureAwait(true));
+
+        await Expect(hexagon).ToHaveAttributeAsync("transform", "translate(320,620)");
+        await Expect(line).ToHaveAttributeAsync("d", new Regex("^M435.22,653.63L"));
+
+        await DragAsync(360, 650, 0, 40, async () => await Expect(line).ToHaveAttributeAsync("d", new Regex("^M429.92,686.56L")).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task WhatARenderLeavesInPlaceGoesBackAfterAMove()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const link of Array.isArray(item.links) ? item.links : []) { if (link.id === 'star1-triangle') { link.tree = true; } } }");
+        var star1 = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
+        var triangle = opened.View.Locator("g.mussel-diagram-node[data-id='triangle']");
+        var start = await triangle.GetAttributeAsync("transform") ?? throw new InvalidOperationException("The node has no position.");
+
+        await DragAsync(250, 170, 0, 40, async () => await Expect(triangle).Not.ToHaveAttributeAsync("transform", start).ConfigureAwait(true));
+
+        await Expect(triangle).ToHaveAttributeAsync("transform", start);
+        await Expect(star1).Not.ToHaveAttributeAsync("transform", "translate(226,146)");
     }
 
     private static string KeyGivenTo(string command, string key) =>
@@ -1071,7 +1102,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await DragAsync(380, 190, 63, 0, null);
         await page.Keyboard.UpAsync("Alt");
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
-        await Expect(rect).ToHaveAttributeAsync("transform", "translate(393,160)");
+        await Expect(rect).ToHaveAttributeAsync("transform", new Regex(@"^translate\(393,160\) ?$"));
         await DragAsync(443, 190, 40, 0, async () =>
         {
             await page.EvaluateAsync("() => window.heldMoves[0]()").ConfigureAwait(true);
@@ -1153,7 +1184,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await DragAsync(380, 190, 60, 0, null);
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
         await DragAsync(440, 190, 40, 0, null);
-        await Expect(rect).ToHaveAttributeAsync("transform", "translate(430,160)");
+        await Expect(rect).ToHaveAttributeAsync("transform", new Regex(@"^translate\(430,160\) ?$"));
         await page.EvaluateAsync("() => window.heldMoves[0]()");
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 2");
         await page.WaitForFunctionAsync("() => { const handle = document.querySelector(\".mussel-diagram [data-handle='nw']\"); return (handle !== null) && (Number(handle.getAttribute('x')) + (Number(handle.getAttribute('width')) / 2) === 390); }");
@@ -1195,9 +1226,9 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
             }
             """);
         var (left, top) = await OriginAsync();
-        await page.Mouse.ClickAsync((float)left + 200, (float)top + 170);
+        await page.Mouse.ClickAsync((float)left + 200, (float)top + 180);
         await Expect(opened.View.Locator(".mussel-diagram-overlay [data-end='target'][data-id='pin-star1']")).ToHaveCountAsync(1);
-        await DragAsync(226, 170, 104, 20, null);
+        await DragAsync(226, 180, 104, 10, null);
         await page.WaitForFunctionAsync("() => window.heldReconnects.length === 1");
         await Expect(opened.View.Locator("g.mussel-diagram-link[data-id='pin-star1']")).ToHaveAttributeAsync("data-reconnecting", string.Empty);
         await page.Mouse.ClickAsync((float)left + 380, (float)top + 190);
@@ -1257,9 +1288,9 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
             }
             """);
         var (left, top) = await OriginAsync();
-        await page.Mouse.ClickAsync((float)left + 200, (float)top + 170);
+        await page.Mouse.ClickAsync((float)left + 200, (float)top + 180);
         await Expect(opened.View.Locator(".mussel-diagram-overlay [data-end='target'][data-id='pin-star1']")).ToHaveCountAsync(1);
-        await DragAsync(226, 170, 104, 20, null);
+        await DragAsync(226, 180, 104, 10, null);
         await page.WaitForFunctionAsync("() => window.heldReconnects.length === 1");
         await page.Mouse.ClickAsync((float)left + 380, (float)top + 190);
         await page.Keyboard.DownAsync("Shift");
@@ -1323,7 +1354,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await DragAsync(250, 300, 0, 60, null);
         await page.Keyboard.UpAsync("Alt");
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
-        await Expect(star2).ToHaveAttributeAsync("transform", "translate(226,336)");
+        await Expect(star2).ToHaveAttributeAsync("transform", new Regex(@"^translate\(226,336\) ?$"));
         var (left, top) = await OriginAsync();
         await page.Mouse.ClickAsync((float)left + 380, (float)top + 190);
         await page.Keyboard.DownAsync("Shift");
@@ -1396,7 +1427,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await DragAsync(600, 230, -220, 100, null);
         await page.Keyboard.UpAsync("Alt");
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
-        await Expect(triangle).ToHaveAttributeAsync("transform", "translate(356,306)");
+        await Expect(triangle).ToHaveAttributeAsync("transform", new Regex(@"^translate\(356,306\) ?$"));
         var (left, top) = await OriginAsync();
         await page.Mouse.ClickAsync((float)left + 250, (float)top + 170);
         await page.Keyboard.DownAsync("Shift");
@@ -1439,7 +1470,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.WaitForFunctionAsync("() => window.heldSelects.length === 1");
         await Expect(star1).ToHaveAttributeAsync("transform", "translate(226,146)");
         var (left, top) = await OriginAsync();
-        await page.Mouse.ClickAsync((float)left + 200, (float)top + 170);
+        await page.Mouse.ClickAsync((float)left + 200, (float)top + 180);
         await Expect(link).ToHaveAttributeAsync("data-selected", string.Empty);
         await Expect(page.Locator("[data-panel='look'] [data-field='link-dash']")).ToHaveCountAsync(1);
 
@@ -1460,9 +1491,9 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var hit = opened.View.Locator("g.mussel-diagram-link[data-id='pin-star1'] > path.mussel-diagram-link-hit");
         var path = await hit.GetAttributeAsync("d") ?? throw new InvalidOperationException("The link has no path.");
         var (left, top) = await OriginAsync();
-        await page.Mouse.ClickAsync((float)left + 200, (float)top + 170);
+        await page.Mouse.ClickAsync((float)left + 200, (float)top + 180);
         await Expect(opened.View.Locator(".mussel-diagram-overlay [data-end='target'][data-id='pin-star1']")).ToHaveCountAsync(1);
-        await DragAsync(226, 170, 104, 20, null);
+        await DragAsync(226, 180, 104, 10, null);
         await Expect(hit).Not.ToHaveAttributeAsync("d", path);
         await Expect(link).Not.ToHaveAttributeAsync("data-reconnecting", string.Empty);
         await page.Mouse.ClickAsync((float)left + 380, (float)top + 190);
@@ -1532,10 +1563,10 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var page = opened.Page;
         var link = opened.View.Locator("g.mussel-diagram-link[data-id='pin-star1']");
         var (left, top) = await OriginAsync();
-        await page.Mouse.ClickAsync((float)left + 200, (float)top + 170);
+        await page.Mouse.ClickAsync((float)left + 200, (float)top + 180);
         await Expect(opened.View.Locator(".mussel-diagram-overlay [data-end='target'][data-id='pin-star1']")).ToHaveCountAsync(1);
 
-        await DragAsync(226, 170, 104, 20, async () =>
+        await DragAsync(226, 180, 104, 10, async () =>
         {
             await Expect(link).ToHaveAttributeAsync("data-reconnecting", string.Empty).ConfigureAwait(true);
             await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
@@ -1570,9 +1601,9 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
             }
             """);
         var (left, top) = await OriginAsync();
-        await page.Mouse.ClickAsync((float)left + 200, (float)top + 170);
+        await page.Mouse.ClickAsync((float)left + 200, (float)top + 180);
         await Expect(opened.View.Locator(".mussel-diagram-overlay [data-end='target'][data-id='pin-star1']")).ToHaveCountAsync(1);
-        await DragAsync(226, 170, 104, 20, null);
+        await DragAsync(226, 180, 104, 10, null);
         await page.WaitForFunctionAsync("() => window.heldReconnects.length === 1");
 
         await DragAsync(380, 190, 60, 40, async () =>
@@ -2037,13 +2068,13 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await DragAsync(250, 170, 60, 0, null);
         await Expect(star1).Not.ToHaveAttributeAsync("transform", start);
-        var first = await star1.GetAttributeAsync("transform");
+        var first = (await star1.GetAttributeAsync("transform") ?? string.Empty).TrimEnd();
         await Expect(star1).ToHaveAttributeAsync("transform", start);
         await page.WaitForFunctionAsync("() => window.diagramController.pending.length === 0");
         await DragAsync(250, 170, 0, 60, null);
         await page.WaitForFunctionAsync("() => (window.moves === 2) && (window.diagramController.pending.length === 0)");
 
-        await Expect(star1).ToHaveAttributeAsync("transform", first!);
+        await Expect(star1).ToHaveAttributeAsync("transform", first);
         await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveCountAsync(1);
     }
 

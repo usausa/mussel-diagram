@@ -23,6 +23,8 @@ public abstract record DiagramBox : DiagramElement
 
     public ImmutableDictionary<string, string> Texts { get; init; } = [];
 
+    public ImmutableDictionary<string, DiagramSize> LabelSizes { get; init; } = [];
+
     public string? Icon { get; init; }
 
     public DiagramBoxLook? Look { get; init; }

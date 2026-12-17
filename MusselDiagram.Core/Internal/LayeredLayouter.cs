@@ -83,7 +83,7 @@ internal static class LayeredLayouter
             {
                 local[members[i]] = i;
                 var node = level.Nodes[members[i]];
-                AddNode(axes.Along(node), axes.Across(node), 0, axes.Center(node));
+                AddNode(axes.Along(node), axes.Across(node), 0, axes.Center(level.Places[members[i]]));
             }
 
             foreach (var edge in level.Edges)

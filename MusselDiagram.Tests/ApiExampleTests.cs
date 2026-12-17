@@ -75,7 +75,7 @@ public sealed class ApiExampleTests : BunitContext
             }
         }
 
-        Assert.Equal(["MusselDiagramDragSource.Type", "MusselDiagramPalette.View", "MusselDiagramView.Diagram"], expected.Order(StringComparer.Ordinal));
+        Assert.Equal(["MusselDiagramDragSource.Type", "MusselDiagramMinimap.View", "MusselDiagramPalette.View", "MusselDiagramView.Diagram"], expected.Order(StringComparer.Ordinal));
         Assert.Equal(expected.Order(StringComparer.Ordinal), documented.Order(StringComparer.Ordinal));
     }
 }

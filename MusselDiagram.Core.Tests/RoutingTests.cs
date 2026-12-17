@@ -44,11 +44,11 @@ public sealed class RoutingTests
     {
         var diagram = new Diagram(Schema);
         diagram.Add(Node("a", 0, 0) with { Bounds = new DiagramRect(0, 0, 101, 50) });
-        diagram.Add(Node("b", 145, 30));
+        diagram.Add(Node("b", 145, 60));
 
         diagram.Connect(Link("ab", "a", "b"));
 
-        Assert.Equal([new DiagramPoint(101, 25), new DiagramPoint(123, 25), new DiagramPoint(123, 55), new DiagramPoint(145, 55)], Route(diagram, "ab"));
+        Assert.Equal([new DiagramPoint(101, 25), new DiagramPoint(123, 25), new DiagramPoint(123, 85), new DiagramPoint(145, 85)], Route(diagram, "ab"));
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class RoutingTests
 
         diagram.Resize("a", new DiagramRect(40, 80, 200, 100));
         Assert.Equal(new DiagramRect(40, 80, 200, 100), Bounds(diagram, "a"));
-        Assert.Equal(new DiagramPoint(240, 130), Route(diagram, "ab")[0]);
+        Assert.Equal([new DiagramPoint(240, 105), new DiagramPoint(400, 105)], Route(diagram, "ab"));
 
         diagram.Resize("vpc", new DiagramRect(0, 0, 100, 100));
         Assert.Equal(new DiagramRect(0, 0, 520, 200), Bounds(diagram, "vpc"));
@@ -401,10 +401,12 @@ public sealed class RoutingTests
         });
     }
 
-    [Fact]
-    public void RoutesThatArriveBeforeAnUndoLeaveTheSavedContentUnmodified()
+    [Theory]
+    [InlineData("g")]
+    [InlineData("a")]
+    public void RoutesThatArriveBeforeAnUndoLeaveTheSavedContentUnmodified(string id)
     {
-        RunWith(static context =>
+        RunWith(context =>
         {
             var router = new ManualRouter();
             var diagram = new Diagram(Schema with { Router = router });
@@ -413,7 +415,7 @@ public sealed class RoutingTests
             diagram.Add(Node("b", 400, 0));
             diagram.Connect(Link("ab", "a", "b"));
             diagram.MarkSaved();
-            diagram.Replace((DiagramGroup)diagram.Find("g")! with { Label = "Renamed" });
+            diagram.Replace((DiagramBox)diagram.Find(id)! with { Label = "Renamed" });
             router.Complete(router.Count - 1, [new(100, 25), new(250, 100), new(400, 25)]);
             context.RunOne();
             var renamed = diagram.IsModified;
@@ -677,10 +679,10 @@ public sealed class RoutingTests
         var nodes = Enumerable.Range(0, 23_200).Select(static i => Node($"n{i}", 0, 0) with { Bounds = new DiagramRect(30 * i, 30 * i, 20, 20) }).ToArray();
         var first = nodes[0].Bounds;
         var last = nodes[^1].Bounds;
-        var start = new LinkAnchor(new DiagramPoint(first.Right, first.Y + 10), DiagramSide.Right);
-        var end = new LinkAnchor(new DiagramPoint(last.X, last.Y + 10), DiagramSide.Left);
+        var start = new LinkAnchor(new DiagramPoint(first.Right, first.Y + 10), DiagramSide.Right, first);
+        var end = new LinkAnchor(new DiagramPoint(last.X, last.Y + 10), DiagramSide.Left, last);
 
-        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), nodes[0].Id, nodes[^1].Id, first, last, 10);
+        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), nodes[0].Id, nodes[^1].Id, 10);
 
         Assert.Equal(LinkRouting.Orthogonal(start, end, 20, 10), route);
     }
@@ -710,10 +712,10 @@ public sealed class RoutingTests
             Node("left", 240, 150) with { Bounds = new DiagramRect(240, 150, 20, 140) },
             Node("right", 380, 150) with { Bounds = new DiagramRect(380, 150, 20, 140) }
         ];
-        var start = new LinkAnchor(new DiagramPoint(40, 220), DiagramSide.Right);
-        var end = new LinkAnchor(new DiagramPoint(300, 220), DiagramSide.Left);
+        var start = new LinkAnchor(new DiagramPoint(40, 220), DiagramSide.Right, nodes[0].Bounds);
+        var end = new LinkAnchor(new DiagramPoint(300, 220), DiagramSide.Left, nodes[1].Bounds);
 
-        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), "s", "t", nodes[0].Bounds, nodes[1].Bounds, 10);
+        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), "s", "t", 10);
 
         Assert.Equal(LinkRouting.Orthogonal(start, end, 20, 10), route);
     }

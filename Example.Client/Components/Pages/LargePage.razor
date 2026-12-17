@@ -13,6 +13,7 @@
         <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" DetailZoom="0.5" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu">
             <SelectionButtons />
         </MusselDiagramView>
+        <MusselDiagramMinimap View="view" class="diagram-map" />
         <DiagramMenu @ref="menu" View="view" />
     </div>
 </div>

@@ -5,7 +5,7 @@ internal static class TreeEdits
     private const double Nudge = 1;
 
     public static IDiagramTreeLayout? ArrangementOf(DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, string id) =>
-        (snapshot.Find(trees.RootOf(id)) is DiagramNode { Attachment: null } root) && (index.FindBoxType(root) is DiagramNodeType { TreeArrangement: { } layout }) ? layout : null;
+        snapshot.Find(trees.RootOf(id)) is DiagramBox root ? index.TreeArrangementOf(root) : null;
 
     public static bool InArrangedTree(DiagramSnapshot snapshot, SchemaIndex index, string id)
     {
@@ -85,27 +85,27 @@ internal static class TreeEdits
         var vertical = layout is DiagramTreeLayout { Direction: DiagramLayoutDirection.Down or DiagramLayoutDirection.Up };
         var toRoot = (layout is DiagramMindMapLayout) && String.Equals(trees.RootOf(targetId), targetId, StringComparison.Ordinal);
         var target = (DiagramBox)editor.Find(targetId)!;
-        var last = Along(target.Bounds);
+        var last = Along(target);
         foreach (var child in trees.ChildrenOf(targetId))
         {
             if (!movers.Contains(child) && (editor.Find(child) is DiagramBox box))
             {
-                last = Math.Max(last, Along(box.Bounds));
+                last = Math.Max(last, Along(box));
             }
         }
 
-        var ordered = movers.Select(editor.Find).OfType<DiagramBox>().OrderBy(x => Along(x.Bounds)).ThenBy(static x => x.Id, StringComparer.Ordinal).ToList();
+        var ordered = movers.Select(editor.Find).OfType<DiagramBox>().OrderBy(Along).ThenBy(static x => x.Id, StringComparer.Ordinal).ToList();
         foreach (var box in ordered)
         {
             var link = (DiagramLink)editor.Find(trees.ParentLinkOf(box.Id)!)!;
             editor.Reconnect(link.Id, DiagramLinkEndSide.Source, SourceOf(index, target, link));
             last += Nudge;
-            var center = box.Bounds.Center;
+            var center = index.ShownBounds(box).Center;
             var offset = vertical ? new DiagramPoint(last - center.X, 0) : new DiagramPoint(toRoot ? target.Bounds.Center.X - center.X : 0, last - center.Y);
             editor.Move([box.Id], offset);
         }
 
-        double Along(DiagramRect bounds) => vertical ? bounds.Center.X : bounds.Center.Y;
+        double Along(DiagramBox box) => vertical ? index.ShownBounds(box).Center.X : index.ShownBounds(box).Center.Y;
     }
 
     public static DiagramPoint? Step(DiagramSnapshot snapshot, SchemaIndex index, string id, DiagramLayoutDirection key)
@@ -121,7 +121,7 @@ internal static class TreeEdits
             return null;
         }
 
-        var center = box.Bounds.Center;
+        var center = index.ShownBounds(box).Center;
         var sideways = key is DiagramLayoutDirection.Left or DiagramLayoutDirection.Right;
         var mindMap = layout as DiagramMindMapLayout;
         var split = (mindMap is not null) && String.Equals(parentId, root.Id, StringComparison.Ordinal);
@@ -164,7 +164,7 @@ internal static class TreeEdits
         var along = Along(sorted[neighbor]) + (forward ? Nudge : -Nudge);
         return sideways ? new DiagramPoint(along - center.X, 0) : new DiagramPoint(0, along - center.Y);
 
-        double Along(DiagramBox x) => sideways ? x.Bounds.Center.X : x.Bounds.Center.Y;
+        double Along(DiagramBox x) => sideways ? index.ShownBounds(x).Center.X : index.ShownBounds(x).Center.Y;
     }
 
     private static int SideOf(DiagramBox root, DiagramBox box) => box.Bounds.Center.X >= root.Bounds.Center.X ? 1 : -1;

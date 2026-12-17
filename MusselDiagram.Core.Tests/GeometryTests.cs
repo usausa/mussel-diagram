@@ -120,16 +120,16 @@ public sealed class GeometryTests
     {
         var diagram = new Diagram(Schema);
         diagram.Add(Node("a", 0, 0));
-        diagram.Add(Node("b", 300, 100));
+        diagram.Add(Node("b", 300, 150));
 
         diagram.Connect(Link("ab", "a", "b", type: "line"));
 
         var geometry = diagram.GetLinkGeometry("ab");
         Assert.NotNull(geometry);
-        Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(300, 125)], geometry.Points);
-        Assert.Equal(new DiagramPoint(100, 25), geometry.SourcePoint);
-        Assert.Equal(new DiagramPoint(300, 125), geometry.TargetPoint);
-        Assert.Equal("M100,25L291.06,120.53", geometry.Path);
+        Assert.Equal([new DiagramPoint(100, 50), new DiagramPoint(300, 150)], geometry.Points);
+        Assert.Equal(new DiagramPoint(100, 50), geometry.SourcePoint);
+        Assert.Equal(new DiagramPoint(300, 150), geometry.TargetPoint);
+        Assert.Equal("M100,50L291.06,145.53", geometry.Path);
         Assert.Equal(26.57, geometry.TargetAngle);
         Assert.Equal(-153.43, geometry.SourceAngle);
         Assert.Null(diagram.GetLinkGeometry("a"));

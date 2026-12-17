@@ -146,19 +146,21 @@ internal sealed class LayoutPlan
         {
             var size = result.Sizes.TryGetValue(entry.Box.Id, out var resized) ? resized : new DiagramSize(entry.LayoutBox.Width, entry.LayoutBox.Height);
             DiagramRect bounds;
-            if (entry.Box is DiagramNode node)
+            var folded = scope.IsFolded(entry.Box);
+            if (folded || (entry.Box is DiagramNode))
             {
-                var width = Math.Max(size.Width - (entry.LayoutBox.Width - node.Bounds.Width), 1);
-                var height = Math.Max(size.Height - (entry.LayoutBox.Height - node.Bounds.Height), 1);
-                var x = topLeft.X + (node.Bounds.X - entry.LayoutBox.X);
-                var y = topLeft.Y + (node.Bounds.Y - entry.LayoutBox.Y);
+                var shown = scope.ShownBounds(entry.Box);
+                var width = Math.Max(size.Width - (entry.LayoutBox.Width - shown.Width), 1);
+                var height = Math.Max(size.Height - (entry.LayoutBox.Height - shown.Height), 1);
+                var x = topLeft.X + (shown.X - entry.LayoutBox.X);
+                var y = topLeft.Y + (shown.Y - entry.LayoutBox.Y);
                 if (snap)
                 {
-                    x = Snap(x + (width / 2)) - (width / 2);
-                    y = Snap(y + (height / 2)) - (height / 2);
+                    x = folded ? Snap(x) : Snap(x + (width / 2)) - (width / 2);
+                    y = folded ? Snap(y) : Snap(y + (height / 2)) - (height / 2);
                 }
 
-                bounds = new DiagramRect(x, y, width, height);
+                bounds = new DiagramRect(x, y, width, folded ? entry.Box.Bounds.Height : height);
             }
             else
             {
@@ -166,22 +168,24 @@ internal sealed class LayoutPlan
             }
 
             boxes.Add((entry.Box.Id, bounds));
-            if (scope.Followers.TryGetValue(entry.Box.Id, out var followers))
+            var delta = new DiagramPoint(bounds.X - entry.Box.Bounds.X, bounds.Y - entry.Box.Bounds.Y);
+            var inner = new HashSet<string>(StringComparer.Ordinal);
+            if (folded)
             {
-                var delta = new DiagramPoint(bounds.X - entry.Box.Bounds.X, bounds.Y - entry.Box.Bounds.Y);
-                var inner = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var follower in followers)
-                {
-                    boxes.Add((follower.Id, follower.Bounds.Offset(delta)));
-                    snapshot.AddDescendants(follower.Id, inner);
-                }
+                snapshot.AddDescendants(entry.Box.Id, inner);
+            }
 
-                foreach (var id in inner)
+            foreach (var follower in scope.Followers.GetValueOrDefault(entry.Box.Id, NoChildren))
+            {
+                boxes.Add((follower.Id, follower.Bounds.Offset(delta)));
+                snapshot.AddDescendants(follower.Id, inner);
+            }
+
+            foreach (var id in inner)
+            {
+                if (snapshot.Find(id) is DiagramBox descendant)
                 {
-                    if (snapshot.Find(id) is DiagramBox descendant)
-                    {
-                        boxes.Add((id, descendant.Bounds.Offset(delta)));
-                    }
+                    boxes.Add((id, descendant.Bounds.Offset(delta)));
                 }
             }
 
@@ -201,7 +205,7 @@ internal sealed class LayoutPlan
         while (true)
         {
             var frame = stack.Peek();
-            var children = scope.ChildrenOf(frame.Entry.Box.Id);
+            var children = scope.ChildrenOf(frame.Entry.Box);
             if (frame.Next < children.Count)
             {
                 stack.Push(Open(children[frame.Next++], new DiagramPoint(frame.Entry.Box.Bounds.X, frame.Entry.Box.Bounds.Y), frame.Entry, null));
@@ -240,29 +244,30 @@ internal sealed class LayoutPlan
         var box = frame.Entry.Box;
         var layoutBox = frame.Entry.LayoutBox;
         var ports = ImmutableArray.CreateBuilder<DiagramLayoutPort>();
-        foreach (var port in LinkRouting.GetPorts(box, index.PortsOf(box)))
+        foreach (var port in LinkRouting.GetPorts(scope.ShownBounds(box), index.PortsOf(box)))
         {
             ports.Add(new DiagramLayoutPort { Id = port.Id, Position = new DiagramPoint(port.Position.X - layoutBox.X, port.Position.Y - layoutBox.Y), Side = port.Side });
         }
 
-        var groupType = box is DiagramGroup ? index.FindBoxType(box) as DiagramGroupType : null;
+        var isGroup = (box is DiagramGroup) && !scope.IsFolded(box);
+        var groupType = isGroup ? index.FindBoxType(box) as DiagramGroupType : null;
         return new DiagramLayoutNode
         {
             Id = box.Id,
             Type = box.Type,
             Bounds = new DiagramRect(layoutBox.X - frame.Origin.X, layoutBox.Y - frame.Origin.Y, layoutBox.Width, layoutBox.Height),
-            IsGroup = box is DiagramGroup,
+            IsGroup = isGroup,
             Ports = ports.ToImmutable(),
             Children = frame.Children.ToImmutable(),
-            Padding = box is DiagramGroup ? groupType?.Padding ?? DefaultPadding : default,
+            Padding = isGroup ? groupType?.Padding ?? DefaultPadding : default,
             MinSize = groupType?.MinSize,
-            Layout = frame.Layout ?? (box is DiagramGroup ? Arrangement(box) : null)
+            Layout = frame.Layout ?? (isGroup ? Arrangement(box) : null)
         };
     }
 
     private DiagramRect LayoutBoxOf(DiagramBox box)
     {
-        var bounds = box is DiagramNode node ? LabelBoxOf(node) : box.Bounds;
+        var bounds = box is DiagramNode node ? LabelBoxOf(node) : scope.ShownBounds(box);
         if (!scope.Followers.TryGetValue(box.Id, out var followers))
         {
             return bounds;
@@ -279,7 +284,7 @@ internal sealed class LayoutPlan
                 continue;
             }
 
-            var rect = follower is DiagramNode followerNode ? LabelBoxOf(followerNode) : follower.Bounds;
+            var rect = follower is DiagramNode followerNode ? LabelBoxOf(followerNode) : scope.ShownBounds(follower);
             left = Math.Min(left, rect.X);
             top = Math.Min(top, rect.Y);
             right = Math.Max(right, rect.Right);
@@ -395,6 +400,10 @@ internal sealed class LayoutPlan
     {
         private readonly DiagramSnapshot snapshot;
 
+        private readonly SchemaIndex index;
+
+        private readonly string? groupId;
+
         private readonly Dictionary<string, List<DiagramBox>> children = new(StringComparer.Ordinal);
 
         private readonly HashSet<string> included = new(StringComparer.Ordinal);
@@ -404,9 +413,11 @@ internal sealed class LayoutPlan
         public Scope(DiagramSnapshot snapshot, SchemaIndex index, string? groupId)
         {
             this.snapshot = snapshot;
+            this.index = index;
+            this.groupId = groupId;
             if (index.HasTreeLinks)
             {
-                FindFollowers(index);
+                FindFollowers();
             }
 
             foreach (var group in snapshot.Groups)
@@ -447,7 +458,7 @@ internal sealed class LayoutPlan
             {
                 var box = stack.Pop();
                 included.Add(box.Id);
-                foreach (var child in ChildrenOf(box.Id))
+                foreach (var child in ChildrenOf(box))
                 {
                     stack.Push(child);
                 }
@@ -460,10 +471,14 @@ internal sealed class LayoutPlan
 
         public HashSet<string> Hidden { get; } = new(StringComparer.Ordinal);
 
-        public List<DiagramBox> ChildrenOf(string id) => children.GetValueOrDefault(id, NoChildren);
+        public List<DiagramBox> ChildrenOf(DiagramBox box) => IsFolded(box) ? NoChildren : children.GetValueOrDefault(box.Id, NoChildren);
+
+        public bool IsFolded(DiagramBox box) => index.IsFolded(box) && !String.Equals(box.Id, groupId, StringComparison.Ordinal);
+
+        public DiagramRect ShownBounds(DiagramBox box) => IsFolded(box) ? index.ShownBounds(box) : box.Bounds;
 
         public bool IsFollower(string id) =>
-            leaders.ContainsKey(id) || ((snapshot.Find(id) is DiagramNode { Attachment: not null, ParentId: { } parentId }) && leaders.ContainsKey(parentId));
+            leaders.ContainsKey(id) || ((snapshot.Find(id) is DiagramNode { Attachment: not null, ParentId: { } parentId }) && leaders.ContainsKey(parentId)) || (HolderOf(id) is not null);
 
         public string? Map(string id, out bool moved)
         {
@@ -480,7 +495,13 @@ internal sealed class LayoutPlan
                 id = leader;
             }
 
-            return included.Contains(id) ? id : null;
+            if (included.Contains(id))
+            {
+                return id;
+            }
+
+            moved = true;
+            return HolderOf(id);
         }
 
         public List<object> Signature()
@@ -490,13 +511,13 @@ internal sealed class LayoutPlan
             while (stack.Count > 0)
             {
                 var box = stack.Pop();
-                items.Add((box.Id, box.Bounds, box.ParentId));
-                foreach (var follower in Followers.GetValueOrDefault(box.Id, NoChildren))
+                items.Add((box.Id, box.Bounds, box.ParentId, IsFolded(box)));
+                foreach (var carried in Followers.GetValueOrDefault(box.Id, NoChildren).Concat(IsFolded(box) ? snapshot.GetDescendants(box.Id) : []))
                 {
-                    items.Add((follower.Id, follower.Bounds, follower.ParentId));
+                    items.Add((carried.Id, carried.Bounds, carried.ParentId));
                 }
 
-                foreach (var child in ChildrenOf(box.Id))
+                foreach (var child in ChildrenOf(box))
                 {
                     stack.Push(child);
                 }
@@ -513,7 +534,23 @@ internal sealed class LayoutPlan
             return items;
         }
 
-        private void FindFollowers(SchemaIndex index)
+        private string? HolderOf(string id)
+        {
+            if (included.Contains(id))
+            {
+                return null;
+            }
+
+            var current = snapshot.Find(id) as DiagramBox;
+            while ((current is not null) && !included.Contains(current.Id))
+            {
+                current = current.ParentId is { } parentId ? snapshot.Find(parentId) as DiagramBox : null;
+            }
+
+            return (current is not null) && IsFolded(current) ? current.Id : null;
+        }
+
+        private void FindFollowers()
         {
             var trees = snapshot.TreesOf(index);
             if (!trees.HasTrees)
@@ -537,7 +574,7 @@ internal sealed class LayoutPlan
                 }
 
                 list.Add(box);
-                if (trees.IsHidden(box.Id))
+                if (trees.IsInClosedBranch(box.Id))
                 {
                     Hidden.Add(box.Id);
                 }
@@ -547,7 +584,7 @@ internal sealed class LayoutPlan
             {
                 var current = id;
                 var seen = new HashSet<string>(StringComparer.Ordinal) { id };
-                while (trees.IsHidden(current) && (trees.ParentOf(current) is { } parent) && seen.Add(parent))
+                while (trees.IsInClosedBranch(current) && (trees.ParentOf(current) is { } parent) && seen.Add(parent))
                 {
                     current = parent;
                 }

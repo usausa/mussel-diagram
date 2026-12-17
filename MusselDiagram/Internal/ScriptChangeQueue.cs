@@ -6,15 +6,18 @@ internal sealed class ScriptChangeQueue
 
     private readonly HashSet<string> listed = new(StringComparer.Ordinal);
 
+    private readonly HashSet<string> measured = new(StringComparer.Ordinal);
+
     private readonly HashSet<string> removed = new(StringComparer.Ordinal);
 
-    public bool IsEmpty => (order.Count == 0) && (removed.Count == 0);
+    public bool IsEmpty => (order.Count == 0) && (measured.Count == 0) && (removed.Count == 0);
 
     public void Add(DiagramChangedEventArgs change)
     {
         foreach (var id in change.Deleted)
         {
             removed.Add(id);
+            measured.Remove(id);
             if (listed.Remove(id))
             {
                 order.Remove(id);
@@ -33,7 +36,11 @@ internal sealed class ScriptChangeQueue
 
         foreach (var id in change.Updated)
         {
-            if ((change.GetChanges(id) != DiagramChangeParts.Route) && listed.Add(id))
+            if (IsOnlyMeasured(change, id))
+            {
+                measured.Add(id);
+            }
+            else if (!IsOnlyRouted(change, id) && listed.Add(id))
             {
                 order.Add(id);
             }
@@ -44,13 +51,20 @@ internal sealed class ScriptChangeQueue
     {
         order.Clear();
         listed.Clear();
+        measured.Clear();
         removed.Clear();
     }
 
     public ScriptChanges Take(long version, DiagramSnapshot snapshot, SchemaIndex index, DiagramTemplateSet? templates)
     {
-        var changes = ScriptTables.Changes(version, snapshot, order, removed, index, templates);
+        var changes = ScriptTables.Changes(version, snapshot, order, measured.Where(x => !listed.Contains(x)), removed, index, templates);
         Clear();
         return changes;
     }
+
+    private static bool IsOnlyMeasured(DiagramChangedEventArgs change, string id) =>
+        change.IsFit && (change.GetChanges(id) == DiagramChangeParts.Label);
+
+    private static bool IsOnlyRouted(DiagramChangedEventArgs change, string id) =>
+        (change.GetChanges(id) == DiagramChangeParts.Route) && SnapshotContent.Same(change.Before.Find(id)!, change.After.Find(id)!, true);
 }

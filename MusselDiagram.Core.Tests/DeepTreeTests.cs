@@ -210,8 +210,8 @@ public sealed class DeepTreeTests
                 diagram.Delete(["g0"], new DiagramWriteOptions { History = DiagramHistoryMode.Skip });
                 diagram.Undo();
 
-                Assert.Equal("g1", diagram.Snapshot.GetParent("g2")!.Id);
-                Assert.All(tops, x => Assert.Equal($"g{Depth - 1}", diagram.Snapshot.GetParent(x)!.Id));
+                Assert.Null(diagram.Snapshot.GetParent("g2"));
+                Assert.All(["g1", .. tops], x => Assert.Equal($"g{Depth - 1}", diagram.Snapshot.GetParent(x)!.Id));
             },
             TestContext.Current.CancellationToken);
     }

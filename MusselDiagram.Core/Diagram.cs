@@ -7,7 +7,9 @@ using MusselDiagram.Internal;
 
 public sealed class Diagram
 {
-    private readonly DiagramHistory history = new();
+    private readonly ContentSizes contents = new();
+
+    private readonly DiagramHistory history;
 
     private readonly Dictionary<string, PendingRoute> routes = new(StringComparer.Ordinal);
 
@@ -25,8 +27,6 @@ public sealed class Diagram
 
     private RouteBudget? updateBudget;
 
-    private bool recorded;
-
     private bool deferredScheduled;
 
     private DiagramSnapshot saved;
@@ -39,8 +39,6 @@ public sealed class Diagram
 
     private DiagramWriteOptions? updateOptions;
 
-    private DiagramChangeOrigin updateOrigin;
-
     private MusselDiagramOptions? registeredOptions;
 
     private CancellationTokenSource? arranging;
@@ -52,6 +50,7 @@ public sealed class Diagram
 
     public Diagram(DiagramSchema schema, DiagramSnapshot snapshot)
     {
+        history = new DiagramHistory(contents);
         Index = SchemaIndex.For(schema);
         Snapshot = snapshot;
         saved = snapshot;
@@ -68,6 +67,7 @@ public sealed class Diagram
         set
         {
             Index = SchemaIndex.For(value);
+            contents.Clear();
             SchemaChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -86,7 +86,7 @@ public sealed class Diagram
         set => history.Limit = value;
     }
 
-    public bool IsModified => !SnapshotContent.Same(Snapshot, saved);
+    public bool IsModified => !SnapshotContent.Same(Snapshot, saved, true);
 
     internal SchemaIndex Index { get; private set; }
 
@@ -117,7 +117,7 @@ public sealed class Diagram
         Write(options, DiagramChangeOrigin.Api, editor => editor.Replace(element));
 
     public void Move(IEnumerable<string> ids, DiagramPoint offset, DiagramWriteOptions? options = null) =>
-        Move(ids, offset, options, DiagramChangeOrigin.Api);
+        Write(options, DiagramChangeOrigin.Api, editor => editor.Move(ids, offset));
 
     public void Resize(string id, DiagramRect bounds, DiagramWriteOptions? options = null) =>
         Resize(id, bounds, options, DiagramChangeOrigin.Api);
@@ -143,7 +143,19 @@ public sealed class Diagram
     public void SendBackward(IEnumerable<string> ids, DiagramWriteOptions? options = null) =>
         Write(options, DiagramChangeOrigin.Api, editor => editor.Reorder(ids, OrderMove.Backward));
 
-    public IDisposable BeginUpdate(DiagramWriteOptions? options = null) => BeginUpdate(options, DiagramChangeOrigin.Api);
+    public IDisposable BeginUpdate(DiagramWriteOptions? options = null)
+    {
+        if (updateDepth == 0)
+        {
+            updateBefore = Snapshot;
+            updateChanges = new ChangeSet();
+            updateOptions = options;
+            updateBudget = NewBudget(RouteLimit);
+        }
+
+        updateDepth++;
+        return new UpdateScope(this);
+    }
 
     public async Task<DiagramArrangeResult> ArrangeAsync(IDiagramLayout? layout = null, string? groupId = null, DiagramWriteOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -196,7 +208,7 @@ public sealed class Diagram
         var (boxes, paths) = plan.Apply(result);
         try
         {
-            Write(options, DiagramChangeOrigin.Api, editor => editor.ApplyLayout(boxes, paths));
+            Write(options, DiagramChangeOrigin.Api, editor => editor.ApplyLayout(boxes, paths, groupId));
         }
         catch (DiagramException exception)
         {
@@ -210,11 +222,7 @@ public sealed class Diagram
 
     public void Redo() => RedoStep();
 
-    public void ClearHistory()
-    {
-        history.Clear();
-        recorded = false;
-    }
+    public void ClearHistory() => history.Clear();
 
     public ImmutableArray<DiagramIssue> Validate() => DiagramValidator.Validate(Snapshot, Index, EffectiveOptions);
 
@@ -237,7 +245,7 @@ public sealed class Diagram
     public void MarkSaved() => saved = Snapshot;
 
     public ImmutableArray<DiagramPort> GetPorts(string id) =>
-        Snapshot.Find(id) is DiagramBox box ? LinkRouting.GetPorts(box, Index.PortsOf(box)) : [];
+        Snapshot.Find(id) is DiagramBox box ? LinkRouting.GetPorts(Index.ShownBounds(box), Index.PortsOf(box)) : [];
 
     public DiagramLinkGeometry? GetLinkGeometry(string id)
     {
@@ -260,32 +268,11 @@ public sealed class Diagram
         };
     }
 
-    internal IReadOnlyCollection<string>? UndoStep()
-    {
-        if (!CanUndo)
-        {
-            return null;
-        }
+    internal IReadOnlyCollection<string>? UndoStep() =>
+        CanUndo ? Restore(history.Undo(Snapshot, Index), DiagramChangeOrigin.Undo) : null;
 
-        var step = history.Undo();
-        Restore(step.Before, step.Changes, DiagramChangeOrigin.Undo);
-        return step.Changes.Targets;
-    }
-
-    internal IReadOnlyCollection<string>? RedoStep()
-    {
-        if (!CanRedo)
-        {
-            return null;
-        }
-
-        var step = history.Redo();
-        Restore(step.After, step.Changes, DiagramChangeOrigin.Redo);
-        return step.Changes.Targets;
-    }
-
-    internal void Move(IEnumerable<string> ids, DiagramPoint offset, DiagramWriteOptions? options, DiagramChangeOrigin origin) =>
-        Write(options, origin, editor => editor.Move(ids, offset));
+    internal IReadOnlyCollection<string>? RedoStep() =>
+        CanRedo ? Restore(history.Redo(Snapshot, Index), DiagramChangeOrigin.Redo) : null;
 
     internal void Resize(string id, DiagramRect bounds, DiagramWriteOptions? options, DiagramChangeOrigin origin) =>
         Write(options, origin, editor => editor.Resize(id, bounds));
@@ -293,25 +280,24 @@ public sealed class Diagram
     internal void Reconnect(string linkId, DiagramLinkEndSide side, DiagramLinkEnd end, DiagramWriteOptions? options, DiagramChangeOrigin origin) =>
         Write(options, origin, editor => editor.Reconnect(linkId, side, end));
 
-    internal void FitContent(IReadOnlyList<(string Id, DiagramSize Size)> sizes) =>
-        Write(
-            MergeHistory,
-            DiagramChangeOrigin.Api,
-            editor =>
-            {
-                foreach (var (id, size) in sizes)
-                {
-                    editor.Fit(id, size);
-                }
-            },
-            fit: true);
+    internal void Fit(IReadOnlyList<MeasuredSize> sizes)
+    {
+        var reshaped = history.Reshaped();
+        Fit([.. sizes.Where(x => reshaped.Contains(x.Id))], MergeHistory);
+        Fit([.. sizes.Where(x => !reshaped.Contains(x.Id))], SkipHistory);
+    }
 
     internal void Write(DiagramWriteOptions? options, DiagramChangeOrigin origin, Action<SnapshotEditor> edit, bool fromRouter = false, bool fit = false)
     {
         var before = Snapshot;
-        var editor = new SnapshotEditor(before, Index) { Budget = updateDepth > 0 ? updateBudget : NewBudget(RouteLimit), WaitForRoutes = !CanDefer };
+        var editor = new SnapshotEditor(before, Index) { Contents = contents, OnlyFits = fit, Budget = updateDepth > 0 ? updateBudget : NewBudget(RouteLimit), WaitForRoutes = !CanDefer };
         edit(editor);
         editor.Complete();
+        if (fit)
+        {
+            editor.Changes.Targets.Clear();
+        }
+
         if (!editor.Changes.HasChanges)
         {
             Track(editor.PendingRoutes);
@@ -341,21 +327,6 @@ public sealed class Diagram
     }
 
     internal void UseRegisteredOptions(MusselDiagramOptions? registered) => registeredOptions ??= registered;
-
-    internal IDisposable BeginUpdate(DiagramWriteOptions? options, DiagramChangeOrigin origin)
-    {
-        if (updateDepth == 0)
-        {
-            updateBefore = Snapshot;
-            updateChanges = new ChangeSet();
-            updateOptions = options;
-            updateOrigin = origin;
-            updateBudget = NewBudget(RouteLimit);
-        }
-
-        updateDepth++;
-        return new UpdateScope(this);
-    }
 
     private void EndUpdate()
     {
@@ -396,7 +367,7 @@ public sealed class Diagram
             return;
         }
 
-        Commit(before, Snapshot, net, updateOrigin, options);
+        Commit(before, Snapshot, net, DiagramChangeOrigin.Api, options);
     }
 
     private void ReleaseHeld()
@@ -479,30 +450,67 @@ public sealed class Diagram
 
     private void Commit(DiagramSnapshot before, DiagramSnapshot after, ChangeSet changes, DiagramChangeOrigin origin, DiagramWriteOptions? options, bool fromRouter = false, bool fit = false)
     {
-        var mode = options?.History ?? DiagramHistoryMode.Record;
-        var unmodified = fit && SnapshotContent.Same(before, saved);
         Snapshot = after;
+        contents.Remove(changes.Deleted);
         if (fromRouter)
         {
-            saved = DiagramHistory.ApplyRoutes(saved, before, after, changes, Index);
+            history.AddAnswers();
         }
-        else if (unmodified)
+        else if (fit)
         {
-            saved = after;
-        }
+            var mode = options!.History;
+            if (SnapshotContent.Same(before, saved, true))
+            {
+                saved = after;
+            }
+            else if (mode == DiagramHistoryMode.Skip)
+            {
+                saved = Follow(before, after, changes);
+            }
 
-        if (!fit || recorded)
-        {
-            history.Add(before, after, changes, mode, Index);
+            history.AddFit(before, after, changes, mode, Index);
         }
-
-        if (!fromRouter && !fit)
+        else
         {
-            recorded = mode != DiagramHistoryMode.Skip;
+            history.Add(before, after, changes, options?.History ?? DiagramHistoryMode.Record, Index);
         }
 
         CancelRemovedRoutes();
-        Changed?.Invoke(this, changes.ToArgs(before, after, origin, options?.Tag));
+        Changed?.Invoke(this, changes.ToArgs(before, after, origin, options?.Tag, fit));
+    }
+
+    private void Fit(ImmutableArray<MeasuredSize> sizes, DiagramWriteOptions options)
+    {
+        if (sizes.IsEmpty)
+        {
+            return;
+        }
+
+        Write(
+            options,
+            DiagramChangeOrigin.Api,
+            editor =>
+            {
+                foreach (var (id, slot, size) in sizes)
+                {
+                    if (slot is null)
+                    {
+                        editor.Fit(id, size);
+                    }
+                    else
+                    {
+                        editor.FitLabel(id, slot, size);
+                    }
+                }
+            },
+            fit: true);
+    }
+
+    private DiagramSnapshot Follow(DiagramSnapshot before, DiagramSnapshot after, ChangeSet changes)
+    {
+        var editor = new SnapshotEditor(saved, Index);
+        editor.Follow(before, after, changes.Updated.Keys);
+        return editor.Build(saved.Version);
     }
 
     private void CancelRemovedRoutes()
@@ -522,21 +530,27 @@ public sealed class Diagram
         }
     }
 
-    private void Restore(DiagramSnapshot target, ChangeSet changes, DiagramChangeOrigin origin)
+    private HashSet<string>? Restore(RestoredStep? step, DiagramChangeOrigin origin)
     {
+        if (step is null)
+        {
+            return null;
+        }
+
         var before = Snapshot;
-        var after = target.WithVersion(before.Version + 1);
-        Snapshot = after;
-        recorded = false;
+        Snapshot = step.After;
+        contents.Remove(step.Changes.Deleted);
         CancelRemovedRoutes();
         try
         {
-            Changed?.Invoke(this, ChangeSet.Restored(before, after, changes).ToArgs(before, after, origin, null));
+            Changed?.Invoke(this, step.Changes.ToArgs(before, step.After, origin, null));
         }
         finally
         {
             DeferProvisional();
         }
+
+        return step.Changes.Targets;
     }
 
     private static RouteBudget? NewBudget(TimeSpan limit) => CanDefer ? new RouteBudget(limit) : null;
@@ -664,8 +678,8 @@ public sealed class Diagram
         var result = DiagramJsonFormat.Read(document, Index, Snapshot.Version + 1, NewBudget(RouteLimit), !CanDefer, EffectiveOptions);
         var before = Snapshot;
         Snapshot = result.Snapshot;
+        contents.Clear();
         history.Clear();
-        recorded = false;
         foreach (var route in routes.Values)
         {
             route.Cancellation.Cancel();

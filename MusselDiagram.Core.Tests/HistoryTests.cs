@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using MusselDiagram.Internal;
+
 using static MusselDiagram.TestDiagrams;
 
 public sealed class HistoryTests
@@ -79,18 +81,26 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void UndoReportsElementsThatSkippedChangesBroughtIn()
+    public void ABoxPutIntoAGroupWithoutHistoryStaysWhenTheGroupIsUndone()
     {
         var diagram = new Diagram(Schema);
-        diagram.Add(Group("g", 0, 0, 300, 200));
-        diagram.Add(Node("n", 10, 10, "g"), Skip);
+        diagram.Add(Group("o", 0, 0, 600, 400));
+        diagram.Add(Group("g", 20, 40, 300, 200, "o"));
+        diagram.Add(Node("n", 40, 80, "g"), Skip);
         var events = new List<DiagramChangedEventArgs>();
         diagram.Changed += (_, e) => events.Add(e);
 
         diagram.Undo();
 
-        Assert.Empty(diagram.Snapshot.Elements);
-        Assert.Equal(["g", "n"], events[^1].Deleted.Order(StringComparer.Ordinal));
+        Assert.Equal("o", ((DiagramNode)diagram.Find("n")!).ParentId);
+        Assert.Equal(["g"], events[^1].Deleted);
+        Assert.Equal(["n"], events[^1].Updated);
+
+        diagram.Undo();
+
+        Assert.Null(((DiagramNode)diagram.Find("n")!).ParentId);
+        Assert.Equal(40, X(diagram, "n"));
+        Assert.Empty(diagram.Snapshot.Groups);
     }
 
     [Fact]
@@ -320,24 +330,31 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void AnUnrelatedDeleteLeavesABoxInItsGroupWhenItsNewParentIsMissing()
+    public void BoxesGoBackToTheirFormerGroupsWhenTheirNewGroupIsUndoneAfterASkippedChange()
     {
         var diagram = new Diagram(Schema);
         diagram.Add(Group("g", 0, 0, 300, 200));
         diagram.Add(Node("a", 20, 40, "g"));
-        diagram.Add(Node("x", 400, 0));
+        diagram.Add(Node("b", 400, 0));
+        diagram.Add(Node("x", 400, 300));
+        diagram.Add(Overlay("s", "b"));
         diagram.ClearHistory();
-        diagram.Add(Group("h", 500, 0, 300, 200));
-        using (diagram.BeginUpdate(Skip))
+        using (diagram.BeginUpdate())
         {
-            diagram.SetParent(["a"], "h");
-            diagram.Delete(["x"]);
+            diagram.Add(Group("h", 500, 0, 300, 200));
+            diagram.Add(Node("c", 540, 60, "h"));
+            diagram.SetParent(["a", "b"], "h");
+            diagram.Replace((DiagramGroup)diagram.Find("s")! with { MemberIds = ["c"] });
         }
 
+        diagram.Move(["x"], new DiagramPoint(0, 50), Skip);
         diagram.Undo();
 
-        Assert.Equal("g", Assert.IsType<DiagramNode>(diagram.Find("a")).ParentId);
+        Assert.Equal("g", ((DiagramNode)diagram.Find("a")!).ParentId);
+        Assert.Null(((DiagramNode)diagram.Find("b")!).ParentId);
+        Assert.Equal(["b"], ((DiagramGroup)diagram.Find("s")!).MemberIds);
         Assert.Null(diagram.Find("h"));
+        Assert.Equal(350, ((DiagramNode)diagram.Find("x")!).Bounds.Y);
     }
 
     [Fact]
@@ -381,14 +398,20 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void AGroupThatCannotGoIntoItsNewParentGoesToTheTopInsteadOfBeingDeleted()
+    public void AGroupStaysWhereItIsWhenItsFormerParentIsNowInsideIt()
     {
         var diagram = new Diagram(Schema);
         diagram.Add(Group("g", 0, 0, 600, 400));
         diagram.Add(Group("a", 20, 20, 400, 300, "g"));
         diagram.Add(Group("p", 40, 40, 200, 150, "a"));
+        diagram.Add(Node("c", 600, 50));
         diagram.ClearHistory();
-        diagram.SetParent(["p"], null);
+        using (diagram.BeginUpdate())
+        {
+            diagram.SetParent(["p"], null);
+            diagram.SetParent(["c"], "p");
+        }
+
         using (diagram.BeginUpdate(Skip))
         {
             diagram.SetParent(["a"], "p");
@@ -397,31 +420,9 @@ public sealed class HistoryTests
 
         diagram.Undo();
 
-        Assert.Null(Assert.IsType<DiagramGroup>(diagram.Find("a")).ParentId);
-        Assert.Equal("a", Assert.IsType<DiagramGroup>(diagram.Find("p")).ParentId);
-    }
-
-    [Fact]
-    public void OnlyTheGroupThatCannotGoIntoItsNewParentGoesToTheTop()
-    {
-        var diagram = new Diagram(Schema);
-        diagram.Add(Group("g", 0, 0, 900, 700));
-        diagram.Add(Group("a", 20, 20, 400, 300, "g"));
-        diagram.Add(Group("p", 40, 40, 200, 150, "a"));
-        diagram.Add(Node("c", 600, 50, "g"));
-        diagram.ClearHistory();
-        using (diagram.BeginUpdate())
-        {
-            diagram.SetParent(["p"], null);
-            diagram.SetParent(["a", "c"], "p");
-        }
-
-        diagram.Delete(["g"], Skip);
-        diagram.Undo();
-
-        Assert.Null(Assert.IsType<DiagramGroup>(diagram.Find("a")).ParentId);
-        Assert.Equal("a", Assert.IsType<DiagramGroup>(diagram.Find("p")).ParentId);
-        Assert.Equal("p", Assert.IsType<DiagramNode>(diagram.Find("c")).ParentId);
+        Assert.Equal("p", Assert.IsType<DiagramGroup>(diagram.Find("a")).ParentId);
+        Assert.Null(Assert.IsType<DiagramGroup>(diagram.Find("p")).ParentId);
+        Assert.Null(Assert.IsType<DiagramNode>(diagram.Find("c")).ParentId);
     }
 
     [Fact]
@@ -521,6 +522,429 @@ public sealed class HistoryTests
         Assert.Empty(diagram.Snapshot.Nodes);
         Assert.Empty(diagram.Snapshot.Links);
     }
+
+    [Fact]
+    public void SkippedLinkTypesAndFormsStayAfterAnUndo()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 200));
+        diagram.Connect(Link("type", "a", "b"));
+        diagram.Connect(Link("form", "a", "b"));
+        diagram.ClearHistory();
+        diagram.Move(["b"], new DiagramPoint(0, 100));
+        diagram.Replace((DiagramLink)diagram.Find("type")! with { Type = "line" }, Skip);
+        diagram.Replace((DiagramLink)diagram.Find("form")! with { Look = new DiagramLinkLook { Form = DiagramLineForm.Straight } }, Skip);
+
+        diagram.Undo();
+
+        Assert.Equal("line", diagram.Find("type")!.Type);
+        Assert.Equal(225, ((DiagramNode)diagram.Find("b")!).Bounds.Center.Y);
+        Assert.All(diagram.Snapshot.Links, static x => Assert.Equal((2, DiagramRouteState.Routed), (x.Route.Length, x.RouteState)));
+    }
+
+    [Fact]
+    public void ALinkGetsItsFormerFormBackAfterASkippedChange()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 200));
+        diagram.Connect(Link("ab", "a", "b", type: "line"));
+        diagram.ClearHistory();
+        var straight = ((DiagramLink)diagram.Find("ab")!).Route;
+        diagram.Replace((DiagramLink)diagram.Find("ab")! with { Type = "arrow" });
+        diagram.Replace((DiagramNode)diagram.Find("a")! with { Label = "Web" }, Skip);
+
+        diagram.Undo();
+
+        Assert.Equal(straight, ((DiagramLink)diagram.Find("ab")!).Route);
+        Assert.Equal("Web", ((DiagramNode)diagram.Find("a")!).Label);
+    }
+
+    [Fact]
+    public void OnlyTheTextsAndMembersOfTheStepGoBackAfterASkippedChange()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0) with { Texts = Node("x", 0, 0).Texts.Add("ip", "10.0.0.1").Add("os", "Linux").Add("zone", "1a") });
+        diagram.Add(Node("b", 200, 0));
+        diagram.Add(Node("c", 400, 0));
+        diagram.Add(Node("d", 600, 0));
+        diagram.Add(Overlay("s", "a", "b"));
+        diagram.ClearHistory();
+        using (diagram.BeginUpdate())
+        {
+            diagram.Replace((DiagramNode)diagram.Find("a")! with { Texts = ((DiagramNode)diagram.Find("a")!).Texts.SetItem("ip", "10.0.0.2").SetItem("zone", "1c").Remove("os") });
+            diagram.Replace((DiagramGroup)diagram.Find("s")! with { MemberIds = ["b", "c"] });
+        }
+
+        using (diagram.BeginUpdate(Skip))
+        {
+            diagram.Replace((DiagramNode)diagram.Find("a")! with { Texts = ((DiagramNode)diagram.Find("a")!).Texts.Add("status", "Up").SetItem("zone", "1d") });
+            diagram.Replace((DiagramGroup)diagram.Find("s")! with { MemberIds = ["b", "c", "d"] });
+        }
+
+        diagram.Undo();
+
+        Assert.Equal([("ip", "10.0.0.1"), ("os", "Linux"), ("status", "Up"), ("zone", "1d")], ((DiagramNode)diagram.Find("a")!).Texts.OrderBy(static x => x.Key, StringComparer.Ordinal).Select(static x => (x.Key, x.Value)));
+        Assert.Equal(["b", "d", "a"], ((DiagramGroup)diagram.Find("s")!).MemberIds);
+    }
+
+    [Fact]
+    public void MembersComeBackOnceAndOnlyWhenTheyStillExist()
+    {
+        var diagram = new Diagram(Schema);
+        foreach (var id in new[] { "a", "b", "c", "d" })
+        {
+            diagram.Add(Node(id, 0, 0));
+        }
+
+        diagram.Add(Overlay("s", "a", "b", "c", "d"));
+        diagram.ClearHistory();
+        diagram.SetMembers("s", ["a"]);
+        using (diagram.BeginUpdate(Skip))
+        {
+            diagram.SetMembers("s", ["a", "b"]);
+            diagram.Delete(["c"]);
+        }
+
+        diagram.Undo();
+
+        Assert.Equal(["a", "b", "d"], ((DiagramGroup)diagram.Find("s")!).MemberIds);
+    }
+
+    [Fact]
+    public void TheOtherValuesGoBackWhenTheFormerParentOrEndCannot()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Group("g", 0, 0, 300, 200));
+        diagram.Add(Group("q", 400, 0, 600, 400));
+        diagram.Add(Group("p", 420, 40, 300, 200, "q"));
+        diagram.Add(Node("a", 20, 40, "g"));
+        diagram.Add(Node("f", -50, 75, "g") with { Attachment = new DiagramAttachment(DiagramSide.Left, 0.5) });
+        diagram.Add(Node("b", 0, 500));
+        diagram.Add(Node("c", 300, 500));
+        diagram.Connect(Link("l", "a", "c"));
+        diagram.ClearHistory();
+        using (diagram.BeginUpdate())
+        {
+            diagram.SetParent(["a", "f", "p"], null);
+            diagram.Reconnect("l", DiagramLinkEndSide.Target, new DiagramLinkEnd("b"));
+            diagram.Replace((DiagramNode)diagram.Find("a")! with { Label = "new" });
+            diagram.Replace((DiagramNode)diagram.Find("f")! with { Label = "new" });
+            diagram.Replace((DiagramGroup)diagram.Find("p")! with { Label = "new" });
+            diagram.Replace((DiagramLink)diagram.Find("l")! with { Label = "new" });
+        }
+
+        using (diagram.BeginUpdate(Skip))
+        {
+            diagram.SetParent(["q"], "p");
+            diagram.Delete(["g", "c"]);
+        }
+
+        diagram.Undo();
+
+        Assert.Equal([("q", "p", null), ("p", null, null)], diagram.Snapshot.Groups.Select(static x => (x.Id, x.ParentId, x.Label)).OrderByDescending(static x => x.Id, StringComparer.Ordinal));
+        Assert.Equal([("a", null, null), ("f", null, null), ("b", null, null)], diagram.Snapshot.Nodes.Select(static x => (x.Id, x.ParentId, x.Label)));
+        Assert.Null(((DiagramNode)diagram.Find("f")!).Attachment);
+        Assert.Equal((new DiagramLinkEnd("b"), null), (((DiagramLink)diagram.Find("l")!).Target, ((DiagramLink)diagram.Find("l")!).Label));
+    }
+
+    [Fact]
+    public void BoxesComeBackOutsideWhenTheirGroupWasDeletedWithoutHistory()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Group("g", 0, 0, 300, 200));
+        diagram.Add(Node("a", 20, 40, "g"));
+        diagram.Add(Node("f", -50, 75, "g") with { Attachment = new DiagramAttachment(DiagramSide.Left, 0.5) });
+        diagram.ClearHistory();
+        diagram.Delete(["a", "f"]);
+        diagram.Delete(["g"], Skip);
+
+        diagram.Undo();
+
+        Assert.Equal([("a", null, null), ("f", null, null)], diagram.Snapshot.Nodes.Select(static x => (x.Id, x.ParentId, x.Attachment)));
+    }
+
+    [Fact]
+    public void DeletedLinksAndOverlaysThatCannotComeBackAreNoStep()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 0));
+        diagram.Connect(Link("ab", "a", "b"));
+        diagram.Add(Overlay("s", "b"));
+        diagram.ClearHistory();
+        diagram.Delete(["ab"]);
+        diagram.Delete(["s"]);
+
+        diagram.Delete(["b"], Skip);
+
+        Assert.False(diagram.CanUndo);
+    }
+
+    [Fact]
+    public void AGroupThatIsNowInsideAnotherOneStaysBehindItWhenTheFormerOrderComesBack()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Group("a", 0, 0, 200, 150));
+        diagram.Add(Group("b", 300, 0, 600, 400));
+        diagram.ClearHistory();
+        using (diagram.BeginUpdate())
+        {
+            diagram.BringToFront(["a"]);
+            diagram.Replace((DiagramGroup)diagram.Find("a")! with { Label = "new" });
+        }
+
+        diagram.SetParent(["a"], "b", Skip);
+        diagram.Undo();
+
+        Assert.Equal([("b", null, null), ("a", "b", null)], diagram.Snapshot.Groups.Select(static x => (x.Id, x.ParentId, x.Label)));
+    }
+
+    [Fact]
+    public void AStepThatOnlyChangedARouteIsKeptWhileTheLinkStillHasIt()
+    {
+        ImmutableArray<DiagramPoint> way = [new(100, 25), new(120, 25), new(120, -100), new(780, -100), new(780, 25), new(800, 25)];
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 800, 0));
+        diagram.Add(Node("c", 400, 400));
+        diagram.Connect(Link("ab", "a", "b"));
+        diagram.ClearHistory();
+        diagram.Replace((DiagramLink)diagram.Find("ab")! with { Route = way });
+
+        diagram.Replace((DiagramNode)diagram.Find("c")! with { Label = "new" }, Skip);
+        diagram.Undo();
+        Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(800, 25)], ((DiagramLink)diagram.Find("ab")!).Route);
+        diagram.Redo();
+        Assert.Equal(way, ((DiagramLink)diagram.Find("ab")!).Route);
+
+        diagram.Move(["c"], new DiagramPoint(0, -400), Skip);
+        diagram.Undo();
+        var link = (DiagramLink)diagram.Find("ab")!;
+        Assert.Equal((DiagramRouteState.Routed, false), (link.RouteState, OrthogonalRouter.Crosses(link.Route, new DiagramRect(400, 0, 100, 50))));
+        Assert.DoesNotContain(new DiagramPoint(120, -100), link.Route);
+
+        diagram.Redo();
+        diagram.Move(["b"], new DiagramPoint(0, 50), Skip);
+        Assert.False(diagram.CanUndo);
+    }
+
+    [Fact]
+    public void AStepWithOtherChangesIsDroppedWhenOnlyTheRouteOfALinkIsLeftOfIt()
+    {
+        ImmutableArray<DiagramPoint> way = [new(100, 25), new(120, 25), new(120, -100), new(780, -100), new(780, 25), new(800, 25)];
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 800, 0));
+        diagram.Connect(Link("ab", "a", "b"));
+        diagram.ClearHistory();
+        using (diagram.BeginUpdate())
+        {
+            diagram.Replace((DiagramNode)diagram.Find("a")! with { Label = "new" });
+            diagram.Replace((DiagramLink)diagram.Find("ab")! with { Route = way });
+        }
+
+        diagram.Replace((DiagramNode)diagram.Find("a")! with { Label = "newer" }, Skip);
+
+        Assert.False(diagram.CanUndo);
+        Assert.Equal(way, ((DiagramLink)diagram.Find("ab")!).Route);
+    }
+
+    [Fact]
+    public void AFormerRouteIsLeftOutWhenTheLinkHasAnotherFormNow()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0, type: "service"));
+        diagram.Add(Node("b", 400, 200, type: "service"));
+        diagram.Connect(Link("form", "a", "b", "out", "in"));
+        diagram.Connect(Link("type", "a", "b", "out", "in", "line"));
+        diagram.ClearHistory();
+        using (diagram.BeginUpdate())
+        {
+            diagram.Move(["b"], new DiagramPoint(0, 100));
+            diagram.Replace((DiagramLink)diagram.Find("type")! with { Type = "arrow" });
+        }
+
+        diagram.Replace((DiagramLink)diagram.Find("form")! with { Look = new DiagramLinkLook { Form = DiagramLineForm.Straight } }, Skip);
+        diagram.Undo();
+
+        Assert.All(diagram.Snapshot.Links, static x => Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(400, 225)], x.Route));
+
+        diagram.Redo();
+        diagram.Move(["b"], new DiagramPoint(0, 50), Skip);
+        diagram.Undo();
+
+        Assert.All(diagram.Snapshot.Links, static x => Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(400, 375)], x.Route));
+    }
+
+    [Fact]
+    public void ALinkIsNotTouchedWhenItsEndStaysWhereASkippedChangePutIt()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 200));
+        diagram.Connect(Link("ab", "a", "b"));
+        diagram.ClearHistory();
+        using (diagram.BeginUpdate())
+        {
+            diagram.Move(["b"], new DiagramPoint(0, 100));
+            diagram.Replace((DiagramNode)diagram.Find("a")! with { Label = "new" });
+        }
+
+        diagram.Move(["b"], new DiagramPoint(0, 50), Skip);
+        var changed = new List<DiagramChangedEventArgs>();
+        diagram.Changed += (_, e) => changed.Add(e);
+
+        diagram.Undo();
+
+        Assert.Equal(["a"], Assert.Single(changed).Updated);
+        Assert.Equal(350, ((DiagramNode)diagram.Find("b")!).Bounds.Y);
+    }
+
+    [Fact]
+    public void ADeletedElementGoesBackBehindTheElementThatWasBeforeIt()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 200, 0));
+        diagram.Add(Node("c", 400, 0));
+        diagram.Add(Node("d", 600, 0));
+        diagram.ClearHistory();
+        diagram.Delete(["b", "d"]);
+        diagram.Add(Node("e", 0, 200), Skip);
+
+        diagram.Undo();
+
+        Assert.Equal(["a", "b", "c", "d", "e"], diagram.Snapshot.Nodes.Select(static x => x.Id));
+        diagram.Redo();
+        Assert.Equal(["a", "c", "e"], diagram.Snapshot.Nodes.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void AChangeThatLeavesNothingDifferentIsNotRecorded()
+    {
+        var schema = Schema with { GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "stack", Sizing = DiagramSizing.Content, Arrangement = new DiagramStackLayout() }] };
+        var diagram = new Diagram(schema);
+        diagram.Add(Group("g", 0, 0, 200, 200) with { Type = "stack" });
+        diagram.Add(Node("a", 20, 40, "g"));
+        diagram.Add(Node("b", 20, 120, "g"));
+        diagram.ClearHistory();
+        diagram.Add(Node("c", 600, 0));
+        diagram.Undo();
+        var changes = 0;
+        diagram.Changed += (_, _) => changes++;
+
+        diagram.Move(["a"], new DiagramPoint(3, 0));
+
+        Assert.Equal((1, 20, false, true), (changes, X(diagram, "a"), diagram.CanUndo, diagram.CanRedo));
+        diagram.Add(Node("d", 600, 0));
+        diagram.Delete(["d"], Merge);
+        Assert.False(diagram.CanUndo);
+    }
+
+    [Fact]
+    public void AnIdThatAnotherKindOfElementTakesOverIsUndone()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 0));
+        diagram.Add(Node("x", 200, 0));
+        diagram.ClearHistory();
+        using (diagram.BeginUpdate())
+        {
+            diagram.Delete(["x"]);
+            diagram.Connect(Link("x", "a", "b"));
+        }
+
+        diagram.Undo();
+
+        Assert.IsType<DiagramNode>(diagram.Find("x"));
+        Assert.Equal((3, 0), (diagram.Snapshot.Nodes.Length, diagram.Snapshot.Links.Length));
+        diagram.Redo();
+        Assert.IsType<DiagramLink>(diagram.Find("x"));
+        Assert.Equal((2, 1), (diagram.Snapshot.Nodes.Length, diagram.Snapshot.Links.Length));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void EveryStepOfALongHistoryComesBackExactly(int seed)
+    {
+        var changes = new RandomChanges(seed);
+        var diagram = changes.Diagram;
+        changes.Apply(40, null);
+        diagram.ClearHistory();
+        diagram.UndoLimit = 1000;
+        var states = new List<DiagramSnapshot> { diagram.Snapshot };
+        for (var i = 0; i < 100; i++)
+        {
+            changes.Apply(1, null);
+            if (!SnapshotContent.Same(states[^1], diagram.Snapshot))
+            {
+                states.Add(diagram.Snapshot);
+            }
+        }
+
+        for (var i = states.Count - 2; i >= 0; i--)
+        {
+            diagram.Undo();
+            AssertSame(states[i], diagram.Snapshot);
+        }
+
+        Assert.False(diagram.CanUndo);
+        foreach (var state in states.Skip(1))
+        {
+            diagram.Redo();
+            AssertSame(state, diagram.Snapshot);
+        }
+
+        Assert.False(diagram.CanRedo);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void UndoAfterSkippedChangesKeepsADiagramThatCanBeLoaded(int seed)
+    {
+        var changes = new RandomChanges(seed);
+        var diagram = changes.Diagram;
+        for (var i = 0; i < 200; i++)
+        {
+            changes.Apply(1, i % 3 == 0 ? Skip : null);
+            if (i % 4 == 0)
+            {
+                diagram.Undo();
+            }
+
+            if (i % 7 == 0)
+            {
+                diagram.Redo();
+            }
+
+            var loaded = new Diagram(diagram.Schema);
+            Assert.Empty(loaded.LoadJson(diagram.ToJson()));
+            Assert.Equal(diagram.Snapshot.Elements.Keys.Order(StringComparer.Ordinal), loaded.Snapshot.Elements.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(diagram.Snapshot.Groups.Select(static x => x.ParentId), diagram.Snapshot.Groups.Select(x => ((DiagramGroup)loaded.Find(x.Id)!).ParentId));
+            Assert.Equal(diagram.Snapshot.Nodes.Select(static x => x.ParentId), diagram.Snapshot.Nodes.Select(x => ((DiagramNode)loaded.Find(x.Id)!).ParentId));
+            Assert.True(loaded.Snapshot.TreesOf(diagram.Index).SameHidden(diagram.Snapshot.TreesOf(diagram.Index)));
+        }
+    }
+
+    private static void AssertSame(DiagramSnapshot expected, DiagramSnapshot actual)
+    {
+        Assert.Equal(expected.Nodes.Select(static x => x.Id), actual.Nodes.Select(static x => x.Id));
+        Assert.Equal(expected.Groups.Select(static x => x.Id), actual.Groups.Select(static x => x.Id));
+        Assert.Equal(expected.Links.Select(static x => x.Id), actual.Links.Select(static x => x.Id));
+        Assert.True(SnapshotContent.Same(expected, actual));
+    }
+
+    private static DiagramGroup Overlay(string id, params string[] members) =>
+        new() { Id = id, Type = "scaling", Kind = DiagramGroupKind.Overlay, MemberIds = [.. members] };
 
     private static double X(Diagram diagram, string id) => ((DiagramBox)diagram.Find(id)!).Bounds.X;
 }

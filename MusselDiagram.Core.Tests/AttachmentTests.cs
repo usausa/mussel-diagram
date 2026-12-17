@@ -242,6 +242,21 @@ public sealed class AttachmentTests
     }
 
     [Fact]
+    public void AnOverlayGroupFollowsItsAttachedMember()
+    {
+        var diagram = new Diagram(AttachSchema);
+        diagram.Add(Group("vpc", 0, 0, 400, 200));
+        diagram.Add(Node("gw", 600, 600, type: "gateway") with { Bounds = new DiagramRect(600, 600, 40, 40) });
+        diagram.Add(new DiagramGroup { Id = "scaling", Type = "scaling", Kind = DiagramGroupKind.Overlay, MemberIds = ["gw"] });
+
+        diagram.Replace(Gateway("gw", DiagramSide.Top, 0.5));
+        Assert.Equal(new DiagramRect(160, -60, 80, 100), Bounds(diagram, "scaling"));
+
+        diagram.Resize("vpc", new DiagramRect(0, 0, 600, 200));
+        Assert.Equal(new DiagramRect(260, -60, 80, 100), Bounds(diagram, "scaling"));
+    }
+
+    [Fact]
     public void PastingTheNodeAloneDropsTheAttachmentAndPastingTheGroupKeepsIt()
     {
         var diagram = new Diagram(AttachSchema);

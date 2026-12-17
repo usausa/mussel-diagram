@@ -128,6 +128,7 @@ internal static class DiagramJsonFormat
             Parent = overlay ? null : box.ParentId,
             Label = String.IsNullOrEmpty(box.Label) ? null : box.Label,
             Texts = WriteTexts(box.Texts),
+            LabelSizes = box.LabelSizes.IsEmpty ? null : box.LabelSizes.OrderBy(static x => x.Key, StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => (DiagramJsonSize?)new DiagramJsonSize { Width = x.Value.Width, Height = x.Value.Height }, StringComparer.Ordinal),
             Icon = box.Icon,
             Look = WriteLook(box.Look),
             Data = WriteData(box, index),
@@ -433,6 +434,26 @@ internal static class DiagramJsonFormat
             return builder.ToImmutable();
         }
 
+        private static ImmutableDictionary<string, DiagramSize> ReadLabelSizes(IReadOnlyDictionary<string, DiagramJsonSize?>? sizes)
+        {
+            if (sizes is null)
+            {
+                return [];
+            }
+
+            var builder = ImmutableDictionary.CreateBuilder<string, DiagramSize>(StringComparer.Ordinal);
+            foreach (var (slot, value) in sizes)
+            {
+                var size = new DiagramSize(value?.Width ?? 0, value?.Height ?? 0);
+                if (OutsideLabels.IsSize(size))
+                {
+                    builder[slot] = size;
+                }
+            }
+
+            return builder.ToImmutable();
+        }
+
         private static ImmutableDictionary<string, string>? ReadTexts(IReadOnlyDictionary<string, string?>? texts) =>
             texts?.Where(static x => x.Value is not null).ToImmutableDictionary(static x => x.Key, static x => x.Value!, StringComparer.Ordinal) is { IsEmpty: false } result ? result : null;
 
@@ -594,6 +615,7 @@ internal static class DiagramJsonFormat
                 ParentId = kind == DiagramGroupKind.Overlay ? null : NullIfEmpty(json.Parent),
                 Label = json.Label,
                 Texts = ReadTexts(json.Texts) ?? box.Texts,
+                LabelSizes = ReadLabelSizes(json.LabelSizes),
                 Icon = NullIfEmpty(json.Icon),
                 Look = ReadLook(json.Look, id),
                 Data = ReadData(json.Data, id, type, boxType),

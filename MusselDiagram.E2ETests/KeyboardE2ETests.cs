@@ -1,5 +1,7 @@
 namespace MusselDiagram.E2ETests;
 
+using System.Text.RegularExpressions;
+
 using static Microsoft.Playwright.Assertions;
 
 public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
@@ -150,7 +152,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.Keyboard.PressAsync("Alt+ArrowUp");
         Assert.False(await PreventedAsync());
 
-        await ClickAsync(200, 170);
+        await ClickAsync(200, 180);
         await Expect(link).ToHaveAttributeAsync("data-selected", string.Empty);
         await ExpectNoScrollAsync("ArrowUp", "ArrowRight");
 
@@ -159,7 +161,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", false);
         await ExpectNoScrollAsync("PageDown", "PageUp", "Home", "End", "Control+Home", "Control+End");
         await page.Keyboard.PressAsync("Control+L");
-        await Expect(rect).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("mussel-diagram-locked"));
+        await Expect(rect).ToHaveClassAsync(new Regex("mussel-diagram-locked"));
         await Expect(opened.View.Locator(".mussel-diagram-handle[data-id='rect']")).ToHaveCountAsync(0);
         await ExpectNoScrollAsync("ArrowDown", "ArrowRight");
         await page.Keyboard.PressAsync("Alt+ArrowLeft");
@@ -240,12 +242,12 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.WaitForFunctionAsync("() => window.holds.length === 1");
         await page.Keyboard.PressAsync("ArrowRight");
         Assert.True(await PreventedAsync());
-        await Expect(star).ToHaveAttributeAsync("transform", "translate(236,146)");
+        await Expect(star).ToHaveAttributeAsync("transform", new Regex(@"^translate\(236,146\) ?$"));
 
         await page.EvaluateAsync("() => window.holds.shift()()");
         await Expect(star).Not.ToHaveAttributeAsync("data-pending", string.Empty);
         await page.Keyboard.PressAsync("ArrowRight");
-        await Expect(star).ToHaveAttributeAsync("transform", "translate(246,146)");
+        await Expect(star).ToHaveAttributeAsync("transform", new Regex(@"^translate\(246,146\) ?$"));
         await page.WaitForFunctionAsync("() => window.holds.length === 1");
         await page.EvaluateAsync("() => window.holds.shift()()");
         await Expect(star).Not.ToHaveAttributeAsync("data-pending", string.Empty);
@@ -264,7 +266,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.Keyboard.PressAsync("ArrowRight");
         await page.WaitForFunctionAsync("() => window.holds.length === 1");
         await page.Keyboard.PressAsync("ArrowRight");
-        await Expect(star).ToHaveAttributeAsync("transform", "translate(246,146)");
+        await Expect(star).ToHaveAttributeAsync("transform", new Regex(@"^translate\(246,146\) ?$"));
         await page.WaitForTimeoutAsync(600);
         await page.EvaluateAsync("() => window.holds.shift()()");
         await page.WaitForFunctionAsync("() => window.holds.length === 1");
@@ -667,7 +669,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.Keyboard.PressAsync("Control+Shift+ArrowRight");
         await ExpectSelectedAsync("left");
 
-        await ClickAsync(200, 170);
+        await ClickAsync(200, 180);
         await ExpectSelectedAsync("pin-star1");
         await page.Keyboard.PressAsync("Control+Shift+ArrowUp");
         Assert.False(await PreventedAsync());

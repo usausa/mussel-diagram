@@ -25,7 +25,7 @@ internal static class KeySelection
             { } parent => snapshot.GetChildren(parent.Box.Id),
             _ => Boxes(snapshot).Where(x => Parent(snapshot, index, x) is null)
         };
-        var order = ReadingOrder(siblings.Where(x => String.Equals(x.Id, box.Id, StringComparison.Ordinal) || Selectable(snapshot, x, index)).Select(static x => (x.Id, x.Bounds.Center)));
+        var order = ReadingOrder(siblings.Where(x => String.Equals(x.Id, box.Id, StringComparison.Ordinal) || Selectable(snapshot, x, index)).Select(x => (x.Id, index.ShownBounds(x).Center)));
         var at = order.IndexOf(box.Id);
         return (at > 0, (at >= 0) && (at < order.Count - 1));
     }
@@ -36,14 +36,14 @@ internal static class KeySelection
         var excluded = new HashSet<string>(StringComparer.Ordinal);
         if (First(snapshot, selection) is { } box)
         {
-            from = box.Bounds;
+            from = index.ShownBounds(box);
             excluded.Add(box.Id);
             excluded.UnionWith(snapshot.GetAncestors(box.Id).Select(static x => x.Id));
             excluded.UnionWith(snapshot.GetDescendants(box.Id).Select(static x => x.Id));
         }
         else if (selection.Select(snapshot.Find).OfType<DiagramLink>().FirstOrDefault() is { } link)
         {
-            if (Middle(snapshot, link) is not { } middle)
+            if (Middle(snapshot, index, link) is not { } middle)
             {
                 return false;
             }
@@ -59,7 +59,7 @@ internal static class KeySelection
             return false;
         }
 
-        return Boxes(snapshot).Any(x => !excluded.Contains(x.Id) && Selectable(snapshot, x, index) && Ahead(from, x.Bounds, direction));
+        return Boxes(snapshot).Any(x => !excluded.Contains(x.Id) && Selectable(snapshot, x, index) && Ahead(from, index.ShownBounds(x), direction));
     }
 
     public static List<string> ReadingOrder(IEnumerable<(string Id, DiagramPoint Center)> items)
@@ -109,7 +109,7 @@ internal static class KeySelection
     {
         foreach (var link in snapshot.GetLinks(box.Id, DiagramLinkDirection.In))
         {
-            if (IsTree(link, index) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source))
+            if (IsTree(link, index) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source) && !snapshot.TreesOf(index).IsHidden(source.Id))
             {
                 return (source, true);
             }
@@ -136,15 +136,16 @@ internal static class KeySelection
     private static bool Selectable(DiagramSnapshot snapshot, DiagramBox box, SchemaIndex index) =>
         ((ScriptTables.PermissionsOf(box, index) & DiagramPermissions.Select) != 0) && !snapshot.TreesOf(index).IsHidden(box.Id);
 
-    private static DiagramPoint? Middle(DiagramSnapshot snapshot, DiagramLink link)
+    private static DiagramPoint? Middle(DiagramSnapshot snapshot, SchemaIndex index, DiagramLink link)
     {
-        if ((snapshot.Find(link.Source.ElementId) is not DiagramBox source) || (snapshot.Find(link.Target.ElementId) is not DiagramBox target))
+        var (from, to) = snapshot.TreesOf(index).ShownEnds(link);
+        if ((snapshot.Find(from.ElementId) is not DiagramBox source) || (snapshot.Find(to.ElementId) is not DiagramBox target))
         {
             return null;
         }
 
-        var start = source.Bounds.Center;
-        var end = target.Bounds.Center;
+        var start = index.ShownBounds(source).Center;
+        var end = index.ShownBounds(target).Center;
         return new DiagramPoint((start.X + end.X) / 2, (start.Y + end.Y) / 2);
     }
 

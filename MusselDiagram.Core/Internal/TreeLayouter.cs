@@ -44,7 +44,7 @@ internal static class TreeLayouter
         return placement;
     }
 
-    public static DiagramPoint[] Place(LevelNode[] nodes, int[] parents, LayoutAxes axes, double spacing, double levelSpacing)
+    public static DiagramPoint[] Place(LevelNode[] nodes, LevelNode[] places, int[] parents, LayoutAxes axes, double spacing, double levelSpacing)
     {
         var edges = new LevelEdge[nodes.Length - 1];
         for (var i = 1; i < nodes.Length; i++)
@@ -52,7 +52,7 @@ internal static class TreeLayouter
             edges[i - 1] = new LevelEdge(parents[i], i, default, default, default);
         }
 
-        var positions = Arrange(new LayoutLevel(nodes, edges, 0), axes, spacing, levelSpacing).Positions;
+        var positions = Arrange(new LayoutLevel(nodes, edges, 0) { Places = places }, axes, spacing, levelSpacing).Positions;
         var offsetX = nodes[0].X - positions[0].X;
         var offsetY = nodes[0].Y - positions[0].Y;
         for (var i = 0; i < positions.Length; i++)
@@ -65,8 +65,8 @@ internal static class TreeLayouter
 
     private static void Build(LayoutLevel level, LayoutAxes axes, Walker walker)
     {
-        var nodes = level.Nodes;
-        var count = nodes.Length;
+        var places = level.Places;
+        var count = places.Length;
         var root = count;
         var ranks = new int[count];
         var sorted = new int[count];
@@ -77,7 +77,7 @@ internal static class TreeLayouter
 
         Array.Sort(sorted, (x, y) =>
         {
-            var compare = axes.Center(nodes[x]).CompareTo(axes.Center(nodes[y]));
+            var compare = axes.Center(places[x]).CompareTo(axes.Center(places[y]));
             return compare != 0 ? compare : x.CompareTo(y);
         });
         for (var i = 0; i < count; i++)

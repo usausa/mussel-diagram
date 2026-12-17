@@ -75,6 +75,26 @@ public sealed class GroupTests
     }
 
     [Fact]
+    public void AnElementCarriedIntoAnotherGroupLeavesTheFormerGroupAsItIs()
+    {
+        var diagram = new Diagram(GroupSchema);
+        diagram.Add(Group("from", 0, 0, 300, 200));
+        diagram.Add(Group("to", 400, 0, 300, 200));
+        diagram.Add(Node("a", 40, 80, "from"));
+
+        using (diagram.BeginUpdate())
+        {
+            diagram.SetParent(["a"], null);
+            diagram.Move(["a"], new DiagramPoint(400, 0));
+            diagram.SetParent(["a"], "to");
+        }
+
+        Assert.Equal("to", ((DiagramBox)diagram.Find("a")!).ParentId);
+        Assert.Equal(new DiagramRect(0, 0, 300, 200), Bounds(diagram, "from"));
+        Assert.Equal(new DiagramRect(400, 0, 300, 200), Bounds(diagram, "to"));
+    }
+
+    [Fact]
     public void SetParentKeepsParentsBeforeChildren()
     {
         var diagram = new Diagram(GroupSchema);

@@ -10,6 +10,8 @@ internal sealed class TreeIndex
 
     private readonly HashSet<string> hidden = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, string> holders = new(StringComparer.Ordinal);
+
     private readonly Dictionary<string, int> counts = new(StringComparer.Ordinal);
 
     private TreeIndex(SchemaIndex index)
@@ -21,6 +23,10 @@ internal sealed class TreeIndex
 
     public bool HasTrees => parents.Count > 0;
 
+    public bool HasCollapsed { get; private set; }
+
+    public bool HasHolders => holders.Count > 0;
+
     public IReadOnlyCollection<string> Hidden => hidden;
 
     public static TreeIndex For(DiagramSnapshot snapshot, SchemaIndex index) =>
@@ -29,81 +35,29 @@ internal sealed class TreeIndex
     public static TreeIndex Create(SchemaIndex index, IEnumerable<DiagramLink> links, IEnumerable<DiagramBox> boxes, Func<string, DiagramElement?> find, Func<string, IEnumerable<string>> groupChildren)
     {
         var trees = new TreeIndex(index);
-        if (!index.HasTreeLinks)
+        if (!index.CanHide)
         {
             return trees;
         }
 
         var all = links as IReadOnlyCollection<DiagramLink> ?? [.. links];
-        foreach (var link in all)
+        trees.Connect(all, find);
+        DiagramBox[] collapsed = [.. boxes.Where(static x => x.Collapsed)];
+        trees.HasCollapsed = collapsed.Length > 0;
+        foreach (var box in collapsed)
         {
-            if ((index.FindLinkType(link.Type) is not { Tree: true }) || String.Equals(link.Source.ElementId, link.Target.ElementId, StringComparison.Ordinal) ||
-                !IsTreeBox(find(link.Source.ElementId)) || !IsTreeBox(find(link.Target.ElementId)))
-            {
-                continue;
-            }
-
-            if (!trees.children.TryGetValue(link.Source.ElementId, out var list))
-            {
-                list = [];
-                trees.children[link.Source.ElementId] = list;
-            }
-
-            if (!list.Contains(link.Target.ElementId, StringComparer.Ordinal))
-            {
-                list.Add(link.Target.ElementId);
-            }
-
-            trees.parents.TryAdd(link.Target.ElementId, link);
+            trees.HideBranches(box.Id, groupChildren);
         }
 
-        if (trees.parents.Count == 0)
+        foreach (var box in collapsed)
         {
-            return trees;
-        }
-
-        var stack = new Stack<string>();
-        var reached = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var box in boxes)
-        {
-            if (!box.Collapsed || !trees.children.ContainsKey(box.Id))
+            if (index.IsFolded(box))
             {
-                continue;
-            }
-
-            reached.Clear();
-            reached.Add(box.Id);
-            var count = 0;
-            stack.Push(box.Id);
-            while (stack.Count > 0)
-            {
-                foreach (var child in trees.ChildrenOf(stack.Pop()))
-                {
-                    if (!reached.Add(child))
-                    {
-                        continue;
-                    }
-
-                    count++;
-                    trees.Hide(child, groupChildren);
-                    stack.Push(child);
-                }
-            }
-
-            trees.counts[box.Id] = count;
-        }
-
-        if (trees.hidden.Count > 0)
-        {
-            foreach (var link in all)
-            {
-                if (trees.hidden.Contains(link.Source.ElementId) || trees.hidden.Contains(link.Target.ElementId))
-                {
-                    trees.hidden.Add(link.Id);
-                }
+                trees.HideContent(box.Id, groupChildren);
             }
         }
 
+        trees.HideLinks(all);
         return trees;
     }
 
@@ -116,6 +70,19 @@ internal sealed class TreeIndex
     public string? ParentOf(string id) => parents.GetValueOrDefault(id)?.Source.ElementId;
 
     public bool IsHidden(string id) => hidden.Contains(id);
+
+    public bool IsInClosedBranch(string id) => hidden.Contains(id) && !holders.ContainsKey(id);
+
+    public string? HolderOf(string id) => holders.GetValueOrDefault(id);
+
+    public (string? Source, string? Target) HoldersOf(DiagramLink link) =>
+        (holders.Count == 0) || hidden.Contains(link.Id) ? (null, null) : (HolderOf(link.Source.ElementId), HolderOf(link.Target.ElementId));
+
+    public (DiagramLinkEnd Source, DiagramLinkEnd Target) ShownEnds(DiagramLink link)
+    {
+        var (source, target) = HoldersOf(link);
+        return (source is null ? link.Source : new DiagramLinkEnd(source), target is null ? link.Target : new DiagramLinkEnd(target));
+    }
 
     public int HiddenCount(string id) => counts.GetValueOrDefault(id);
 
@@ -152,9 +119,130 @@ internal sealed class TreeIndex
         return result;
     }
 
-    public bool SameHidden(TreeIndex other) => hidden.SetEquals(other.hidden);
+    public IEnumerable<string> ChangedFrom(TreeIndex former)
+    {
+        foreach (var id in former.parents.Keys.Union(parents.Keys, StringComparer.Ordinal))
+        {
+            var parent = former.ParentOf(id);
+            if (!String.Equals(ParentOf(id), parent, StringComparison.Ordinal))
+            {
+                yield return id;
+                if (parent is not null)
+                {
+                    yield return parent;
+                }
+            }
+            else if (Appears(id) && ((parent is null) || !Appears(parent)))
+            {
+                yield return id;
+            }
+        }
+
+        bool Appears(string id) => IsInClosedBranch(id) != former.IsInClosedBranch(id);
+    }
+
+    public bool SameHidden(TreeIndex other) =>
+        hidden.SetEquals(other.hidden) && (holders.Count == other.holders.Count) &&
+        holders.All(x => String.Equals(other.HolderOf(x.Key), x.Value, StringComparison.Ordinal));
 
     private static bool IsTreeBox(DiagramElement? element) => element is DiagramBox and not DiagramNode { Attachment: not null } and not DiagramGroup { Kind: DiagramGroupKind.Overlay };
+
+    private void Connect(IEnumerable<DiagramLink> links, Func<string, DiagramElement?> find)
+    {
+        if (!Schema.HasTreeLinks)
+        {
+            return;
+        }
+
+        foreach (var link in links)
+        {
+            if ((Schema.FindLinkType(link.Type) is not { Tree: true }) || String.Equals(link.Source.ElementId, link.Target.ElementId, StringComparison.Ordinal) ||
+                !IsTreeBox(find(link.Source.ElementId)) || !IsTreeBox(find(link.Target.ElementId)))
+            {
+                continue;
+            }
+
+            if (!children.TryGetValue(link.Source.ElementId, out var list))
+            {
+                list = [];
+                children[link.Source.ElementId] = list;
+            }
+
+            if (!list.Contains(link.Target.ElementId, StringComparer.Ordinal))
+            {
+                list.Add(link.Target.ElementId);
+            }
+
+            parents.TryAdd(link.Target.ElementId, link);
+        }
+    }
+
+    private void HideBranches(string id, Func<string, IEnumerable<string>> groupChildren)
+    {
+        if (!HasChildren(id))
+        {
+            return;
+        }
+
+        var descendants = DescendantsOf(id);
+        foreach (var descendant in descendants)
+        {
+            Hide(descendant, groupChildren);
+        }
+
+        counts[id] = descendants.Count;
+    }
+
+    private void HideContent(string id, Func<string, IEnumerable<string>> groupChildren)
+    {
+        if (hidden.Contains(id))
+        {
+            return;
+        }
+
+        var reached = new HashSet<string>(StringComparer.Ordinal) { id };
+        var stack = new Stack<string>();
+        stack.Push(id);
+        while (stack.Count > 0)
+        {
+            foreach (var child in groupChildren(stack.Pop()))
+            {
+                if (!reached.Add(child))
+                {
+                    continue;
+                }
+
+                if (!IsInClosedBranch(child))
+                {
+                    hidden.Add(child);
+                    holders[child] = id;
+                }
+
+                stack.Push(child);
+            }
+        }
+
+        reached.UnionWith(DescendantsOf(id));
+        counts[id] = reached.Count - 1;
+    }
+
+    private void HideLinks(IEnumerable<DiagramLink> links)
+    {
+        if (hidden.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var link in links)
+        {
+            var (source, target) = (link.Source.ElementId, link.Target.ElementId);
+            if (IsInClosedBranch(source) || IsInClosedBranch(target) ||
+                ((holders.ContainsKey(source) || holders.ContainsKey(target)) && String.Equals(HolderOf(source) ?? source, HolderOf(target) ?? target, StringComparison.Ordinal)))
+            {
+                hidden.Add(link.Id);
+            }
+        }
+    }
 
     private void Hide(string id, Func<string, IEnumerable<string>> groupChildren)
     {

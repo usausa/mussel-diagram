@@ -11,21 +11,11 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
 
     private readonly HashSet<string> toggled = new(StringComparer.Ordinal);
 
+    private readonly ViewAttachment attachment = new("attachSource");
+
     private List<PaletteRow> rows = [];
 
     private ElementReference root;
-
-    private IJSObjectReference? module;
-
-    private IJSObjectReference? source;
-
-    private ElementReference? attachedSelf;
-
-    private ElementReference? attachedRoot;
-
-    private bool attaching;
-
-    private bool importStarted;
 
     private Diagram? subscribed;
 
@@ -54,16 +44,12 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
 
     private string RootClass => AdditionalAttributes?.GetValueOrDefault("class") is { } extra ? $"mussel-diagram-palette {extra}" : "mussel-diagram-palette";
 
-    private bool Attached => View is { } view
-        ? (attachedSelf is { } self) && (attachedRoot is { } attached) && String.Equals(self.Id, root.Id, StringComparison.Ordinal) && String.Equals(attached.Id, view.Root.Id, StringComparison.Ordinal)
-        : attachedRoot is null;
-
     public async ValueTask DisposeAsync()
     {
         disposed = true;
         Follow(null);
         Subscribe(null);
-        await ReleaseAsync().ConfigureAwait(true);
+        await attachment.DisposeAsync().ConfigureAwait(true);
     }
 
     protected override void OnParametersSet()
@@ -73,55 +59,8 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         Build();
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (disposed || attaching || ((module is null) && importStarted) || Attached)
-        {
-            return;
-        }
-
-        attaching = true;
-        importStarted = true;
-        try
-        {
-            module ??= await Runtime.InvokeAsync<IJSObjectReference>("import", MusselDiagramView.ModulePath).ConfigureAwait(true);
-            while (!disposed && !Attached)
-            {
-                var self = root;
-                var viewRoot = View?.Root;
-                var previous = source;
-                source = null;
-                attachedSelf = self;
-                attachedRoot = viewRoot;
-                await ScriptCalls.ReleaseAsync(previous, null).ConfigureAwait(true);
-                if (viewRoot is { } target)
-                {
-                    source = await module.InvokeAsync<IJSObjectReference>("attachSource", self, target).ConfigureAwait(true);
-                }
-            }
-
-            if (disposed)
-            {
-                await ReleaseAsync().ConfigureAwait(true);
-            }
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-        finally
-        {
-            attaching = false;
-        }
-    }
-
-    private Task ReleaseAsync()
-    {
-        var attached = source;
-        var loaded = module;
-        source = null;
-        module = null;
-        return ScriptCalls.ReleaseAsync(attached, loaded);
-    }
+    protected override Task OnAfterRenderAsync(bool firstRender) =>
+        attachment.AttachAsync(Runtime, () => View is { } view ? (root, view.Root) : null);
 
     private static RenderFragment PaletteIconOf(MusselDiagramView view, string icon) => builder =>
     {
@@ -259,7 +198,7 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         {
             var look = view.RenderContext.Index.LookOf(type);
             var icon = (look.Icon is { } reference) && (view.RenderContext.FindIconId(reference) is not null) ? reference : null;
-            return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.ShapeStyle(look), Svg.PreviewBox(type.Size));
+            return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.ShapeStyle(look.Fill, look.Stroke), Svg.PreviewBox(type.Size));
         }
     }
 

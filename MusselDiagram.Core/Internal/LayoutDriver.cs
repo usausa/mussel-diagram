@@ -131,12 +131,14 @@ internal static class LayoutDriver
         {
             var index = new Dictionary<string, int>(children.Length, StringComparer.Ordinal);
             var nodes = new LevelNode[children.Length];
+            var places = new LevelNode[children.Length];
             for (var i = 0; i < children.Length; i++)
             {
                 var child = children[i];
                 index[child.Id] = i;
                 var size = sizes[child.Id];
                 nodes[i] = new LevelNode(child.Bounds.X, child.Bounds.Y, size.Width, size.Height);
+                places[i] = nodes[i] with { Width = child.Bounds.Width, Height = child.Bounds.Height };
             }
 
             var edges = new List<LevelEdge>();
@@ -159,7 +161,7 @@ internal static class LayoutDriver
                 }
             }
 
-            return (new LayoutLevel(nodes, [.. edges], request.GridSize), links);
+            return (new LayoutLevel(nodes, [.. edges], request.GridSize) { Places = places }, links);
         }
 
         private int Lift(string id, string? parentId, Dictionary<string, int> index, out bool lifted)

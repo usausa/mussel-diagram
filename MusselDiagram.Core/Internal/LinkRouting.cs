@@ -4,8 +4,6 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 
-internal readonly record struct LinkAnchor(DiagramPoint Position, DiagramSide Side);
-
 internal sealed record PortPlacement(DiagramPortDefinition Definition, double Ratio, double? Along = null)
 {
     public string Id => Definition.Id;
@@ -68,7 +66,7 @@ internal static class LinkRouting
         return builder.MoveToImmutable();
     }
 
-    public static ImmutableArray<DiagramPort> GetPorts(DiagramBox box, ImmutableArray<PortPlacement> ports)
+    public static ImmutableArray<DiagramPort> GetPorts(DiagramRect bounds, ImmutableArray<PortPlacement> ports)
     {
         var builder = ImmutableArray.CreateBuilder<DiagramPort>(ports.Length);
         foreach (var port in ports)
@@ -80,7 +78,7 @@ internal static class LinkRouting
                 Direction = definition.Direction,
                 Kind = definition.Kind,
                 Side = definition.Side,
-                Position = port.PositionIn(box.Bounds),
+                Position = port.PositionIn(bounds),
                 Label = definition.Label,
                 Visibility = definition.Visibility
             });
@@ -88,40 +86,6 @@ internal static class LinkRouting
 
         return builder.MoveToImmutable();
     }
-
-    public static (LinkAnchor Start, LinkAnchor End) Anchors(DiagramRect source, PortPlacement? sourcePort, DiagramRect target, PortPlacement? targetPort, IDiagramTreeLayout? tree = null)
-    {
-        var sourceToward = targetPort?.PositionIn(target) ?? target.Center;
-        var targetToward = sourcePort?.PositionIn(source) ?? source.Center;
-        var sides = tree is null ? null : TreeSides(tree, source, target);
-        return (Anchor(source, sourcePort, sourceToward, sides?.Source), Anchor(target, targetPort, targetToward, sides?.Target));
-    }
-
-    public static LinkAnchor Anchor(DiagramRect bounds, PortPlacement? port, DiagramPoint toward, DiagramSide? fixedSide = null)
-    {
-        if (port is not null)
-        {
-            return new LinkAnchor(port.PositionIn(bounds), port.Side);
-        }
-
-        var center = bounds.Center;
-        var dx = toward.X - center.X;
-        var dy = toward.Y - center.Y;
-        var side = fixedSide ?? ((Math.Abs(dx) * bounds.Height) >= (Math.Abs(dy) * bounds.Width)
-            ? (dx >= 0 ? DiagramSide.Right : DiagramSide.Left)
-            : (dy >= 0 ? DiagramSide.Bottom : DiagramSide.Top));
-        return new LinkAnchor(PortPosition(bounds, side, 0.5, 0), side);
-    }
-
-    public static (DiagramSide Source, DiagramSide Target)? TreeSides(IDiagramTreeLayout tree, DiagramRect source, DiagramRect target) => tree switch
-    {
-        DiagramTreeLayout { Direction: DiagramLayoutDirection.Right } => (DiagramSide.Right, DiagramSide.Left),
-        DiagramTreeLayout { Direction: DiagramLayoutDirection.Left } => (DiagramSide.Left, DiagramSide.Right),
-        DiagramTreeLayout { Direction: DiagramLayoutDirection.Up } => (DiagramSide.Top, DiagramSide.Bottom),
-        DiagramTreeLayout => (DiagramSide.Bottom, DiagramSide.Top),
-        DiagramMindMapLayout => target.Center.X < source.Center.X ? (DiagramSide.Left, DiagramSide.Right) : (DiagramSide.Right, DiagramSide.Left),
-        _ => null
-    };
 
     public static DiagramLineForm FormOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.Form ?? linkType?.Form ?? DiagramLineForm.Orthogonal;
 
@@ -142,29 +106,51 @@ internal static class LinkRouting
         {
             DiagramLineForm.Straight => [start.Position, end.Position],
             DiagramLineForm.Curved => Curve(start, end, stub),
-            _ => Orthogonal(start, end, stub, grid)
+            _ => Extend(Orthogonal(start, end, stub, grid), start, end)
         };
     }
 
-    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, DiagramLineForm form, ObstacleIndex obstacles, DiagramBox source, DiagramBox target, double grid)
+    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, DiagramLineForm form, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
     {
         if (form != DiagramLineForm.Orthogonal)
         {
             return Simple(start, end, linkType, form, grid);
         }
 
-        return OrthogonalRouter.Route(
+        return Extend(OrthogonalRouter.Route(
             start,
             end,
             linkType?.StubLength ?? DefaultStubLength,
             linkType?.ObstacleMargin ?? DefaultObstacleMargin,
             obstacles,
-            source.Id,
-            target.Id,
-            source.Bounds,
-            target.Bounds,
-            grid);
+            sourceId,
+            targetId,
+            grid), start, end);
     }
+
+    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
+    {
+        var route = OrthogonalRouter.Clear(
+            start,
+            end,
+            linkType?.StubLength ?? DefaultStubLength,
+            linkType?.ObstacleMargin ?? DefaultObstacleMargin,
+            obstacles,
+            sourceId,
+            targetId,
+            grid);
+        return route is { } clear ? Extend(clear, start, end) : null;
+    }
+
+    public static bool Avoids(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, ObstacleIndex obstacles, string sourceId, string targetId) =>
+        OrthogonalRouter.Avoids(
+            HasDepth(start, end) ? [start.Outer, .. route[1..^1], end.Outer] : route,
+            start,
+            end,
+            obstacles,
+            sourceId,
+            targetId,
+            linkType?.ObstacleMargin ?? DefaultObstacleMargin);
 
     public static double Middle(double a, double b, double grid)
     {
@@ -192,6 +178,11 @@ internal static class LinkRouting
         return [start.Position, Reach(start, reach), Reach(end, reach), end.Position];
     }
 
+    private static bool HasDepth(LinkAnchor start, LinkAnchor end) => (start.Depth > 0) || (end.Depth > 0);
+
+    private static ImmutableArray<DiagramPoint> Extend(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end) =>
+        HasDepth(start, end) ? Simplify([start.Position, .. route, end.Position]) : route;
+
     private static DiagramPoint Reach(LinkAnchor anchor, double reach)
     {
         var along = IsHorizontal(anchor.Side) ? anchor.Position.X : anchor.Position.Y;
@@ -200,9 +191,9 @@ internal static class LinkRouting
 
     public static ImmutableArray<DiagramPoint> Orthogonal(LinkAnchor start, LinkAnchor end, double stub, double grid)
     {
-        var startOut = Step(start.Position, start.Side, stub);
-        var endOut = Step(end.Position, end.Side, stub);
-        var points = new List<DiagramPoint>(8) { start.Position, startOut };
+        var startOut = Step(start.Outer, start.Side, stub);
+        var endOut = Step(end.Outer, end.Side, stub);
+        var points = new List<DiagramPoint>(8) { start.Outer, startOut };
         var startHorizontal = IsHorizontal(start.Side);
         var endHorizontal = IsHorizontal(end.Side);
         if (startHorizontal && endHorizontal)
@@ -227,7 +218,7 @@ internal static class LinkRouting
         }
 
         points.Add(endOut);
-        points.Add(end.Position);
+        points.Add(end.Outer);
         return Simplify(points);
     }
 

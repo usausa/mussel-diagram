@@ -116,6 +116,7 @@ body {
 }
 
 .diagram-area {
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -126,6 +127,15 @@ body {
 .diagram-area > .mussel-diagram {
     flex: 1;
     min-height: 0;
+}
+
+.diagram-map {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    width: 220px;
+    height: 160px;
+    border: 1px solid var(--mussel-tooltip-border, #d0d7de);
 }
 
 .view-toolbar {
@@ -317,6 +327,28 @@ body {
     flex: none;
 }
 
+.aws-list {
+    width: 360px;
+}
+
+.aws-list-text {
+    flex: 1;
+    min-height: 120px;
+    padding: 8px;
+    color: var(--mud-palette-text-primary);
+    font: 12px/1.5 Consolas, monospace;
+    white-space: pre;
+    background-color: var(--mud-palette-surface);
+    border: 1px solid var(--mussel-tooltip-border, #d0d7de);
+    border-radius: 0;
+    resize: none;
+}
+
+.aws-list-text:focus {
+    border-color: var(--mud-palette-primary);
+    outline: none;
+}
+
 @media (max-width: 900px) {
     .diagram-with-palette {
         flex-direction: column;
@@ -331,6 +363,11 @@ body {
 
     .diagram-area {
         min-height: 0;
+    }
+
+    .diagram-map {
+        width: 120px;
+        height: 90px;
     }
 
     .diagram-panel {

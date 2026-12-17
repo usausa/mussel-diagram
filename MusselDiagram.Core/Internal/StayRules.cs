@@ -44,7 +44,7 @@ internal static class StayRules
     {
         foreach (var box in Roots(snapshot, ids))
         {
-            if ((Frame(snapshot, index, box) is { } frame) && Differs(Clamp(frame, box.Bounds, offset), offset))
+            if ((Frame(snapshot, index, box) is { } frame) && Differs(Clamp(frame, index.ShownBounds(box), offset), offset))
             {
                 return false;
             }

@@ -466,6 +466,37 @@ public sealed class ViewConformanceTests : BunitContext
         Assert.Equal("translate(3 6) scale(18 12)", palette.Find(PaletteShape("path")).GetAttribute("transform"));
     }
 
+    [Fact]
+    public void TheScriptGetsTheEdgesOfAPathWithItsType()
+    {
+        var schema = new DiagramSchema
+        {
+            NodeTypes =
+            [
+                new DiagramNodeType { Name = "plain" },
+                new DiagramNodeType { Name = "triangle", Look = new DiagramLook { Shape = DiagramShape.Path, Path = "M0.5,0L1,1H0Z" } },
+                new DiagramNodeType { Name = "empty", Look = new DiagramLook { Shape = DiagramShape.Path } }
+            ],
+            GroupTypes = [new DiagramGroupType { Name = "frame", Collapsible = true, Look = new DiagramLook { Shape = DiagramShape.Path, Path = "M0,0H1V1Z" } }]
+        };
+        var diagram = new Diagram(schema);
+        diagram.Add(new DiagramNode { Id = "t", Type = "triangle", Bounds = new DiagramRect(0, 0, 100, 50) });
+        diagram.Add(new DiagramGroup { Id = "open", Type = "frame", Bounds = new DiagramRect(200, 0, 200, 200) });
+        diagram.Add(new DiagramGroup { Id = "folded", Type = "frame", Bounds = new DiagramRect(500, 0, 200, 200), Collapsed = true });
+
+        var types = ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(diagram.Index, "edges", true), MusselDiagramOptions.Default)).GetProperty("types");
+        var boxes = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Index)).GetProperty("boxes");
+
+        Assert.Equal([("plain", null), ("triangle", "[0.5,0,1,1,1,1,0,1,0,1,0.5,0]"), ("empty", null), ("frame", "[0,0,1,0,1,0,1,1,1,1,0,0]")], Values(types, "name", "edges"));
+        Assert.Equal([("plain", null), ("triangle", "\"path\""), ("empty", "\"path\""), ("frame", "\"path\"")], Values(types, "name", "outline"));
+        Assert.Equal([("plain", "\"rectangle\""), ("triangle", "\"path\""), ("empty", "\"path\""), ("frame", "\"path\"")], Values(types, "name", "shape"));
+        Assert.Equal([("folded", null), ("open", "\"path\""), ("t", "\"path\"")], Values(boxes, "id", "outline").Order());
+        Assert.DoesNotContain(Values(boxes, "id", "edges"), static x => x.Value is not null);
+
+        static IEnumerable<(string? Name, string? Value)> Values(JsonElement list, string name, string property) =>
+            list.EnumerateArray().Select(x => (x.GetProperty(name).GetString(), x.TryGetProperty(property, out var value) ? value.GetRawText() : null));
+    }
+
     private static string PaletteShape(string type) => $".mussel-diagram-palette-item[data-mussel-type='{type}'] .mussel-diagram-palette-shape";
 
     private static Diagram CreateDiagram()

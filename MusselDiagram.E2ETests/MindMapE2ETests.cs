@@ -124,6 +124,7 @@ public sealed class MindMapE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var market = view.Locator(".mussel-diagram-badge-set[data-for='market'] .mussel-diagram-badge text");
         await Expect(launch).ToHaveTextAsync("期待値 358 万円");
         await Expect(market).ToHaveTextAsync("期待値 658 万円");
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='market']")).ToHaveAttributeAsync("data-fit", "32 32");
         await Expect(view.Locator("g.mussel-diagram-link[data-id='launch-market']")).ToHaveAttributeAsync("style", new Regex("--mussel-diagram-override-stroke-width: 3;"));
         await Expect(view.Locator("g.mussel-diagram-link[data-id='launch-stay']")).ToHaveAttributeAsync("style", new Regex("--mussel-diagram-override-opacity: 0.35;"));
         await Expect(view.Locator("g.mussel-diagram-node.mussel-diagram-warning")).ToHaveCountAsync(0);

@@ -42,7 +42,7 @@ public static class LargeDiagram
         [
             new DiagramGroupType { Name = "network", DisplayName = "社内ネットワーク", Look = new DiagramLook { Icon = $"{Prefix}:network", Stroke = "var(--example-node-stroke)" } },
             new DiagramGroupType { Name = "area", DisplayName = "地域", Look = new DiagramLook { Stroke = "#0EA5E9" } },
-            new DiagramGroupType { Name = "site", DisplayName = "拠点", Look = new DiagramLook { Stroke = "#6366F1" } },
+            new DiagramGroupType { Name = "site", DisplayName = "拠点", Look = new DiagramLook { Stroke = "#6366F1" }, Collapsible = true },
             new DiagramGroupType { Name = "building", DisplayName = "建屋", Look = new DiagramLook { Stroke = "#64748B", Dash = DiagramDash.Dashed } },
             new DiagramGroupType { Name = "floor", DisplayName = "フロア", Look = new DiagramLook { Stroke = "#16A34A", Fill = "rgba(22, 163, 74, 0.06)", Dash = DiagramDash.Dashed } },
             new DiagramGroupType { Name = "section", DisplayName = "部署", Look = new DiagramLook { Stroke = "#F59E0B", Fill = "rgba(245, 158, 11, 0.06)" } }

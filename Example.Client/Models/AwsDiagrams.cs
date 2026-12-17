@@ -1,10 +1,15 @@
 namespace Example.Client.Models;
 
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 
-public static class AwsDiagrams
+public static partial class AwsDiagrams
 {
     public const string Prefix = "aws";
+
+    public const string ResourceType = "aws-resource";
+
+    public const string ResourceSlot = "type";
 
     private const double LineWidth = 1.67;
 
@@ -42,9 +47,9 @@ public static class AwsDiagrams
         new("availability-zone", "Availability Zone", "#00A4A6", DiagramDash.Dashed, CenterName, []),
         new("security-group", "Security group", "#DD344C", DiagramDash.Solid, LeftName, []),
         new("auto-scaling-group", "Auto Scaling group", "#ED7100", DiagramDash.Dashed, CenterHeader, ["Auto-Scaling-group"]),
-        new("vpc", "Virtual private cloud (VPC)", "#8C4FFF", DiagramDash.Solid, IconHeader, ["Virtual-private-cloud-VPC", "VPC"]),
-        new("private-subnet", "Private subnet", "#00A4A6", DiagramDash.Solid, IconHeader, ["Private-subnet"]),
-        new("public-subnet", "Public subnet", "#7AA116", DiagramDash.Solid, IconHeader, ["Public-subnet"]),
+        new("vpc", "Virtual private cloud (VPC)", "#8C4FFF", DiagramDash.Solid, IconHeader, ["Virtual-private-cloud-VPC", "VPC"], true),
+        new("private-subnet", "Private subnet", "#00A4A6", DiagramDash.Solid, IconHeader, ["Private-subnet"], true),
+        new("public-subnet", "Public subnet", "#7AA116", DiagramDash.Solid, IconHeader, ["Public-subnet"], true),
         new("server-contents", "Server contents", "#7D8998", DiagramDash.Solid, IconHeader, ["Server-contents"]),
         new("corporate-data-center", "Corporate data center", "#7D8998", DiagramDash.Solid, IconHeader, ["Corporate-data-center"]),
         new("ec2-instance-contents", "EC2 instance contents", "#ED7100", DiagramDash.Solid, IconHeader, ["EC2-instance-contents"]),
@@ -127,6 +132,14 @@ public static class AwsDiagrams
             Look = new DiagramLook { Fill = "var(--mussel-diagram-background)", Stroke = "none" },
             Attachable = true
         };
+        var general = service with
+        {
+            Name = ResourceType,
+            DisplayName = "Resource",
+            Look = new DiagramLook(),
+            Slots = [.. service.Slots, new DiagramLabelSlot { Name = ResourceSlot, MaxLines = 5, Format = new DiagramTextFormat { FontSize = 11 } }],
+            InPalette = false
+        };
         var iconTypes = icons is null
             ? []
             : DiagramIconImport.CreateNodeTypes(icons, service, static x => x.Id.StartsWith("Arch_", StringComparison.Ordinal))
@@ -146,14 +159,15 @@ public static class AwsDiagrams
             ],
             Padding = new DiagramThickness(20, 50, 20, 30),
             AllowedParents = Parents.TryGetValue(x.Name, out var parents) ? parents : null,
-            TopLevel = !Parents.ContainsKey(x.Name)
+            TopLevel = !Parents.ContainsKey(x.Name),
+            Collapsible = x.Collapsible
         }).ToList();
         groups.Add(groups.Single(static x => x.Name == "aws-availability-zone") with { Name = "aws-availability-zone-overlay", DisplayName = "Availability Zone (across)", Kind = DiagramGroupKind.Overlay, AllowedParents = null, TopLevel = true });
         var scaling = groups.FindIndex(static x => x.Name == "aws-auto-scaling-group");
         groups[scaling] = groups[scaling] with { Kind = DiagramGroupKind.Overlay };
         return new DiagramSchema
         {
-            NodeTypes = [.. Callouts, .. iconTypes],
+            NodeTypes = [.. Callouts, general, .. iconTypes],
             GroupTypes = [.. groups],
             LinkTypes =
             [
@@ -247,6 +261,30 @@ public static class AwsDiagrams
     public static int CountUsing(DiagramSnapshot snapshot, ImmutableArray<string> references) =>
         snapshot.Nodes.Count(x => references.Contains(x.Type, StringComparer.Ordinal));
 
+    public static DiagramNodeType FindResourceType(DiagramSchema schema, string resource) =>
+        FindByWords(schema.NodeTypes, resource) ?? schema.NodeTypes.First(static x => x.Name == ResourceType);
+
+    public static string ShortName(string resource) =>
+        resource.Split("::") is [_, var service, var kind] ? $"{WordStart().Replace(service, " ")}\n{WordStart().Replace(kind, " ")}" : resource;
+
+    private static DiagramNodeType? FindByWords(ImmutableArray<DiagramNodeType> types, string resource)
+    {
+        if (resource.Split("::") is not [_, var service, var kind])
+        {
+            return null;
+        }
+
+        var name = service.EndsWith("V2", StringComparison.OrdinalIgnoreCase) ? service[..^2] : service;
+        return types.Where(x => x.Name.StartsWith($"{Prefix}:Res_", StringComparison.Ordinal) && String.Equals(x.Name.Split('_')[^1].Replace("-", string.Empty, StringComparison.Ordinal), kind, StringComparison.OrdinalIgnoreCase)).MaxBy(x => HasWords(x.Name, name))
+            ?? types.Where(x => x.Name.StartsWith($"{Prefix}:Arch_", StringComparison.Ordinal) && HasWords(x.Name, name)).MinBy(static x => x.Name.Length);
+    }
+
+    private static bool HasWords(string name, string text)
+    {
+        var words = name.Split('-', '_', ':');
+        return Enumerable.Range(0, words.Length).Any(i => Enumerable.Range(i + 1, words.Length - i).Any(j => String.Equals(String.Concat(words[i..j]), text, StringComparison.OrdinalIgnoreCase)));
+    }
+
     private static DiagramIconInfo? MapStem(string[] segments, string stem)
     {
         if (stem.StartsWith("Arch_", StringComparison.Ordinal) && stem.EndsWith("_64", StringComparison.Ordinal))
@@ -304,6 +342,9 @@ public static class AwsDiagrams
         return icon is null ? null : $"{Prefix}:{icon.Id}";
     }
 
+    [GeneratedRegex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")]
+    private static partial Regex WordStart();
+
     private static string Words(string name) => name.Replace('-', ' ').Replace('_', ' ');
 
     private static string? FolderCategory(string[] segments, string prefix) =>
@@ -328,5 +369,5 @@ public static class AwsDiagrams
     private static DiagramLink Link(string id, string source, string target, string type) =>
         new() { Id = id, Type = type, Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) };
 
-    private sealed record GroupStyle(string Name, string DisplayName, string Color, DiagramDash Dash, DiagramGroupHeader Header, string[] Icons);
+    private sealed record GroupStyle(string Name, string DisplayName, string Color, DiagramDash Dash, DiagramGroupHeader Header, string[] Icons, bool Collapsible = false);
 }

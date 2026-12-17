@@ -240,11 +240,11 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
     {
         opened = await app.OpenAsync(string.Empty, mode);
         var hit = opened.View.Locator("g.mussel-diagram-link[data-id='pin-star1'] > path.mussel-diagram-link-hit");
-        await ClickAsync(200, 170);
+        await ClickAsync(200, 180);
         var handle = opened.View.Locator(".mussel-diagram-overlay [data-end='target'][data-id='pin-star1']");
         await Expect(handle).ToHaveCountAsync(1);
 
-        await DragAsync(226, 170, 374, 60, false, null);
+        await DragAsync(226, 180, 374, 50, false, null);
 
         await Expect(hit).ToHaveAttributeAsync("d", new Regex("L576,230$"));
     }

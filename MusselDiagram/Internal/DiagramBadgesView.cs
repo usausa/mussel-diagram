@@ -39,9 +39,10 @@ internal sealed class DiagramBadgesView : ComponentBase
         builder.AddAttribute(2, "data-for", Element.Id);
         if (Element is DiagramBox box)
         {
-            builder.AddAttribute(3, "transform", Svg.Translate(box.Bounds.X, box.Bounds.Y));
-            builder.AddAttribute(4, "data-w", Svg.Number(box.Bounds.Width));
-            builder.AddAttribute(5, "data-h", Svg.Number(box.Bounds.Height));
+            var bounds = Context.Index.ShownBounds(box);
+            builder.AddAttribute(3, "transform", Svg.Translate(bounds.X, bounds.Y));
+            builder.AddAttribute(4, "data-w", Svg.Number(bounds.Width));
+            builder.AddAttribute(5, "data-h", Svg.Number(bounds.Height));
         }
         else if (Element is DiagramLink link)
         {

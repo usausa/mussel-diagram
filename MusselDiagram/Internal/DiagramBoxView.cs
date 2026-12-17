@@ -49,16 +49,17 @@ internal sealed class DiagramBoxView : ComponentBase
         var box = Box;
         var type = Context.Index.FindBoxType(box);
         var look = type is null ? null : Context.Index.LookOf(type);
-        var width = box.Bounds.Width;
-        var height = box.Bounds.Height;
+        var bounds = Context.Index.ShownBounds(box);
+        var width = bounds.Width;
+        var height = bounds.Height;
         var isGroup = box is DiagramGroup;
         var template = (box is DiagramNode) && (type is not null) ? Templates.Find(box.Type) : null;
 
         builder.OpenElement(0, "g");
-        builder.AddAttribute(1, "class", ClassOf(box, type, Look, ScriptTables.PermissionsOf(box, Context.Index)));
+        builder.AddAttribute(1, "class", ClassOf(box, type, Look, Context.Index));
         builder.AddAttribute(2, "data-id", box.Id);
         builder.AddAttribute(3, "data-type", box.Type);
-        builder.AddAttribute(4, "transform", Svg.Translate(box.Bounds.X, box.Bounds.Y));
+        builder.AddAttribute(4, "transform", Svg.Translate(bounds.X, bounds.Y));
         if (StyleOf(look, box.Look, Look?.Style) is { } style)
         {
             builder.AddAttribute(5, "style", style);
@@ -88,12 +89,20 @@ internal sealed class DiagramBoxView : ComponentBase
             builder.AddComponentParameter(72, nameof(DiagramTemplateView.Version), Templates.Version);
             builder.CloseComponent();
             AddPorts(builder, box, width, height);
-            AddCollapse(builder, width, height);
+            AddCollapse(builder);
             builder.CloseElement();
             return;
         }
 
-        AddShape(builder, look?.Shape ?? DiagramShape.Rectangle, look?.Path, width, height);
+        AddShape(builder, Context.Index.ShapeOf(box), look?.Path, width, height);
+        if ((Collapse is { Side: null, Collapsed: false } button) && (type is DiagramGroupType { FillHitTest: false }))
+        {
+            builder.OpenElement(19, "rect");
+            builder.AddAttribute(114, "class", "mussel-diagram-group-hit");
+            builder.AddAttribute(115, "width", Svg.Number(width));
+            builder.AddAttribute(116, "height", Svg.Number(button.Center.Y * 2));
+            builder.CloseElement();
+        }
 
         var header = (type as DiagramGroupType)?.Header;
         var form = header?.Form ?? DiagramHeaderForm.TopLeft;
@@ -174,23 +183,23 @@ internal sealed class DiagramBoxView : ComponentBase
             }
 
             builder.AddAttribute(53, "data-keep", label.KeepWithNext);
+            builder.AddAttribute(54, "data-size", label.Size);
 
             builder.CloseElement();
         }
 
         AddPorts(builder, box, width, height);
-        AddCollapse(builder, width, height);
+        AddCollapse(builder);
         builder.CloseElement();
     }
 
-    private void AddCollapse(RenderTreeBuilder builder, double width, double height)
+    private void AddCollapse(RenderTreeBuilder builder)
     {
         if (Collapse is not { } button)
         {
             return;
         }
 
-        var center = button.CenterIn(width, height);
         builder.OpenElement(100, "g");
         builder.AddAttribute(101, "class", "mussel-diagram-collapse");
         builder.AddAttribute(102, "data-side", button.Side switch
@@ -198,14 +207,15 @@ internal sealed class DiagramBoxView : ComponentBase
             DiagramSide.Left => "left",
             DiagramSide.Right => "right",
             DiagramSide.Top => "top",
-            _ => "bottom"
+            DiagramSide.Bottom => "bottom",
+            _ => null
         });
         if (button.Collapsed)
         {
             builder.AddAttribute(103, "data-collapsed", string.Empty);
         }
 
-        builder.AddAttribute(104, "transform", Svg.Translate(center.X, center.Y));
+        builder.AddAttribute(104, "transform", Svg.Translate(button.Center.X, button.Center.Y));
         builder.OpenElement(105, "circle");
         builder.AddAttribute(106, "r", Svg.Number(CollapseButton.Radius));
         builder.CloseElement();
@@ -302,8 +312,9 @@ internal sealed class DiagramBoxView : ComponentBase
         }
     }
 
-    private static string ClassOf(DiagramBox box, DiagramBoxType? type, ElementLook? look, DiagramPermissions permissions)
+    private static string ClassOf(DiagramBox box, DiagramBoxType? type, ElementLook? look, SchemaIndex index)
     {
+        var permissions = ScriptTables.PermissionsOf(box, index);
         var builder = new StringBuilder(box is DiagramGroup ? "mussel-diagram-group" : "mussel-diagram-node");
         if (type is null)
         {
@@ -315,7 +326,7 @@ internal sealed class DiagramBoxView : ComponentBase
             builder.Append(" mussel-diagram-locked");
         }
 
-        if (type is DiagramGroupType { FillHitTest: true })
+        if ((type is DiagramGroupType { FillHitTest: true }) || index.IsFolded(box))
         {
             builder.Append(" mussel-diagram-fill-hit");
         }

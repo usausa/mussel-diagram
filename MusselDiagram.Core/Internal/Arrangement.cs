@@ -20,14 +20,14 @@ internal static class Arrangement
             return [];
         }
 
-        var left = targets.Min(static x => x.Bounds.X);
-        var top = targets.Min(static x => x.Bounds.Y);
-        var right = targets.Max(static x => x.Bounds.Right);
-        var bottom = targets.Max(static x => x.Bounds.Bottom);
+        var left = targets.Min(x => index.ShownBounds(x).X);
+        var top = targets.Min(x => index.ShownBounds(x).Y);
+        var right = targets.Max(x => index.ShownBounds(x).Right);
+        var bottom = targets.Max(x => index.ShownBounds(x).Bottom);
         var result = new List<(string Id, DiagramPoint Offset)>();
         foreach (var box in targets)
         {
-            var bounds = box.Bounds;
+            var bounds = index.ShownBounds(box);
             var offset = edge switch
             {
                 AlignEdge.Left => new DiagramPoint(left - bounds.X, 0),
@@ -51,17 +51,19 @@ internal static class Arrangement
             return [];
         }
 
-        var sorted = targets.OrderBy(x => Center(x, horizontal)).ToList();
-        var first = Center(sorted[0], horizontal);
-        var last = Center(sorted[^1], horizontal);
+        var sorted = targets.OrderBy(Center).ToList();
+        var first = Center(sorted[0]);
+        var last = Center(sorted[^1]);
         var result = new List<(string Id, DiagramPoint Offset)> { (sorted[0].Id, default) };
         for (var i = 1; i < sorted.Count - 1; i++)
         {
-            var delta = first + ((last - first) * i / (sorted.Count - 1)) - Center(sorted[i], horizontal);
+            var delta = first + ((last - first) * i / (sorted.Count - 1)) - Center(sorted[i]);
             Add(result, snapshot, sorted[i], horizontal ? new DiagramPoint(delta, 0) : new DiagramPoint(0, delta), index);
         }
 
         return Moving(result);
+
+        double Center(DiagramBox box) => horizontal ? index.ShownBounds(box).Center.X : index.ShownBounds(box).Center.Y;
     }
 
     public static int Arrangeable(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection)
@@ -85,14 +87,12 @@ internal static class Arrangement
         return [.. targets.Where((_, i) => !carried[i])];
     }
 
-    private static double Center(DiagramBox box, bool horizontal) => horizontal ? box.Bounds.Center.X : box.Bounds.Center.Y;
-
     private static void Add(List<(string Id, DiagramPoint Offset)> result, DiagramSnapshot snapshot, DiagramBox box, DiagramPoint offset, SchemaIndex index)
     {
         offset = StayRules.LimitAxis(index.FindBoxType(box), offset);
         if (StayRules.Frame(snapshot, index, box) is { } frame)
         {
-            offset = StayRules.Clamp(frame, box.Bounds, offset);
+            offset = StayRules.Clamp(frame, index.ShownBounds(box), offset);
         }
 
         result.Add((box.Id, ElementPermissions.Allows(box, index, DiagramPermissions.Move) ? offset : default));

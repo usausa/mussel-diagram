@@ -26,7 +26,7 @@ public sealed class MusselDiagramViewTests : BunitContext
             }
         ],
         GroupTypes = [new DiagramGroupType { Name = "vpc", Look = new DiagramLook { Dash = DiagramDash.Dashed } }],
-        LinkTypes = [new DiagramLinkType { Name = "flow", SourceMarker = DiagramMarker.Circle }],
+        LinkTypes = [new DiagramLinkType { Name = "flow", SourceMarker = DiagramMarker.Circle }, new DiagramLinkType { Name = "line", Form = DiagramLineForm.Straight }],
         IconSets = [new DiagramIconSet { Prefix = "test", Icons = [new DiagramIcon { Id = "gear", Body = "<circle cx=\"12\" cy=\"12\" r=\"8\" />" }] }]
     };
 
@@ -490,26 +490,35 @@ public sealed class MusselDiagramViewTests : BunitContext
         Assert.Equal(["ab"], snapshot.Links.Select(static x => x.Id));
     }
 
-    [Fact]
-    public async Task AnExportWaitsForTheRoutesStillBeingComputed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnExportWaitsForTheRoutesStillBeingComputed(bool whileMeasuring)
     {
         var controller = module.SetupModule("attach", static _ => true);
+        var fitted = controller.SetupVoid("whenFitted");
         controller.Setup<string>("exportDiagram", static _ => true).SetResult(EmptyExport);
         var router = new HeldRouter();
         var diagram = new Diagram(Schema with { Router = router });
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
-        await cut.InvokeAsync(() =>
+        if (!whileMeasuring)
         {
-            diagram.Add(new DiagramNode { Id = "a", Type = "service", Bounds = new DiagramRect(0, 0, 80, 40) });
-            diagram.Add(new DiagramNode { Id = "b", Type = "service", Bounds = new DiagramRect(300, 0, 80, 40) });
-            diagram.Connect(new DiagramLink { Id = "ab", Type = "flow", Source = new DiagramLinkEnd("a", "out"), Target = new DiagramLinkEnd("b", "in") });
-        });
+            await cut.InvokeAsync(AddLink);
+        }
+
         Task<DiagramExportResult>? export = null;
 
         await cut.InvokeAsync(() =>
         {
             export = cut.Instance.ExportSvgAsync();
         });
+        if (whileMeasuring)
+        {
+            await cut.WaitForAssertionAsync(() => controller.VerifyInvoke("whenFitted"));
+            await cut.InvokeAsync(AddLink);
+        }
+
+        await cut.InvokeAsync(fitted.SetVoidResult);
         await Task.Delay(300, Xunit.TestContext.Current.CancellationToken);
         var early = controller.Invocations["exportDiagram"].Count;
         await cut.InvokeAsync(router.Answer);
@@ -518,6 +527,37 @@ public sealed class MusselDiagramViewTests : BunitContext
         Assert.Equal(0, early);
         Assert.Single(controller.Invocations["exportDiagram"]);
         Assert.Equal(DiagramRouteState.Routed, ((DiagramLink)diagram.Find("ab")!).RouteState);
+
+        void AddLink()
+        {
+            diagram.Add(new DiagramNode { Id = "a", Type = "service", Bounds = new DiagramRect(0, 0, 80, 40) });
+            diagram.Add(new DiagramNode { Id = "b", Type = "service", Bounds = new DiagramRect(300, 0, 80, 40) });
+            diagram.Connect(new DiagramLink { Id = "ab", Type = "flow", Source = new DiagramLinkEnd("a", "out"), Target = new DiagramLinkEnd("b", "in") });
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALinkThatChangesTogetherWithItsRouteIsSentToTheScript(bool locked)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var diagram = CreateDiagram();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        await cut.InvokeAsync(() =>
+        {
+            using (diagram.BeginUpdate())
+            {
+                diagram.Move(["b"], new DiagramPoint(0, 100));
+                var link = (DiagramLink)diagram.Find("ab")!;
+                diagram.Replace(locked ? link with { Locked = true } : link with { Type = "line" });
+            }
+        });
+
+        var changes = (JsonElement)Assert.Single(controller.Invocations["applyChanges"]).Arguments[0]!;
+        var sent = Assert.Single(changes.GetProperty("links").EnumerateArray());
+        Assert.Equal((locked ? "orthogonal" : "straight", !locked), (sent.GetProperty("form").GetString(), sent.GetProperty("connectable").GetBoolean()));
     }
 
     [Fact]

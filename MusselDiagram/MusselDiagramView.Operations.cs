@@ -102,16 +102,7 @@ public sealed partial class MusselDiagramView
                     reason = (ids.Length == 1) && (Snapshot.GetLinks(ids[0]).Length == 0) ? CheckSplit(splitLinkId, startVersion) : Reason(DiagramReasonKind.Changed);
                 }
 
-                split = splits && (reason is null)
-                    ? SpliceOf(ids[0], splitLinkId, editor =>
-                    {
-                        editor.Move(ids, offset);
-                        if (reparent)
-                        {
-                            editor.SetParent(ids, parentId);
-                        }
-                    })
-                    : null;
+                split = splits && (reason is null) ? SpliceOf(ids[0], splitLinkId, Move) : null;
                 return reason;
             },
             async () =>
@@ -122,43 +113,34 @@ public sealed partial class MusselDiagramView
             },
             () =>
             {
-                using (Diagram.BeginUpdate(null, DiagramChangeOrigin.User))
+                var before = Snapshot;
+                Diagram.Write(null, DiagramChangeOrigin.User, editor =>
                 {
                     if (placed is not null)
                     {
-                        Diagram.Replace(placed);
+                        editor.Replace(placed);
                         return;
                     }
 
+                    Move(editor);
                     if (movers is not null)
                     {
-                        var before = Snapshot;
-                        Diagram.Write(null, DiagramChangeOrigin.User, editor =>
-                        {
-                            editor.Move(ids, offset);
-                            if (reparent)
-                            {
-                                editor.SetParent(ids, parentId);
-                            }
-
-                            TreeEdits.Reparent(editor, before, Diagram.Index, movers, targetId!);
-                        });
-                        return;
+                        TreeEdits.Reparent(editor, before, Diagram.Index, movers, targetId!);
                     }
 
-                    Diagram.Move(ids, offset);
-                    if (reparent)
-                    {
-                        Diagram.SetParent(ids, parentId);
-                    }
-
-                    if (split is { } splice)
-                    {
-                        ApplySplice(splice);
-                    }
-                }
+                    ApplySplice(editor, split);
+                });
             },
             snapshot => Moved.InvokeAsync(new DiagramMovedEventArgs(ids, offset, reparent, reparent ? parentId : null, targetId, snapshot)));
+
+        void Move(SnapshotEditor editor)
+        {
+            editor.Move(ids, offset);
+            if (reparent)
+            {
+                editor.SetParent(ids, parentId);
+            }
+        }
     }
 
     internal async Task<ScriptCommitResult> CommitDuplicateAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
@@ -304,14 +286,11 @@ public sealed partial class MusselDiagramView
                 await Connecting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () =>
+            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
             {
-                using (Diagram.BeginUpdate(null, DiagramChangeOrigin.User))
-                {
-                    Diagram.Add(element!);
-                    Diagram.Connect(NewLink(linkId, from, target, linkType));
-                }
-            },
+                editor.Add(element!);
+                editor.Add(NewLink(linkId, from, target, linkType));
+            }),
             async snapshot =>
             {
                 await UseTypeAsync(type).ConfigureAwait(true);
@@ -578,7 +557,7 @@ public sealed partial class MusselDiagramView
         var line = LinkLabelLayout.Polyline(link.Route, LinkRouting.FormOf(type, link.Look));
         var (point, _) = LinkLabelLayout.PointAlong(line, at, Math.Max(position.Along, 0), Math.Clamp(position.Along, 0, 1));
         var center = new DiagramPoint(point.X + position.Offset.X, point.Y + position.Offset.Y);
-        return Snapshot.Nodes.Any(node => (center.X >= node.Bounds.X) && (center.X <= node.Bounds.Right) && (center.Y >= node.Bounds.Y) && (center.Y <= node.Bounds.Bottom)) ? Reason(DiagramReasonKind.Nesting) : null;
+        return Snapshot.Nodes.Any(node => !IsHidden(node.Id) && (center.X >= node.Bounds.X) && (center.X <= node.Bounds.Right) && (center.Y >= node.Bounds.Y) && (center.Y <= node.Bounds.Bottom)) ? Reason(DiagramReasonKind.Nesting) : null;
     }
 
     private DiagramReason? CheckConnect(DiagramLinkEnd source, DiagramLinkEnd target, string linkType)
@@ -592,7 +571,7 @@ public sealed partial class MusselDiagramView
     }
 
     private bool CanBeParent(string? parentId) =>
-        (parentId is null) || ((Snapshot.Find(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree, Locked: false } parent) && (Diagram.Index.FindBoxType(parent) is not null));
+        (parentId is null) || ((Snapshot.Find(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree, Locked: false } parent) && (Diagram.Index.FindBoxType(parent) is not null) && !Diagram.Index.IsFolded(parent) && !IsHidden(parentId));
 
     private DiagramReason? CheckReconnect(string linkId, DiagramLinkEndSide side, DiagramLinkEnd end, long startVersion, out DiagramLink? current)
     {

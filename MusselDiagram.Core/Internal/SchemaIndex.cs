@@ -7,6 +7,8 @@ using System.Text.Json.Serialization.Metadata;
 
 internal sealed class SchemaIndex
 {
+    private const double MinBandHeight = 24;
+
     private static readonly ConditionalWeakTable<DiagramSchema, SchemaIndex> Cache = [];
 
     private static readonly ConcurrentDictionary<Type, JsonTypeInfo> KnownDataTypes = new();
@@ -27,6 +29,8 @@ internal sealed class SchemaIndex
 
     private readonly Dictionary<DiagramBoxType, ImmutableArray<PortPlacement>> typePorts = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<DiagramBoxType, ImmutableArray<OutlineEdge>> outlines = new(ReferenceEqualityComparer.Instance);
+
     private readonly ConditionalWeakTable<DiagramBox, StrongBox<ImmutableArray<PortPlacement>>> elementPorts = [];
 
     private SchemaIndex(DiagramSchema schema)
@@ -42,6 +46,7 @@ internal sealed class SchemaIndex
             nodeTypes.TryAdd(type.Name, type);
             typePorts.TryAdd(type, LinkRouting.Place(type.Ports, type));
             AddLook(type.Look);
+            AddOutline(type);
             Register(type);
         }
 
@@ -50,6 +55,7 @@ internal sealed class SchemaIndex
             groupTypes.TryAdd(type.Name, type);
             typePorts.TryAdd(type, LinkRouting.Place(type.Ports, type));
             AddLook(type.Look);
+            AddOutline(type);
             Register(type);
         }
 
@@ -61,6 +67,7 @@ internal sealed class SchemaIndex
         }
 
         HasTreeLinks = linkTypes.Values.Any(static x => x.Tree);
+        HasCollapsibleGroups = groupTypes.Values.Any(static x => AsCollapsible(x) is not null);
 
         foreach (var type in schema.SharedItemTypes)
         {
@@ -81,11 +88,19 @@ internal sealed class SchemaIndex
 
     public bool HasTreeLinks { get; }
 
+    public bool HasCollapsibleGroups { get; }
+
+    public bool CanHide => HasTreeLinks || HasCollapsibleGroups;
+
     public IEnumerable<DiagramBoxType> BoxTypes => nodeTypes.Values.Cast<DiagramBoxType>().Concat(groupTypes.Values);
 
     public IEnumerable<DiagramSharedItemType> SharedItemTypes => sharedItemTypes.Values;
 
     public static SchemaIndex For(DiagramSchema schema) => Cache.GetValue(schema, static x => new SchemaIndex(x));
+
+    public static DiagramGroupType? AsCollapsible(DiagramBoxType? type) => type is DiagramGroupType { Kind: DiagramGroupKind.Tree, Collapsible: true } group ? group : null;
+
+    public static double BandHeight(DiagramGroupType type, double height) => Math.Min(height, Math.Max(type.Padding.Top, MinBandHeight));
 
     public static JsonTypeInfo? FindDataType(Type type) => KnownDataTypes.GetValueOrDefault(type);
 
@@ -116,6 +131,21 @@ internal sealed class SchemaIndex
 
     public DiagramLook LookOf(DiagramLinkType type) => Resolve(type.Look);
 
+    public IDiagramTreeLayout? TreeArrangementOf(DiagramBox box) => box is DiagramNode { Attachment: null } ? (FindBoxType(box) as DiagramNodeType)?.TreeArrangement : null;
+
+    public DiagramGroupType? CollapsibleTypeOf(DiagramBox box) => AsCollapsible(FindBoxType(box));
+
+    public bool IsFolded(DiagramBox box) => box.Collapsed && (CollapsibleTypeOf(box) is not null);
+
+    public DiagramRect ShownBounds(DiagramBox box) =>
+        box.Collapsed && (CollapsibleTypeOf(box) is { } type) ? box.Bounds with { Height = BandHeight(type, box.Bounds.Height) } : box.Bounds;
+
+    public DiagramShape ShapeOf(DiagramBox box) => (FindBoxType(box) is { } type) && !IsFolded(box) ? LookOf(type).Shape : DiagramShape.Rectangle;
+
+    public ImmutableArray<OutlineEdge> OutlineOf(DiagramBoxType type) => outlines.GetValueOrDefault(type, []);
+
+    public ImmutableArray<OutlineEdge> OutlineOf(DiagramBox box) => FindBoxType(box) is { } type ? OutlineOf(type) : [];
+
     public ImmutableArray<PortPlacement> PortsOf(DiagramBox box)
     {
         var type = FindBoxType(box);
@@ -124,15 +154,13 @@ internal sealed class SchemaIndex
             return [];
         }
 
-        if (type.GetPorts is null)
-        {
-            return typePorts.TryGetValue(type, out var placements) ? placements : [];
-        }
-
-        return elementPorts.GetOrAdd(
-            box,
-            static (x, t) => new StrongBox<ImmutableArray<PortPlacement>>(LinkRouting.Place(t.GetPorts?.Invoke(x) ?? [], t)),
-            type).Value;
+        var ports = type.GetPorts is not null
+            ? elementPorts.GetOrAdd(
+                box,
+                static (x, t) => new StrongBox<ImmutableArray<PortPlacement>>(LinkRouting.Place(t.GetPorts?.Invoke(x) ?? [], t)),
+                type).Value
+            : typePorts.GetValueOrDefault(type, []);
+        return IsFolded(box) ? InBand(ports, ShownBounds(box).Height) : ports;
     }
 
     public PortPlacement? FindPort(DiagramBox box, string? portId)
@@ -152,6 +180,13 @@ internal sealed class SchemaIndex
 
         return null;
     }
+
+    public ImmutableArray<LabelExtent> LabelsOf(DiagramBox box) => FindBoxType(box) is { } type ? OutsideLabels.Of(box, type) : [];
+
+    public LinkEndBox EndOf(DiagramBox box, string? portId) => new(ShownBounds(box), ShapeOf(box), OutlineOf(box), FindPort(box, portId), LabelsOf(box));
+
+    private static ImmutableArray<PortPlacement> InBand(ImmutableArray<PortPlacement> ports, double height) =>
+        ports.Any(x => x.Along > height) ? [.. ports.Select(x => x.Along > height ? x with { Along = height } : x)] : ports;
 
     private DiagramLook Resolve(DiagramLook look) => looks.GetValueOrDefault(look) ?? look;
 
@@ -179,6 +214,14 @@ internal sealed class SchemaIndex
             Dash = look.Dash != DiagramDash.Solid ? look.Dash : preset.Dash,
             Preset = name
         };
+    }
+
+    private void AddOutline(DiagramBoxType type)
+    {
+        if (LookOf(type) is { Shape: DiagramShape.Path, Path: { } path })
+        {
+            outlines.TryAdd(type, PathOutline.Read(path));
+        }
     }
 
     private static void Register(DiagramType type)

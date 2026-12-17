@@ -6,7 +6,7 @@ The behaviour is in the [specification](SPEC.md). Coordinates and sizes are in w
 
 ## 📋 MusselDiagramView
 
-The view component. `Diagram` is required, and other attributes such as `class` and `id` go to the root element. Templates go in the child content. The root gets `data-attached` once its script is attached and the calls made before are applied, and loses it when the script is disposed. The roots of `MusselDiagramPalette` and `MusselDiagramDragSource` get it once their scripts are attached, and lose it when their scripts are disposed.
+The view component. `Diagram` is required, and other attributes such as `class` and `id` go to the root element. Templates go in the child content. The root gets `data-attached` once its script is attached and the calls made before are applied, and loses it when the script is disposed. The roots of `MusselDiagramPalette`, `MusselDiagramMinimap` and `MusselDiagramDragSource` get it once their scripts are attached, and lose it when their scripts are disposed.
 
 | Name | Type | Default | Description |
 |---|---|---|---|
@@ -19,7 +19,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `BackgroundDragMode` | `DiagramBackgroundDragMode` | `BoxSelect` | What a left drag on the background does with a mouse or a pen: `BoxSelect`, `Pan` or `None`. Touch keeps its gestures |
 | `Tool` | `DiagramTool` | `Select` | `Pan` pans with a left drag or a one-finger drag from anywhere, and clicks neither select nor edit. `BackgroundDragMode` is then not used. `Connect` draws links by dragging from the body of an element |
 | `MinZoom`, `MaxZoom` | `double` | `0.05`, `8` | Zoom limits; `MinZoom` is greater than 0 |
-| `DetailZoom` | `double` | `0` | Below this zoom, labels, ports and badges are hidden (`mussel-diagram-low-detail`) |
+| `DetailZoom` | `double` | `0` | Below this zoom, labels, ports, badges and collapse buttons are hidden (`mussel-diagram-low-detail`) |
 | `PageSize` | `DiagramSize?` | `null` | Page frames from the origin that cover the nodes and groups. Only the frames in view are drawn, and only the outer frame when a page is under 4 px on screen. Exports, fitting and snapping ignore them |
 | `PanBounds` | `DiagramRect?` | `null` | The visible area stays inside this rectangle, which is centered when it is smaller than the view. Without a finite area, nothing is limited |
 | `Background` | `RenderFragment?` | `null` | SVG of the app in diagram coordinates, above the grid and under the page frames and groups. The pointer does not hit it, fitting ignores it, and exports include it |
@@ -119,6 +119,17 @@ Other attributes such as `class` and `id` go to the root element.
 | `View` | `MusselDiagramView?` | required | The view to place into; nothing is drawn while it is `null` |
 | `Categories` | `IReadOnlyList<string>?` | `null` | Shows only these categories |
 
+## 🗺️ MusselDiagramMinimap
+
+The whole diagram in small, with a frame around the visible area. The app gives it a place and a size with CSS, beside or over the view but not in its child content. Other attributes such as `class` and `style` go to the root element.  
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `View` | `MusselDiagramView?` | required | The view to show and move; nothing is drawn while it is `null` |
+
+Dragging the frame moves the view, pressing outside the frame centers the view there, and the wheel zooms about the center of the view. `PanEnabled`, `ZoomEnabled`, `MinZoom`, `MaxZoom` and `PanBounds` of the view apply, and the view raises `ViewportChanged`.  
+Nodes and groups are boxes in the colors of their `Look`, or of their type. Links are not drawn.  
+
 ## 🖐️ MusselDiagramDragSource
 
 Wraps HTML of the app so that a drag into a view starts from it. It does not name a view: the view under the pointer takes it. A view that does not register the type, is read-only, has `DropEnabled` off or awaits an answer shows the not-allowed cursor instead. Other attributes such as `class` and `id` go to the root element.  
@@ -179,11 +190,12 @@ The model. It works without a view. Writing is not thread-safe.
 | `Validate()` | The issues (`DiagramIssue`) of the current snapshot |
 | `Save(stream)`, `SaveAsync(stream)`, `ToJson()` | Writes the current snapshot as JSON |
 | `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. A stream may also be a PNG or SVG exported with `EmbedDiagram`. Throws `DiagramException` when the text is not a diagram, its version is missing, less than 1 or newer, or an image has no diagram or one over 64 MiB |
-| `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved`; routes the router gives later do not set it while nothing else changed |
+| `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved`; routes the router gives later and sizes the view measures do not set it |
 | `GetPorts(id)` | The ports of an element (`DiagramPort`) with their positions |
 | `GetLinkGeometry(id)` | `DiagramLinkGeometry`: `Points`, `SourcePoint`, `TargetPoint`, `SourceAngle` and `TargetAngle` (the direction each end marker points, in degrees: 0 right, 90 down), and `Path` (shortened at ends with markers, and rounded at bends by the corner radius) |
 
 Every writing method takes an optional `DiagramWriteOptions`: `Tag` (any object, given back in `Changed`) and `History` (`DiagramHistoryMode`: `Record`, `Skip` or `Merge`). `BeginUpdate` takes it too, and the outermost scope decides.  
+Inside a scope too, each call leaves a complete diagram: `Move` out of a manually sized group makes that group grow, even when `SetParent` follows. To carry elements into another group, call `SetParent(ids, null)`, `Move(ids, offset)` and `SetParent(ids, groupId)` in one scope.  
 A write that breaks the structure (duplicate IDs, missing ends, parents or members, a member listed twice, a cycle of parents, a group whose kind differs from its type or changes, an overlay group without members, data that is not the registered data type or `JsonElement`, boxes outside ±1e12, sizes that are not positive) throws `DiagramException` and leaves the snapshot as it was.  
 
 `DiagramChangedEventArgs`:  
@@ -191,10 +203,10 @@ A write that breaks the structure (duplicate IDs, missing ends, parents or membe
 | Name | Description |
 |---|---|
 | `Before`, `After` | The snapshots |
-| `Origin` | `DiagramChangeOrigin`: `User`, `Api`, `Undo`, `Redo` or `Load` |
+| `Origin` | `DiagramChangeOrigin`: `User`, `Api`, `Undo`, `Redo` or `Load`. Routes the router gives later and sizes the view measures, also right after it first shows the elements, come as `Api` |
 | `Tag` | The tag of the write, or `null` |
 | `Added`, `Deleted`, `Updated` | The element IDs; empty with `IsReset` |
-| `GetChanges(id)` | `DiagramChangeParts` flags of an updated element: `Position`, `Size`, `Ends`, `Parent`, `Members`, `Label`, `Data`, `Order`, `Route` and `Look`; `None` when only its icon, lock or permissions changed, or only the type of a node, a group or a shared item |
+| `GetChanges(id)` | `DiagramChangeParts` flags of an updated element: `Position`, `Size`, `Ends`, `Parent`, `Members`, `Label` (also for `LabelSizes`), `Data`, `Order`, `Route`, `Look` and `Collapsed`; `None` when only its icon, lock or permissions changed, or only the type of a node, a group or a shared item |
 | `IsReset` | Everything changed (loading) |
 
 `DiagramJson.Write(stream, snapshot, schema)`, `DiagramJson.Read(stream, schema)` (a `DiagramLoadResult` with `Snapshot` and `Issues`) and their `…Async` forms do the same without a `Diagram`. Where a `Diagram` computes routes later (in the browser, or where there is a synchronization context), `Read` does not ask the router of the app and computes the built-in routes for up to 20 ms, as loading a `Diagram` does, and the links left come back provisional until a `Diagram` made from the snapshot routes them; elsewhere it waits for every route.  
@@ -224,7 +236,7 @@ All elements are records, and an ID is created when none is given.
 | Type | Members |
 |---|---|
 | `DiagramElement` | The abstract base of the elements: `Id`, `Type`, `Data` |
-| `DiagramBox` | The abstract base of nodes and groups: `Bounds` (`DiagramRect`), `ParentId`, `Label`, `Texts`, `Icon`, `Look` (`DiagramBoxLook`), `Locked`, `Permissions`, `Collapsed` (hides what its tree links reach) |
+| `DiagramBox` | The abstract base of nodes and groups: `Bounds` (`DiagramRect`; the open size while collapsed), `ParentId`, `Label`, `Texts`, `LabelSizes` (`DiagramSize` by slot name: the labels outside the shape, as the view measured them), `Icon`, `Look` (`DiagramBoxLook`), `Locked`, `Permissions`, `Collapsed` (hides what its tree links reach, and the contents of a group of a `Collapsible` type) |
 | `DiagramNode` | A `DiagramBox` with `Attachment` (`DiagramAttachment?`: `Side` and `Ratio` from 0 to 1), its place on the frame of its parent tree group |
 | `DiagramGroup` | A `DiagramBox` with `Kind` (`DiagramGroupKind`: `Tree` or `Overlay`) and `MemberIds`. Overlay groups have no `Bounds` or `ParentId` of their own; their `Bounds` is computed |
 | `DiagramLink` | A `DiagramElement` with `Source`, `Target` (`DiagramLinkEnd` with `ElementId` and `PortId`), `Route` (`DiagramPoint` list), `RouteState` (`DiagramRouteState`: `Provisional`, `Routed` or `Failed`), `RouteError`, `Label`, `Texts`, `LabelPositions` (`DiagramLinkLabelPosition` by slot name: `Along`, a ratio of the length at `Middle` and the distance from the end at `Source` and `Target`, and `Offset`), `Look` (`DiagramLinkLook`), `Locked`, `Permissions` |
@@ -261,7 +273,7 @@ An immutable record.
 | `DiagramType` | The abstract base of the types: `Name`, `DisplayName`, `Description` (plain text for the tooltips of palette items and under the type picker), `Category`, `SearchWords`, `DataType` (`JsonTypeInfo?`), `DefaultData`, `GetReferences` (the shared item IDs in the data), `Permissions` (all by default) |
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `Sizing` (`DiagramSizing`: `Manual` or `Content`; a `Content` node takes the size of the text of its inside slots, and a `Content` group the size of its children), `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MoveAxis` (`DiagramMoveAxis`: `Both` (default), `Horizontal` or `Vertical`; a drag, align and distribute move its elements only along that axis, and a commit off the axis is refused with `Permission`), `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
 | `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent) and `TreeArrangement` (`IDiagramTreeLayout?`: `DiagramTreeLayout` or `DiagramMindMapLayout`; arranges the tree under its nodes in every change, see Layout) |
-| `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `FillHitTest`, `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
+| `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `FillHitTest`, `Collapsible` (`false`; its tree groups collapse to their header band with a button in it), `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
 | `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `CornerRadius` (0, rounds the bends of polylines), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `Tree` (`false`; its links are tree links from the parent (source) to the child (target), and moving an element moves what its tree links reach), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
 
@@ -299,7 +311,7 @@ An immutable record.
 
 `Diagram.ArrangeAsync(layout, groupId, options, cancellationToken)` places the elements and returns `DiagramArrangeResult` (`Outcome` and `Error`). `DiagramArrangeOutcome`: `Arranged`, `Changed` (the diagram changed while the layout ran, and nothing is applied), `Superseded` (a newer call took over) or `Failed` (`Error` from the layout, or a result the diagram does not accept). A canceled `cancellationToken` throws `OperationCanceledException`.  
 Without `layout`, it uses the `Arrangement` or `Layout` of the group type when `groupId` is given, then `DiagramSchema.Layout`, then `DiagramLayeredLayout`. With `groupId`, only the children of that tree group move; anything else throws `DiagramException`.  
-The result is one change (one undo), and keeps the top-left of what it places. A route in the result is kept when both ends match it; other links are routed again. Groups are placed from the inside out: their children first (by the `Layout` of their type when it has one), then the group takes the size of its children and padding (not under `MinSize`) and is placed as one node. Links across group frames count as links between the groups that contain their ends. Overlay groups follow their members, and nodes on a frame stay on it with their links counting as the group's. Locked elements are placed too.  
+The result is one change (one undo), and keeps the top-left of what it places. A route in the result is kept when both ends match it; other links are routed again. Groups are placed from the inside out: their children first (by the `Layout` of their type when it has one), then the group takes the size of its children and padding (not under `MinSize`) and is placed as one node. A collapsed group comes as a node of the size of its header band, and its contents move with it. Links across group frames count as links between the groups that contain their ends. Overlay groups follow their members, and nodes on a frame stay on it with their links counting as the group's. Locked elements are placed too.  
 The built-in layouts compute in slices so the view keeps responding, and snap node centers and group top-lefts to the grid.  
 
 | Type | Members |
@@ -311,7 +323,7 @@ The built-in layouts compute in slices so the view keeps responding, and snap no
 | `DiagramStackLayout` | Rows or columns: `Direction` (`DiagramStackDirection`: `Horizontal` or `Vertical`), `Wrap` (nodes in a line; 0 does not wrap), `Spacing` (20) and `Alignment` (`DiagramStackAlignment`: `Start`, `Center`, `End` or `Stretch`). The order follows the current positions |
 
 `DiagramNodeType.TreeArrangement` takes `DiagramTreeLayout` or `DiagramMindMapLayout` (`IDiagramTreeLayout`, which an app cannot implement). A node of that type without an incoming tree link is a root, and what its tree links reach is arranged again in every change to the tree, in the same undo step; the root keeps its position.  
-`DiagramGroupType.Arrangement` places the children of its groups again in every change that adds, deletes, moves or resizes them, so a child dragged to another place changes the order. With `Stretch`, the cross size of a line follows the child resized in the change, or else the largest child, and is not less than what a child group needs for its children or its `MinSize`.  
+`DiagramGroupType.Arrangement` places the children of its groups again in every change that adds, deletes, moves, resizes, collapses or expands them. Only moving changes the order: dragging a child past another does, and resizing or collapsing it does not. With `Stretch`, the cross size of a line follows the child resized in the change, or else the largest child, and is not less than its children need: a node sized by its text needs the size of the text, and a group that of its children and its `MinSize`.  
 `IDiagramLayout.ArrangeAsync(request, cancellationToken)` returns a `ValueTask<DiagramLayoutResult>`, so an app can add a layout.  
 `DiagramLayoutRequest`: `Nodes`, `Links` and `GridSize`. `DiagramLayoutNode`: `Id`, `Type`, `Bounds` (relative to the top-left of the parent, with outside labels), `IsGroup`, `Ports` (`DiagramLayoutPort`: `Id`, `Position` relative to the node and `Side`), `Children`, `Padding`, `MinSize` and `Layout` (of the group type). `DiagramLayoutLink`: `Id`, `Type`, `Source`, `SourcePort`, `Target`, `TargetPort` and `LabelSize`.  
 `DiagramLayoutResult`: `Positions` (top-left, relative to the parent) and `Sizes` by ID, `Routes` by link ID, or `Error`. Elements not in `Positions` keep their place in their parent.  
@@ -375,7 +387,7 @@ On links, badges line up at the middle of the route, after a label on the line t
 
 | Element | Fields |
 |---|---|
-| Node | `id`, `type`, `x`, `y`, `width`, `height`, `parent`, `attachment` (`side`: `top`, `right`, `bottom` or `left`, and `ratio`), `label`, `texts`, `icon`, `look`, `data`, `locked`, `permissions`, `collapsed` |
+| Node | `id`, `type`, `x`, `y`, `width`, `height`, `parent`, `attachment` (`side`: `top`, `right`, `bottom` or `left`, and `ratio`), `label`, `texts`, `labelSizes` (`width` and `height` by slot name), `icon`, `look`, `data`, `locked`, `permissions`, `collapsed` |
 | Group | The fields of a node except `attachment`, and `kind` (`tree` or `overlay`) and `members`. An overlay group has no `x`, `y`, `width`, `height` or `parent` |
 | Link | `id`, `type`, `source`, `target` (`element` and `port`), `route` (points as `[x, y]`, only when routed), `label`, `texts`, `labelPositions` (`along`, `x` and `y` by slot name), `look`, `data`, `locked`, `permissions` |
 | Shared item | `id`, `type`, `label`, `data` |
@@ -387,7 +399,7 @@ Fields without a value and default values are not written, except `kind`, `x`, `
 `ExportSvgAsync` and `ExportImageAsync` return a `DiagramExportResult`: `Content` (a `Stream` at its start that the app disposes, or `null` when nothing was exported), `Error` (a `DiagramReason` of the kind `TooLarge`) and `Issues` (`ImageNotEmbedded` for images that could not be embedded).  
 Until JS is attached to the view, and after the view is disposed, both throw `InvalidOperationException`. Once the view has `data-attached`, they work. An export still running when the view is disposed returns a result without `Content` and `Error`.  
 Both wait up to 5 seconds for links whose routes are still being computed; links still waiting after that are drawn with their simple routes.  
-Tooltips, classes and styles are not exported; `data-id` and `data-type` are kept. Colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS and in apps such as Word.  
+Tooltips, classes and styles are not exported; `data-id` and `data-type` are kept. Colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS and in apps such as Word. The language of the page goes in `xml:lang`, so a generic font such as `sans-serif` is the one of the page.  
 
 | `DiagramSvgExportOptions` | Default | Description |
 |---|---|---|
@@ -425,7 +437,7 @@ builder.Services.AddMusselDiagram(options => options.Cultures["ja"] = JapaneseTe
 
 ## 🎨 Theme
 
-Link `_content/MusselDiagram/MusselDiagram.css` in the page head. Colors come from CSS variables, which an app changes from any selector and in any file order. `mussel-dark` on a container, or on the view or the palette itself, switches to the dark values and to dark scrollbars (`color-scheme: dark`), the same class as the other Mussel libraries. A value an app sets on the element with `mussel-dark`, or on an element inside it, is used in both themes, so include `.mussel-dark` in the selector to change a dark value. A shared color set above that element, such as on `:root`, gives way to the dark values.  
+Link `_content/MusselDiagram/MusselDiagram.css` in the page head. Colors come from CSS variables, which an app changes from any selector and in any file order. `mussel-dark` on a container, or on the view, the palette or the minimap itself, switches to the dark values and to dark scrollbars (`color-scheme: dark`), the same class as the other Mussel libraries. A value an app sets on the element with `mussel-dark`, or on an element inside it, is used in both themes, so include `.mussel-dark` in the selector to change a dark value. A shared color set above that element, such as on `:root`, gives way to the dark values.  
 
 With forced colors (`@media (forced-colors: active)`), the style sheet replaces these colors and the colors of elements with system colors, declared `!important` in `:where`. To change them there, an app uses `!important` in the same media query.  
 
@@ -439,7 +451,7 @@ These are shared with the other Mussel libraries. Their light defaults follow th
 | `--mussel-critical` | Errors, as the default of `--mussel-diagram-error-color`, `--mussel-diagram-not-allowed-color` and `--mussel-diagram-badge-error` |
 | `--mussel-font-family` | Font family |
 
-These are for the diagram only. Set them on `.mussel-diagram` or on a `class` given to the view; the view declares them on its own element, so a value on a container does not reach it. Set the palette ones on `.mussel-diagram-palette` or on a `class` given to the palette.  
+These are for the diagram only. Set them on `.mussel-diagram` or on a `class` given to the view; the view declares them on its own element, so a value on a container does not reach it. Set the palette ones on `.mussel-diagram-palette` or on a `class` given to the palette, and the minimap ones on `.mussel-diagram-minimap` or on a `class` given to the minimap.  
 
 | Variable | Use |
 |---|---|
@@ -452,18 +464,20 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `--mussel-diagram-link-color`, `--mussel-diagram-link-width` | Links without their own look |
 | `--mussel-diagram-link-label-background` | Behind link labels on the line (the background of the view when unset) |
 | `--mussel-diagram-port-fill`, `--mussel-diagram-port-stroke` | Ports |
-| `--mussel-diagram-selection-color`, `--mussel-diagram-handle-fill` | The selection frame, highlighted links and handles. The selection color also draws the keyboard focus of the view, and the border of the search boxes of the type picker and the palette while they have the focus; the palette declares it too |
+| `--mussel-diagram-selection-color`, `--mussel-diagram-handle-fill` | The selection frame, highlighted links and handles. The selection color also draws the keyboard focus of the view, the border of the search boxes of the type picker and the palette while they have the focus, and the selected elements in the minimap; the palette and the minimap declare it too |
 | `--mussel-diagram-guide-color`, `--mussel-diagram-candidate-color`, `--mussel-diagram-drop-target-color`, `--mussel-diagram-not-allowed-color` | Guides, connection candidates, drop targets and places where an element cannot go |
 | `--mussel-diagram-pending-opacity` | Elements awaiting a commit |
 | `--mussel-diagram-error-color`, `--mussel-diagram-warning-color` | Elements with issues |
 | `--mussel-diagram-badge-default`, `--mussel-diagram-badge-info`, `--mussel-diagram-badge-success`, `--mussel-diagram-badge-warning`, `--mussel-diagram-badge-error`, `--mussel-diagram-badge-text` | Badge tones and their text |
 | `--mussel-diagram-palette-background`, `--mussel-diagram-palette-hover`, `--mussel-diagram-palette-shape-fill`, `--mussel-diagram-palette-shape-stroke` | The palette |
+| `--mussel-diagram-minimap-background`, `--mussel-diagram-minimap-node-fill`, `--mussel-diagram-minimap-node-stroke`, `--mussel-diagram-minimap-group-fill`, `--mussel-diagram-minimap-group-stroke` | The minimap, and its nodes and groups without their own colors |
+| `--mussel-diagram-minimap-frame-color`, `--mussel-diagram-minimap-cover-color` | The frame around the visible area in the minimap, and the cover outside it |
 
 | Class or attribute | Use |
 |---|---|
-| `mussel-diagram`, `mussel-diagram-palette`, `mussel-diagram-drag-source` | The roots of the view, the palette and the drag source |
-| `data-attached` | Set on the root of the view when JS is attached and the first view calls are applied, and on the roots of the palette and the drag source. The content of the view is hidden until then |
-| `mussel-diagram-sink` | The transparent input in the view that has its focus (`document.activeElement`) and becomes the text editor when typing starts. The root of the view has `tabindex="-1"` and takes the focus only on touch |
+| `mussel-diagram`, `mussel-diagram-palette`, `mussel-diagram-minimap`, `mussel-diagram-drag-source` | The roots of the view, the palette, the minimap and the drag source |
+| `data-attached` | Set on the root of the view when JS is attached and the first view calls are applied, and on the roots of the palette, the minimap and the drag source. The content of the view is hidden until then |
+| `mussel-diagram-sink` | The transparent input in the view that has its focus (`document.activeElement`) and becomes the text editor when typing starts. The root of the view has `tabindex="-1"` and takes the focus only on touch and pen |
 | `data-focus-ring` | Set on the root of the view while the keyboard focus ring shows |
 | `mussel-diagram-node`, `mussel-diagram-group`, `mussel-diagram-link`, `mussel-diagram-port`, and `data-type` | Elements and their type names |
 | `mussel-diagram-shape`, `mussel-diagram-link-line`, `mussel-diagram-icon`, `mussel-diagram-palette-icon` | The shape of a node or a group, the line of a link, and the icons in the view and in the palette |
@@ -478,6 +492,8 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `mussel-diagram-state-<name>` | States of overlays |
 | `--mussel-diagram-override-fill`, `--mussel-diagram-override-stroke`, `--mussel-diagram-override-stroke-width`, `--mussel-diagram-override-dash`, `--mussel-diagram-override-opacity` | Render overrides, set on the element |
 | `mussel-diagram-badge` and `data-tone` | Badges and their tones |
+| `mussel-diagram-collapse` and `data-collapsed` | The button that collapses and expands an element, and the one of a collapsed element |
+| `data-over` and `data-dragging` on the minimap | Set while the pointer is over the frame, and while it drags; CSS sets the cursor under them |
 | `mussel-diagram-nodrag`, `mussel-diagram-nowheel` | Set by the app on elements in templates |
 | `mussel-diagram-cursor` | An element that covers the view and shows the cursor while an operation runs |
 | `mussel-diagram-space`, `mussel-diagram-panning`, `mussel-diagram-dragging`, `mussel-diagram-connecting`, `mussel-diagram-resizing-<n, s, e, w, ne, nw, se or sw>`, `mussel-diagram-selecting`, `mussel-diagram-not-allowed` | States of the root of the view while Space is held, while panning, moving, connecting, resizing and selecting with a box, and where the operation is not allowed; CSS sets the cursor of `mussel-diagram-cursor` under them |
@@ -497,4 +513,4 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 
 ## 🚧 Not supported yet
 
-Editing waypoints, labels of nodes and groups that move on their own, collapsing groups, rotation, the OS clipboard, PDF export, and screen readers.
+Editing waypoints, labels of nodes and groups that move on their own, rotation, the OS clipboard, PDF export, and screen readers.

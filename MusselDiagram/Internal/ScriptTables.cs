@@ -10,11 +10,11 @@ internal static class ScriptTables
         var trees = snapshot.TreesOf(index);
         return new(
             version,
-            [.. snapshot.Groups.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, templates)), .. snapshot.Nodes.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, templates))],
-            [.. snapshot.Links.Where(x => !trees.IsHidden(x.Id)).Select(x => Link(x, index))]);
+            [.. snapshot.Groups.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, trees, templates)), .. snapshot.Nodes.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, trees, templates))],
+            [.. snapshot.Links.Where(x => !trees.IsHidden(x.Id)).Select(x => Link(x, snapshot, index, trees))]);
     }
 
-    public static ScriptChanges Changes(long version, DiagramSnapshot snapshot, IEnumerable<string> ids, IEnumerable<string> removed, SchemaIndex index, DiagramTemplateSet? templates = null)
+    public static ScriptChanges Changes(long version, DiagramSnapshot snapshot, IEnumerable<string> ids, IEnumerable<string> measured, IEnumerable<string> removed, SchemaIndex index, DiagramTemplateSet? templates = null)
     {
         var trees = snapshot.TreesOf(index);
         var boxes = new List<ScriptBox>();
@@ -29,15 +29,16 @@ internal static class ScriptTables
             switch (snapshot.Find(id))
             {
                 case DiagramBox box:
-                    boxes.Add(Box(box, index, templates));
+                    boxes.Add(Box(box, index, trees, templates));
                     break;
                 case DiagramLink link:
-                    links.Add(Link(link, index));
+                    links.Add(Link(link, snapshot, index, trees));
                     break;
             }
         }
 
-        return new ScriptChanges(version, boxes, links, [.. removed]);
+        var labels = measured.Where(x => !trees.IsHidden(x)).Select(x => new ScriptBoxLabels(x, Labels((DiagramBox)snapshot.Find(x)!, index)));
+        return new ScriptChanges(version, boxes, [.. labels], links, [.. removed]);
     }
 
     public static bool SameHidden(DiagramChangedEventArgs change, SchemaIndex index) =>
@@ -81,6 +82,7 @@ internal static class ScriptTables
         ((PermissionsOf(box, index) & DiagramPermissions.Resize) != 0) &&
         (box is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) &&
         (box is not DiagramNode { Attachment: not null }) &&
+        !index.IsFolded(box) &&
         (index.FindBoxType(box) is not { Sizing: DiagramSizing.Content });
 
     public static string FormName(DiagramLineForm? form) => form switch
@@ -97,6 +99,14 @@ internal static class ScriptTables
         DiagramTreeLayout { Direction: DiagramLayoutDirection.Up } => "up",
         DiagramTreeLayout => "down",
         DiagramMindMapLayout => "mindmap",
+        _ => null
+    };
+
+    public static string? OutlineName(DiagramShape shape) => shape switch
+    {
+        DiagramShape.Ellipse => "ellipse",
+        DiagramShape.Diamond => "diamond",
+        DiagramShape.Path => "path",
         _ => null
     };
 
@@ -132,9 +142,12 @@ internal static class ScriptTables
         return true;
     }
 
-    private static ScriptBox Box(DiagramBox box, SchemaIndex index, DiagramTemplateSet? templates)
+    private static ScriptBox Box(DiagramBox box, SchemaIndex index, TreeIndex trees, DiagramTemplateSet? templates)
     {
         var type = index.FindBoxType(box);
+        var bounds = index.ShownBounds(box);
+        var members = (box as DiagramGroup)?.MemberIds ?? [];
+        var bands = trees.HasHolders ? members.Select(trees.HolderOf).OfType<string>().Distinct(StringComparer.Ordinal).ToList() : [];
         var permissions = PermissionsOf(box, index);
         var ports = index.PortsOf(box);
         var kind = box switch
@@ -148,12 +161,16 @@ internal static class ScriptTables
             Id = box.Id,
             Type = box.Type,
             Kind = kind,
-            X = box.Bounds.X,
-            Y = box.Bounds.Y,
-            W = box.Bounds.Width,
-            H = box.Bounds.Height,
+            X = bounds.X,
+            Y = bounds.Y,
+            W = bounds.Width,
+            H = bounds.Height,
+            Folded = index.IsFolded(box) ? true : null,
             Parent = box.ParentId,
-            Members = box is DiagramGroup { MemberIds.IsEmpty: false } group ? [.. group.MemberIds] : null,
+            Members = members.IsEmpty ? null : [.. members.Where(x => !trees.IsHidden(x))],
+            Bands = bands.Count > 0 ? bands : null,
+            Outline = OutlineName(index.ShapeOf(box)),
+            Style = Svg.ShapeStyle(box.Look?.Fill, box.Look?.Stroke),
             Registered = type is not null,
             Locked = box.Locked,
             Selectable = (permissions & DiagramPermissions.Select) != 0,
@@ -164,9 +181,13 @@ internal static class ScriptTables
             Editable = (type is not null) && ((permissions & DiagramPermissions.EditText) != 0),
             Ports = ports.IsEmpty ? null : [.. ports.Select(Port)],
             Texts = (box is DiagramNode) && (type is not null) && (templates?.Find(box.Type) is not null) ? SlotTexts(box, type) : null,
+            Labels = Labels(box, index),
             Attachment = box is DiagramNode { Attachment: { } attachment } ? new ScriptAttachment(Side(attachment.Side), attachment.Ratio) : null
         };
     }
+
+    private static List<ScriptLabel>? Labels(DiagramBox box, SchemaIndex index) =>
+        index.LabelsOf(box) is { IsEmpty: false } labels ? [.. labels.Select(static x => new ScriptLabel(Side(x.Side), x.From, x.To, x.Far))] : null;
 
     private static Dictionary<string, string> SlotTexts(DiagramBox box, DiagramBoxType type)
     {
@@ -180,10 +201,11 @@ internal static class ScriptTables
         return texts;
     }
 
-    private static ScriptLink Link(DiagramLink link, SchemaIndex index)
+    private static ScriptLink Link(DiagramLink link, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees)
     {
         var type = index.FindLinkType(link.Type);
         var permissions = PermissionsOf(link, index);
+        var (sourceBand, targetBand) = trees.HoldersOf(link);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type, link.Look);
         return new ScriptLink
         {
@@ -191,19 +213,24 @@ internal static class ScriptTables
             Type = link.Type,
             Source = link.Source.ElementId,
             SourcePort = link.Source.PortId,
+            SourceBand = sourceBand,
             Target = link.Target.ElementId,
             TargetPort = link.Target.PortId,
+            TargetBand = targetBand,
             Stub = type?.StubLength ?? LinkRouting.DefaultStubLength,
             Form = FormName(LinkRouting.FormOf(type, link.Look)),
             Radius = RadiusOrNull(LinkRouting.RadiusOf(type, link.Look)),
             SourceCut = sourceCut,
             TargetCut = targetCut,
             Selectable = (permissions & DiagramPermissions.Select) != 0,
-            Connectable = (type is not null) && ((permissions & DiagramPermissions.Connect) != 0),
+            Connectable = (type is not null) && ((permissions & DiagramPermissions.Connect) != 0) && IsFreeInside(sourceBand, link.Source) && IsFreeInside(targetBand, link.Target),
             LabelsMovable = (permissions & DiagramPermissions.Move) != 0,
             Editable = (type is not null) && !type.Slots.IsEmpty && ((permissions & DiagramPermissions.EditText) != 0),
             Tree = type is { Tree: true } ? true : null
         };
+
+        bool IsFreeInside(string? band, DiagramLinkEnd end) =>
+            (band is null) || ((snapshot.Find(end.ElementId) is DiagramBox box) && ((PermissionsOf(box, index) & DiagramPermissions.Connect) != 0));
     }
 
     private static ScriptType Type(DiagramBoxType type, bool isGroup, RenderContext context, DiagramTemplateSet? templates)
@@ -219,7 +246,7 @@ internal static class ScriptTables
             Category = type.Category,
             CategoryLabel = TypeSearch.CategoryLabel(type, context.Index),
             Search = type.SearchWords.IsEmpty ? null : [.. type.SearchWords],
-            Slots = [.. LabelLayout.SlotsOf(type, isGroup).Select(static x => new ScriptSlot { Name = x.Name, Editable = x.Editable, MaxLines = x.MaxLines ?? 0, Placeholder = x.DefaultText, Outside = LabelLayout.IsInside(x) ? null : true })],
+            Slots = [.. LabelLayout.SlotsOf(type, isGroup).Select(static x => new ScriptSlot { Name = x.Name, Editable = x.Editable, MaxLines = x.MaxLines ?? 0, Placeholder = x.DefaultText, Outside = OutsideLabels.Contains(x) ? true : null })],
             Group = isGroup,
             Overlay = group?.Kind == DiagramGroupKind.Overlay,
             Content = group?.Sizing == DiagramSizing.Content,
@@ -239,17 +266,12 @@ internal static class ScriptTables
                     _ => "top-left"
                 },
             HeaderIcon = group is null ? null : group.Header?.IconSize ?? LabelLayout.HeaderIconSize,
-            Shape = templates?.Find(type.Name) is not null
-                ? "rectangle"
-                : look.Shape switch
-                {
-                    DiagramShape.Ellipse => "ellipse",
-                    DiagramShape.Diamond => "diamond",
-                    DiagramShape.Path => "path",
-                    _ => "rectangle"
-                },
+            Shape = templates?.Find(type.Name) is not null ? "rectangle" : OutlineName(look.Shape) ?? "rectangle",
             Path = (templates?.Find(type.Name) is null) && (look.Shape == DiagramShape.Path) ? look.Path : null,
-            Style = Svg.ShapeStyle(look),
+            Outline = OutlineName(look.Shape),
+            Edges = context.Index.OutlineOf(type) is { IsEmpty: false } edges ? [.. edges.SelectMany(static x => new[] { x.From.X, x.From.Y, x.To.X, x.To.Y })] : null,
+            Style = Svg.ShapeStyle(look.Fill, look.Stroke),
+            Pictured = (group is null) && (look.Icon is not null) ? true : null,
             Palette = type.InPalette,
             Parents = type.AllowedParents is { } parents ? [.. parents] : null,
             Children = group?.AllowedChildren is { } children ? [.. children] : null,

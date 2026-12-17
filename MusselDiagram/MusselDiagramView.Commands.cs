@@ -253,7 +253,7 @@ public sealed partial class MusselDiagramView
             return null;
         }
 
-        return LabelLayout.SlotsOf(box, Diagram.Index.FindBoxType(box)).FirstOrDefault(static x => x.Editable)?.Name;
+        return LabelLayout.ShownSlotsOf(box, Diagram.Index.FindBoxType(box)).FirstOrDefault(static x => x.Editable)?.Name;
     }
 
     private async Task EditTextAsync(DiagramCommandContext context)

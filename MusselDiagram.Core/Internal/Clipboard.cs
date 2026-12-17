@@ -125,7 +125,22 @@ internal static class Clipboard
 
     public static DiagramRect Bounds(ClipboardContent content)
     {
-        var boxes = content.Elements.OfType<DiagramBox>().Where(static x => x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }).Select(static x => x.Bounds).ToList();
+        var folded = new HashSet<string>(StringComparer.Ordinal);
+        var boxes = new List<DiagramRect>();
+        foreach (var box in content.Elements.OfType<DiagramBox>().Where(static x => x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }))
+        {
+            var hidden = (box.ParentId is { } parentId) && folded.Contains(parentId);
+            if (hidden || content.Index.IsFolded(box))
+            {
+                folded.Add(box.Id);
+            }
+
+            if (!hidden)
+            {
+                boxes.Add(content.Index.ShownBounds(box));
+            }
+        }
+
         var left = boxes.Min(static x => x.X);
         var top = boxes.Min(static x => x.Y);
         return new DiagramRect(left, top, boxes.Max(static x => x.Right) - left, boxes.Max(static x => x.Bottom) - top);
@@ -236,10 +251,11 @@ internal static class Clipboard
     private static string? ParentAt(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<DiagramBox> roots, DiagramPoint point)
     {
         DiagramBox[] placed = [.. roots];
+        var trees = snapshot.TreesOf(index);
         var depths = new Dictionary<string, int>(StringComparer.Ordinal);
         return snapshot.Groups
             .Select(static (group, order) => (Group: group, Order: order))
-            .Where(x => (x.Group.Kind == DiagramGroupKind.Tree) && !x.Group.Locked &&
+            .Where(x => (x.Group.Kind == DiagramGroupKind.Tree) && !x.Group.Locked && !index.IsFolded(x.Group) && !trees.IsHidden(x.Group.Id) &&
                 (point.X >= x.Group.Bounds.X) && (point.X <= x.Group.Bounds.Right) && (point.Y >= x.Group.Bounds.Y) && (point.Y <= x.Group.Bounds.Bottom))
             .OrderByDescending(x => Depth(snapshot, x.Group, depths))
             .ThenByDescending(static x => x.Order)

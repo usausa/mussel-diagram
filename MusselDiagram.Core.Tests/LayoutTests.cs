@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using MusselDiagram.Internal;
+
 using static MusselDiagram.TestDiagrams;
 
 public sealed class LayoutTests
@@ -17,7 +19,9 @@ public sealed class LayoutTests
         [
             .. Schema.GroupTypes,
             new DiagramGroupType { Name = "column", Layout = new DiagramStackLayout { Direction = DiagramStackDirection.Vertical } },
-            new DiagramGroupType { Name = "pool", Sizing = DiagramSizing.Content, Padding = new DiagramThickness(0, 0, 0, 0), Arrangement = new DiagramStackLayout { Spacing = 0, Alignment = DiagramStackAlignment.Stretch } }
+            new DiagramGroupType { Name = "pool", Sizing = DiagramSizing.Content, Padding = new DiagramThickness(0, 0, 0, 0), Arrangement = new DiagramStackLayout { Spacing = 0, Alignment = DiagramStackAlignment.Stretch } },
+            new DiagramGroupType { Name = "rows", Sizing = DiagramSizing.Content, Padding = new DiagramThickness(0, 0, 0, 0), Arrangement = new DiagramStackLayout { Spacing = 0, Wrap = 2 } },
+            new DiagramGroupType { Name = "fit", Sizing = DiagramSizing.Content, Size = new DiagramSize(100, 60) }
         ],
         LinkTypes =
         [
@@ -199,6 +203,24 @@ public sealed class LayoutTests
         Assert.Equal(new DiagramRect(0, 70, 100, 50), Bounds(diagram, "b"));
     }
 
+    [Theory]
+    [InlineData(2, "200,46 0,110 0,200 200,200", "b a|c d")]
+    [InlineData(2, "200,0 0,40 100,80", "b a|c")]
+    [InlineData(0, "0,100 0,0", "b a")]
+    public async Task AStackTakesLooseNodesRowByRow(int wrap, string places, string lines)
+    {
+        var diagram = new Diagram(Plain);
+        foreach (var (i, place) in places.Split(' ').Index())
+        {
+            var point = place.Split(',');
+            diagram.Add(Node(((char)('a' + i)).ToString(), Double.Parse(point[0], CultureInfo.InvariantCulture), Double.Parse(point[1], CultureInfo.InvariantCulture)));
+        }
+
+        await diagram.ArrangeAsync(new DiagramStackLayout { Wrap = wrap }, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(lines, String.Join('|', diagram.Snapshot.Nodes.GroupBy(static x => x.Bounds.Y).OrderBy(static x => x.Key).Select(static x => String.Join(' ', x.OrderBy(static y => y.Bounds.X).Select(static y => y.Id)))));
+    }
+
     [Fact]
     public async Task GroupsAreArrangedFromTheInsideOut()
     {
@@ -346,6 +368,250 @@ public sealed class LayoutTests
     }
 
     [Fact]
+    public void LinksFollowTheStretchedChildrenOfALine()
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(new DiagramGroup { Id = "pool", Type = "pool", Bounds = new DiagramRect(0, 0, 10, 10) });
+        diagram.Add(Group("lane", 0, 0, 150, 50, "pool"));
+        diagram.Add(Node("a", 150, 0, "pool"));
+        diagram.Add(Node("b", 250, 0, "pool"));
+        diagram.Add(Node("c", 250, 280));
+        diagram.Add(Node("d", 450, 60));
+        diagram.Add(Node("e", 25, 500));
+        diagram.Connect(Link("cd", "c", "d"));
+        diagram.Connect(Link("le", "lane", "e"));
+        var direct = Route(diagram, "cd");
+        Assert.True(OrthogonalRouter.Crosses(direct, new DiagramRect(250, 0, 100, 250)));
+
+        diagram.Resize("a", new DiagramRect(150, 0, 100, 250));
+        Assert.Equal(new DiagramRect(250, 0, 100, 250), Bounds(diagram, "b"));
+        Assert.False(OrthogonalRouter.Crosses(Route(diagram, "cd"), Bounds(diagram, "b")));
+        Assert.Equal([new(75, 250), new(75, 500)], Route(diagram, "le"));
+
+        diagram.Resize("a", new DiagramRect(150, 0, 100, 50));
+        Assert.Equal(direct, Route(diagram, "cd"));
+        Assert.Equal([new(75, 50), new(75, 500)], Route(diagram, "le"));
+    }
+
+    [Fact]
+    public void AStretchedLineShrinksToTheChildrenThatAreLeft()
+    {
+        var diagram = Pool();
+        Assert.Equal([400, 400, 400], Heights(diagram, "tall", "small", "empty"));
+
+        diagram.Delete(["tall"]);
+
+        Assert.Equal([110, 110], Heights(diagram, "small", "empty"));
+        Assert.Equal(new DiagramRect(0, 0, 240, 110), Bounds(diagram, "pool"));
+        AssertSameAfterLoading(diagram);
+
+        diagram.Delete(["n"]);
+        Assert.Equal([60, 60], Heights(diagram, "small", "empty"));
+        AssertSameAfterLoading(diagram);
+    }
+
+    [Fact]
+    public void AGroupThatFitsItsContentSetsItsLineOnlyWhenItWasTheLargest()
+    {
+        var diagram = Pool();
+
+        diagram.Add(Node("m", Bounds(diagram, "n").X, Bounds(diagram, "n").Y + 60, "small"));
+        Assert.Equal([400, 400, 400], Heights(diagram, "tall", "small", "empty"));
+        AssertSameAfterLoading(diagram);
+
+        diagram.Move(["m"], new DiagramPoint(0, 400));
+        Assert.Equal([570, 570, 570], Heights(diagram, "tall", "small", "empty"));
+
+        diagram.Move(["m"], new DiagramPoint(0, -300));
+        Assert.Equal([270, 270, 270], Heights(diagram, "tall", "small", "empty"));
+        AssertSameAfterLoading(diagram);
+    }
+
+    [Fact]
+    public void AStretchedChildTakesItsOwnSizeWhenItsParentNoLongerStretches()
+    {
+        var diagram = Pool();
+
+        diagram.Replace((DiagramGroup)diagram.Find("pool")! with { Type = "rows" });
+
+        Assert.Equal([400, 110, 60], Heights(diagram, "tall", "small", "empty"));
+        AssertSameAfterLoading(diagram);
+    }
+
+    [Fact]
+    public void AChildThatGrowsPastItsNeighborKeepsItsPlace()
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Group("pool", 0, 0, 10, 10) with { Type = "pool" });
+        diagram.Add(Node("a", 0, 0, "pool"));
+        diagram.Add(Node("b", 200, 0, "pool"));
+
+        diagram.Resize("a", new DiagramRect(0, 0, 500, 50));
+
+        Assert.Equal(new DiagramRect(0, 0, 500, 50), Bounds(diagram, "a"));
+        Assert.Equal(new DiagramRect(500, 0, 100, 50), Bounds(diagram, "b"));
+
+        diagram.Move(["a"], new DiagramPoint(310, 0));
+
+        Assert.Equal(new DiagramRect(0, 0, 100, 50), Bounds(diagram, "b"));
+        Assert.Equal(new DiagramRect(100, 0, 500, 50), Bounds(diagram, "a"));
+    }
+
+    [Fact]
+    public void AChildThatGrowsAtItsStartKeepsItsPlace()
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Group("pool", 0, 0, 10, 10) with { Type = "pool" });
+        diagram.Add(Node("a", 0, 0, "pool"));
+        diagram.Add(Group("b", 200, 0, 10, 10, "pool") with { Type = "fit" });
+        diagram.Add(Node("n", 120, 40, "b"));
+        diagram.Add(Node("m", 120, 40, "b"));
+        diagram.Add(Node("c", 2000, 0, "pool"));
+        Assert.Equal([0, 100, 240], Lefts(diagram, "a", "b", "c"));
+
+        diagram.Move(["n"], new DiagramPoint(-400, 0));
+        Assert.Equal([0, 100, 640], Lefts(diagram, "a", "b", "c"));
+
+        diagram.Resize("c", new DiagramRect(-360, 0, 1100, 110));
+        Assert.Equal([0, 100, 640], Lefts(diagram, "a", "b", "c"));
+        Assert.Equal(1100, Bounds(diagram, "c").Width);
+        AssertSameAfterLoading(diagram);
+    }
+
+    [Fact]
+    public void AnUndoAfterASkippedChangeKeepsTheLinesOfAStack()
+    {
+        var diagram = Rows(Node("a", 0, 0, "rows"));
+        DiagramPoint[] places = [new(0, 0), new(100, 0), new(0, 50), new(100, 50), new(0, 100), new(100, 100)];
+        Assert.Equal(places, TopLefts(diagram, "a", "b", "c", "d", "e", "f"));
+
+        diagram.Resize("a", new DiagramRect(0, 0, 500, 300));
+        Assert.Equal([new(0, 0), new(500, 0), new(0, 300), new(100, 300), new(0, 350), new(100, 350)], TopLefts(diagram, "a", "b", "c", "d", "e", "f"));
+
+        diagram.Add(Node("other", 2000, 2000), new DiagramWriteOptions { History = DiagramHistoryMode.Skip });
+        diagram.Undo();
+
+        Assert.Equal(places, TopLefts(diagram, "a", "b", "c", "d", "e", "f"));
+    }
+
+    [Fact]
+    public void AnUndoAfterASkippedChangePutsADeletedChildBackIntoItsLine()
+    {
+        var diagram = Rows(Node("a", 0, 0, "rows"));
+        var places = TopLefts(diagram, "a", "b", "c", "d", "e", "f");
+
+        diagram.Delete(["b"]);
+        Assert.Equal([new(0, 0), new(100, 0), new(0, 50), new(100, 50), new(0, 100)], TopLefts(diagram, "a", "c", "d", "e", "f"));
+
+        diagram.Add(Node("other", 2000, 2000), new DiagramWriteOptions { History = DiagramHistoryMode.Skip });
+        diagram.Undo();
+
+        Assert.Equal(places, TopLefts(diagram, "a", "b", "c", "d", "e", "f"));
+    }
+
+    [Fact]
+    public void AnUndoAfterASkippedChangeKeepsTheHeightOfAStretchedLine()
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Group("pool", 0, 0, 10, 10) with { Type = "pool" });
+        diagram.Add(Group("a", 0, 0, 10, 10, "pool") with { Type = "fit" });
+        diagram.Add(Node("pin", 400, 0, "pool", "pin") with { Bounds = new DiagramRect(400, 0, 100, 200) });
+        Assert.Equal([200, 200], Heights(diagram, "a", "pin"));
+
+        using (diagram.BeginUpdate())
+        {
+            diagram.Add(Node("n", 20, 40, "a"));
+            diagram.Replace((DiagramNode)diagram.Find("pin")! with { Attachment = new DiagramAttachment(DiagramSide.Right, 0.5) });
+        }
+
+        Assert.Equal([110, 200], Heights(diagram, "a", "pin"));
+        diagram.Add(Node("other", 2000, 2000), new DiagramWriteOptions { History = DiagramHistoryMode.Skip });
+        diagram.Undo();
+
+        Assert.Equal([200, 200], Heights(diagram, "a", "pin"));
+    }
+
+    [Fact]
+    public async Task AStackKeepsItsLinesWhenTheInsideOfAChildIsArranged()
+    {
+        var diagram = Rows(Group("a", 0, 0, 100, 50, "rows") with { Type = "column" });
+        for (var i = 0; i < 4; i++)
+        {
+            diagram.Add(Node($"a{i}", 20 + (i * 160), 40, "a"));
+        }
+
+        Assert.Equal([new(0, 0), new(620, 0), new(0, 110), new(100, 110), new(0, 160), new(100, 160)], TopLefts(diagram, "a", "b", "c", "d", "e", "f"));
+
+        await diagram.ArrangeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(new DiagramRect(0, 0, 140, 320), Bounds(diagram, "a"));
+        Assert.Equal([new(0, 0), new(140, 0), new(0, 320), new(100, 320), new(0, 370), new(100, 370)], TopLefts(diagram, "a", "b", "c", "d", "e", "f"));
+
+        await diagram.ArrangeAsync(new DiagramStackLayout(), "a", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(new DiagramRect(0, 0, 500, 110), Bounds(diagram, "a"));
+        Assert.Equal([new(0, 0), new(500, 0), new(0, 110), new(100, 110), new(0, 160), new(100, 160)], TopLefts(diagram, "a", "b", "c", "d", "e", "f"));
+    }
+
+    [Fact]
+    public void AWrappedStackKeepsItsLinesWhenTheSecondIsTaller()
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Group("rows", 0, 0, 10, 10) with { Type = "rows" });
+        diagram.Add(Node("a", 0, 0, "rows"));
+        diagram.Add(Node("b", 200, 0, "rows"));
+        diagram.Add(Node("c", 0, 500, "rows") with { Bounds = new DiagramRect(0, 500, 100, 300) });
+        diagram.Add(Node("d", 200, 500, "rows") with { Bounds = new DiagramRect(200, 500, 100, 300) });
+        DiagramPoint[] places = [new(0, 0), new(100, 0), new(0, 50), new(100, 50)];
+        Assert.Equal(places, TopLefts(diagram, "a", "b", "c", "d"));
+
+        diagram.Move(["a"], new DiagramPoint(1, 0));
+
+        Assert.Equal(places, TopLefts(diagram, "a", "b", "c", "d"));
+        AssertSameAfterLoading(diagram);
+    }
+
+    [Theory]
+    [InlineData("stack")]
+    [InlineData("layered")]
+    [InlineData("layer")]
+    [InlineData("tree")]
+    [InlineData("mind map")]
+    public async Task GroupsKeepTheOrderThatIsSeenWhenTheirInsideTakesAnotherShape(string name)
+    {
+        IDiagramLayout layout = name switch
+        {
+            "stack" => new DiagramStackLayout(),
+            "layered" or "layer" => new DiagramLayeredLayout(),
+            "tree" => new DiagramTreeLayout(),
+            _ => new DiagramMindMapLayout()
+        };
+        var diagram = new Diagram(Plain);
+        diagram.Add(Group("a", 0, 0, 140, 500));
+        for (var i = 0; i < 6; i++)
+        {
+            diagram.Add(Node($"a{i}", 20, 40 + (i * 70), "a"));
+            if ((layout is DiagramMindMapLayout) && (i > 0))
+            {
+                diagram.Connect(Link($"l{i}", $"a{i - 1}", $"a{i}"));
+            }
+        }
+
+        diagram.Add(Group("b", 200, 0, 140, 110));
+        diagram.Add(Node("b0", 220, 40, "b"));
+        if (name == "layer")
+        {
+            diagram.Add(Node("top", 120, -200));
+            diagram.Connect(Link("ta", "top", "a"));
+            diagram.Connect(Link("tb", "top", "b"));
+        }
+
+        await diagram.ArrangeAsync(layout, cancellationToken: TestContext.Current.CancellationToken);
+
+        var (a, b) = (Bounds(diagram, "a"), Bounds(diagram, "b"));
+        Assert.True(a.Width > 600);
+        Assert.True(layout is DiagramMindMapLayout ? b.Bottom < a.Y : a.Right < b.X);
+    }
+
+    [Fact]
     public async Task AnOutsideLayoutGetsTheNestedRequestAndItsRoutesAreKept()
     {
         var diagram = new Diagram(Plain);
@@ -368,7 +634,7 @@ public sealed class LayoutTests
         Assert.Equal(("ab", "a", "b"), (request.Links.Single().Id, request.Links.Single().Source, request.Links.Single().Target));
         Assert.Equal(new DiagramRect(120, 140, 100, 50), Bounds(diagram, "a"));
         Assert.Equal(new DiagramRect(500, 140, 100, 50), Bounds(diagram, "b"));
-        Assert.Equal([new DiagramPoint(220, 165), new DiagramPoint(500, 165)], ((DiagramLink)diagram.Find("ab")!).Route);
+        Assert.Equal([new DiagramPoint(220, 165), new DiagramPoint(500, 165)], Route(diagram, "ab"));
     }
 
     [Fact]
@@ -458,7 +724,49 @@ public sealed class LayoutTests
         return diagram;
     }
 
+    private static Diagram Pool()
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Group("pool", 0, 0, 10, 10) with { Type = "pool" });
+        diagram.Add(Group("small", 400, 0, 10, 10, "pool") with { Type = "fit" });
+        diagram.Add(Node("n", 420, 40, "small"));
+        diagram.Add(Group("empty", 600, 0, 10, 10, "pool") with { Type = "fit" });
+        diagram.Add(Group("tall", 900, 0, 300, 400, "pool"));
+        return diagram;
+    }
+
+    private static Diagram Rows(DiagramBox first)
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Group("rows", 0, 0, 10, 10) with { Type = "rows" });
+        diagram.Add(first);
+        diagram.Add(Node("b", 200, 0, "rows"));
+        diagram.Add(Node("c", 0, 1000, "rows"));
+        diagram.Add(Node("d", 200, 1000, "rows"));
+        diagram.Add(Node("e", 0, 2000, "rows"));
+        diagram.Add(Node("f", 200, 2000, "rows"));
+        return diagram;
+    }
+
+    private static double[] Lefts(Diagram diagram, params string[] ids) => [.. ids.Select(x => Bounds(diagram, x).X)];
+
+    private static double[] Heights(Diagram diagram, params string[] ids) => [.. ids.Select(x => Bounds(diagram, x).Height)];
+
+    private static DiagramPoint[] TopLefts(Diagram diagram, params string[] ids) => [.. ids.Select(x => new DiagramPoint(Bounds(diagram, x).X, Bounds(diagram, x).Y))];
+
+    private static void AssertSameAfterLoading(Diagram diagram)
+    {
+        var loaded = new Diagram(diagram.Schema);
+        Assert.Empty(loaded.LoadJson(diagram.ToJson()));
+        foreach (var box in diagram.Snapshot.Groups.Concat<DiagramBox>(diagram.Snapshot.Nodes))
+        {
+            Assert.Equal((box.Id, box.Bounds), (box.Id, Bounds(loaded, box.Id)));
+        }
+    }
+
     private static DiagramRect Bounds(Diagram diagram, string id) => ((DiagramBox)diagram.Find(id)!).Bounds;
+
+    private static ImmutableArray<DiagramPoint> Route(Diagram diagram, string id) => ((DiagramLink)diagram.Find(id)!).Route;
 
     private sealed class RecordingLayout(DiagramLayoutResult result) : IDiagramLayout
     {

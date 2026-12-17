@@ -7,7 +7,7 @@ public sealed partial class MusselDiagramView
     private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, List<string> Expand, List<string> Collapse) folding;
 
     internal Task ToggleCollapseAsync(string id) =>
-        Editable && (Snapshot.Find(id) is DiagramBox box) && !IsHidden(id) && Snapshot.TreesOf(Diagram.Index).HasChildren(id)
+        Editable && (Snapshot.Find(id) is DiagramBox box) && !IsHidden(id) && CanCollapse(box)
             ? SetCollapsedAsync([id], !box.Collapsed)
             : Task.CompletedTask;
 
@@ -53,11 +53,11 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    private List<DiagramBox> Collapsible(IEnumerable<string> selection)
-    {
-        var trees = Snapshot.TreesOf(Diagram.Index);
-        return [.. selection.Select(Snapshot.Find).OfType<DiagramBox>().Where(x => trees.HasChildren(x.Id))];
-    }
+    private bool CanCollapse(DiagramBox box) =>
+        (Diagram.Index.CollapsibleTypeOf(box) is not null) || Snapshot.TreesOf(Diagram.Index).HasChildren(box.Id);
+
+    private List<DiagramBox> Collapsible(IEnumerable<string> selection) =>
+        [.. selection.Select(Snapshot.Find).OfType<DiagramBox>().Where(CanCollapse)];
 
     private Task<bool> ToggleCollapseAsync(IEnumerable<string> selection)
     {
@@ -73,48 +73,46 @@ public sealed partial class MusselDiagramView
         }
 
         var snapshot = Snapshot;
-        var trees = snapshot.TreesOf(Diagram.Index);
-        var expand = new List<string>();
-        var collapse = new List<string>();
-        var chosen = selection.Select(snapshot.Find).OfType<DiagramBox>().Where(x => trees.HasChildren(x.Id)).Select(static x => x.Id).ToList();
+        var index = Diagram.Index;
+        var trees = snapshot.TreesOf(index);
+        IEnumerable<string> all;
+        IEnumerable<string> below;
         if (selection.Count == 0)
         {
-            foreach (var box in snapshot.Nodes.Concat<DiagramBox>(snapshot.Groups))
-            {
-                if (box.Collapsed && trees.HasChildren(box.Id))
-                {
-                    expand.Add(box.Id);
-                }
-
-                if (trees.HasChildren(box.Id) && (trees.ParentOf(box.Id) is null))
-                {
-                    chosen.Add(box.Id);
-                }
-            }
+            DiagramBox[] boxes = [.. snapshot.Nodes, .. snapshot.Groups];
+            all = boxes.Select(static x => x.Id);
+            below = boxes.Where(x => trees.HasChildren(x.Id) && (trees.ParentOf(x.Id) is null)).SelectMany(x => trees.DescendantsOf(x.Id))
+                .Concat(boxes.Where(x => index.CollapsibleTypeOf(x) is not null).Select(static x => x.Id));
         }
         else
         {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var id in chosen.SelectMany(x => trees.DescendantsOf(x).Prepend(x)))
+            below = selection.SelectMany(x => Below(snapshot, trees, x)).ToList();
+            all = selection.Concat(below);
+        }
+
+        folding = (snapshot, index, selection, Foldable(all, true), Foldable(below, false));
+        return folding;
+
+        List<string> Foldable(IEnumerable<string> ids, bool collapsed) =>
+            [.. ids.Distinct(StringComparer.Ordinal).Where(x => (snapshot.Find(x) is DiagramBox box) && (box.Collapsed == collapsed) && CanCollapse(box))];
+    }
+
+    private static IEnumerable<string> Below(DiagramSnapshot snapshot, TreeIndex trees, string id)
+    {
+        var reached = new HashSet<string>(StringComparer.Ordinal) { id };
+        var queue = new Queue<string>();
+        queue.Enqueue(id);
+        while (queue.TryDequeue(out var current))
+        {
+            foreach (var child in trees.ChildrenOf(current).Concat(snapshot.GetChildren(current).Select(static x => x.Id)))
             {
-                if (seen.Add(id) && (snapshot.Find(id) is DiagramBox { Collapsed: true }) && trees.HasChildren(id))
+                if (reached.Add(child))
                 {
-                    expand.Add(id);
+                    queue.Enqueue(child);
+                    yield return child;
                 }
             }
         }
-
-        var reached = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var id in chosen.SelectMany(trees.DescendantsOf))
-        {
-            if (reached.Add(id) && trees.HasChildren(id) && (snapshot.Find(id) is DiagramBox { Collapsed: false }))
-            {
-                collapse.Add(id);
-            }
-        }
-
-        folding = (snapshot, Diagram.Index, selection, expand, collapse);
-        return folding;
     }
 
     private Task<bool> SetCollapsedAsync(IReadOnlyList<string> ids, bool collapsed) =>

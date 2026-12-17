@@ -111,9 +111,9 @@ public sealed class OverlayE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(badges).Not.ToHaveAttributeAsync("transform", "translate(200,120)");
         await opened.Page.Mouse.UpAsync();
 
-        var moved = await fetch.GetAttributeAsync("transform");
+        var moved = (await fetch.GetAttributeAsync("transform") ?? string.Empty).TrimEnd();
         Assert.NotEqual("translate(200,120)", moved);
-        await Expect(badges).ToHaveAttributeAsync("transform", moved!);
+        await Expect(badges).ToHaveAttributeAsync("transform", moved);
     }
 
     [Theory]
