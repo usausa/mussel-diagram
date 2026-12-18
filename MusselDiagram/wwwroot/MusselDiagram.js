@@ -3383,6 +3383,7 @@ class DiagramController {
             this.pointerInput = false;
             this.showRing();
         }, true);
+        this.listen(window, 'scroll', () => this.followScroll(), { capture: true, passive: true });
         this.listen(root, 'wheel', (e) => this.onWheel(e), { passive: false });
         this.listen(root, 'pointerdown', (e) => this.onPointerDown(e));
         this.listen(root, 'pointermove', (e) => this.onPointerMove(e));
@@ -3751,6 +3752,9 @@ class DiagramController {
         this.placeEditor();
         this.placeSelectionBar();
         this.refreshMinimaps();
+        if (this.drag) {
+            this.requestFrame();
+        }
     }
 
     updateGrid() {
@@ -4130,6 +4134,7 @@ class DiagramController {
             this.clearHover();
         }
         this.drag.point = this.point(event);
+        this.drag.client = { clientX: event.clientX, clientY: event.clientY };
         this.drag.alt = event.altKey;
         this.drag.shift = event.shiftKey;
         this.requestFrame();
@@ -4833,6 +4838,13 @@ class DiagramController {
         }
     }
 
+    followScroll() {
+        if (this.drag) {
+            this.drag.point = this.point(this.drag.client);
+            this.requestFrame();
+        }
+    }
+
     requestFrame() {
         if (!this.frameRequest) {
             this.frameRequest = requestAnimationFrame(() => {
@@ -4899,6 +4911,7 @@ class DiagramController {
         }
         if (started) {
             this.drag.point = press.point;
+            this.drag.client = { clientX: press.x, clientY: press.y };
             this.drag.threshold = press.threshold;
             this.drag.aims = panAims();
             this.aimPan(this.drag.aims, press.point, press.threshold);

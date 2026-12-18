@@ -429,6 +429,64 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await page.Mouse.UpAsync();
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ANodeDraggedWhileTheWheelPansTheViewStaysUnderThePointer(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var node = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(226,146)");
+        var version = await opened.View.GetAttributeAsync("data-version") ?? string.Empty;
+        var box = await node.Locator("use").BoundingBoxAsync() ?? throw new InvalidOperationException("The node is not shown.");
+        var x = box.X + (box.Width / 2);
+        var y = box.Y + (box.Height / 2);
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 60, y + 40, new() { Steps = 8 });
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        var dragged = TranslateY(await node.GetAttributeAsync("transform"));
+
+        await page.Mouse.WheelAsync(0, 120);
+        await Expect(viewport).ToHaveAttributeAsync("transform", "translate(0,-120) scale(1)");
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        var shown = await node.GetAttributeAsync("transform") ?? string.Empty;
+        await page.Mouse.UpAsync();
+
+        Assert.InRange(TranslateY(shown) - dragged, 100, 140);
+        await Expect(opened.View).Not.ToHaveAttributeAsync("data-version", version);
+        await Expect(node).ToHaveAttributeAsync("transform", shown);
+    }
+
+    [Fact]
+    public async Task ANodeDraggedWhileThePageScrollsStaysUnderThePointer()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        await page.EvaluateAsync("() => { const spacer = document.createElement('div'); spacer.style.width = '1px'; spacer.style.height = '3000px'; document.body.appendChild(spacer); }");
+        var node = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(226,146)");
+        var box = await node.Locator("use").BoundingBoxAsync() ?? throw new InvalidOperationException("The node is not shown.");
+        var x = box.X + (box.Width / 2);
+        var y = box.Y + (box.Height / 2);
+
+        await page.Keyboard.DownAsync("Alt");
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 60, y + 40, new() { Steps = 8 });
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(286,186)");
+
+        await page.EvaluateAsync("by => window.scrollBy(0, by)", 100);
+        await page.WaitForFunctionAsync("by => window.scrollY >= by - 0.5", 100);
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(286,286)");
+        await page.Mouse.UpAsync();
+        await page.Keyboard.UpAsync("Alt");
+
+        await Expect(node).ToHaveAttributeAsync("transform", "translate(286,286)");
+    }
+
     [Fact]
     public async Task ForcedColorsDrawTheDiagramInTheColorsOfTheSystem()
     {
@@ -494,6 +552,12 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     {
         var text = transform!;
         return Double.Parse(text[(text.IndexOf("scale(", StringComparison.Ordinal) + "scale(".Length)..^1], CultureInfo.InvariantCulture);
+    }
+
+    private static double TranslateY(string? transform)
+    {
+        var text = transform!;
+        return Double.Parse(text[(text.IndexOf(',', StringComparison.Ordinal) + 1)..text.IndexOf(')', StringComparison.Ordinal)], CultureInfo.InvariantCulture);
     }
 
     private async Task<(float X, float Y)> NearAnEdgeAsync(ILocator handle, string edge)
