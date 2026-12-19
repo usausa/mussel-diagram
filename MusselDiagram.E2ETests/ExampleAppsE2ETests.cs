@@ -835,7 +835,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ShiftClickAsync("g.mussel-diagram-node[data-id='card'] > .mussel-diagram-shape");
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='card']")).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.Locator("[data-action='align-menu'] button").First.ClickAsync();
-        await page.GetByRole(AriaRole.Menuitem, new() { Name = "左右に整列", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Menuitem, new() { Name = "左右に等間隔", Exact = true }).ClickAsync();
         await Expect(hexagon).ToHaveAttributeAsync("transform", "translate(310,600)");
     }
 

@@ -16,7 +16,7 @@
         <MudIconButton Icon="@Icons.Material.Filled.NearMe" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.BoxSelect))" aria-label="範囲選択" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.BoxSelect))" title="範囲選択" data-tool="box-select" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.BoxSelect))" />
         <MudIconButton Icon="@Icons.Material.Filled.PanTool" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Pan)" aria-label="手のひら" aria-pressed="@PressedOf(Tool == DiagramTool.Pan)" title="手のひら" data-tool="pan" OnClick="PanAsync" />
         <MudIconButton Icon="@Icons.Material.Filled.Timeline" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Connect)" aria-label="コネクタ" aria-pressed="@PressedOf(Tool == DiagramTool.Connect)" title="コネクタ" data-tool="connect" OnClick="ConnectAsync" />
-        <MudIconButton Icon="@Icons.Material.Filled.DoNotTouch" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.None))" aria-label="背景ドラッグなし" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.None))" title="背景ドラッグなし" data-tool="none" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.None))" />
+        <MudIconButton Icon="@Icons.Material.Filled.DoNotTouch" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.None))" aria-label="背景操作なし" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.None))" title="背景操作なし" data-tool="none" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.None))" />
     </div>
     @if (SnapToElementsChanged.HasDelegate)
     {
@@ -59,8 +59,8 @@
             <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalCenter" Label="上下中央揃え" data-action="align-middle" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignMiddle))" />
             <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalBottom" Label="下揃え" data-action="align-bottom" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignBottom))" />
             <MudDivider />
-            <MudMenuItem Icon="@Icons.Material.Filled.HorizontalDistribute" Label="左右に整列" data-action="distribute-horizontally" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeHorizontally))" />
-            <MudMenuItem Icon="@Icons.Material.Filled.VerticalDistribute" Label="上下に整列" data-action="distribute-vertically" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeVertically))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.HorizontalDistribute" Label="左右に等間隔" data-action="distribute-horizontally" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeHorizontally))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.VerticalDistribute" Label="上下に等間隔" data-action="distribute-vertically" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeVertically))" />
         </MudMenu>
         @if (!ReadOnly)
         {

@@ -54,7 +54,7 @@ public sealed partial class AwsListPanel
 
         var (next, mistakes) = await AwsInventory.CreateAsync(list, view.Diagram.Schema);
         AwsInventory.Replace(view.Diagram, next);
-        message = mistakes > 0 ? String.Create(CultureInfo.InvariantCulture, $"一覧に誤りが {mistakes} 件あります。ない ID への所属や線は除きました。") : null;
+        message = mistakes > 0 ? String.Create(CultureInfo.InvariantCulture, $"一覧に誤りが {mistakes} 件あります。存在しない ID を参照する所属関係や接続は除外しました。") : null;
         await view.ZoomToFitAsync();
     }
 }
