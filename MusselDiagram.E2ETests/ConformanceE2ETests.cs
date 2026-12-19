@@ -116,7 +116,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Mouse.UpAsync();
 
         await Expect(nodes).ToHaveCountAsync(count + 1);
-        await Expect(palette.Locator(".mussel-diagram-palette-header").First).ToHaveTextAsync("最近使ったもの");
+        await Expect(palette.Locator(".mussel-diagram-palette-header").First).ToHaveTextAsync("最近使用した項目");
         await Expect(palette.Locator(".mussel-diagram-palette-item").First).ToHaveAttributeAsync("data-mussel-type", "exclusive");
         await Expect(palette.Locator(".mussel-diagram-palette-item[data-mussel-type='exclusive']")).ToHaveCountAsync(2);
     }
@@ -152,7 +152,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(items.First).ToHaveAttributeAsync("data-type", "exclusive");
         await Expect(after).ToHaveAttributeAsync("data-type", "end");
         await Expect(after).ToHaveCSSAsync("border-top-width", "1px");
-        await search.FillAsync("分岐");
+        await search.FillAsync("ゲートウェイ");
         await Expect(items).ToHaveCountAsync(2);
         await Expect(after).ToHaveCountAsync(0);
         await search.FillAsync(string.Empty);
@@ -176,12 +176,12 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
                 };
             }
             """);
-        await search.FillAsync("分岐");
+        await search.FillAsync("ゲートウェイ");
         await Expect(items).ToHaveCountAsync(2);
         await Expect(after).ToHaveCountAsync(0);
         await search.FillAsync(string.Empty);
         await Expect(after).ToHaveAttributeAsync("data-type", "end");
-        Assert.Equal("[\"分岐\",\"\"]", await page.EvaluateAsync<string>("() => JSON.stringify(window.searches)"));
+        Assert.Equal("[\"ゲートウェイ\",\"\"]", await page.EvaluateAsync<string>("() => JSON.stringify(window.searches)"));
     }
 
     [Theory]
@@ -294,7 +294,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var ghost = page.Locator(".mussel-diagram-drag-ghost");
         var reason = opened.View.Locator(".mussel-diagram-reason");
 
-        await DragATaskOutOfTheLanesAsync(async () => await Expect(reason).ToHaveTextAsync("ここには置けません").ConfigureAwait(true));
+        await DragATaskOutOfTheLanesAsync(async () => await Expect(reason).ToHaveTextAsync("ここには配置できません").ConfigureAwait(true));
 
         await page.WaitForFunctionAsync("() => window.flights.length === 1");
         var flight = await page.EvaluateAsync<JsonElement>(
@@ -316,7 +316,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         Assert.Equal(200, flight.GetProperty("duration").GetDouble());
         Assert.Equal("ease-out", flight.GetProperty("easing").GetString());
         await Expect(ghost).ToBeVisibleAsync();
-        await Expect(reason).ToHaveTextAsync("ここには置けません");
+        await Expect(reason).ToHaveTextAsync("ここには配置できません");
 
         await page.EvaluateAsync("() => window.flights[0].animation.finish()");
         await Expect(ghost).ToHaveCountAsync(0);
@@ -335,7 +335,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await DragATaskOutOfTheLanesAsync(async () =>
         {
-            await Expect(reason).ToHaveTextAsync("ここには置けません").ConfigureAwait(true);
+            await Expect(reason).ToHaveTextAsync("ここには配置できません").ConfigureAwait(true);
             if (cancelled)
             {
                 await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
@@ -1726,7 +1726,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(preview).ToHaveCountAsync(1);
         await page.Mouse.UpAsync();
 
-        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外部の項目']")).ToHaveCountAsync(1);
     }
 
     [Fact]

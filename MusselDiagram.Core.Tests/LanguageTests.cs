@@ -19,10 +19,10 @@ public sealed class LanguageTests
         var english = CreateDiagram().Validate().Single();
         var japanese = InCulture(Japanese, static () => CreateDiagram().Validate().Single());
 
-        Assert.Equal("The type 'legacy' is not registered.", english.Message);
+        Assert.Equal("The type 'legacy' isn't registered.", english.Message);
         Assert.Equal("型「legacy」は登録されていません", japanese.Message);
         Assert.Equal(english.Arguments, japanese.Arguments);
-        Assert.Equal("ここにはつなぐ所がありません", InCulture(Japanese, () => options.Reason(DiagramReasonKind.NoConnectionPoint)));
+        Assert.Equal("この要素には接続ポイントがありません", InCulture(Japanese, () => options.Reason(DiagramReasonKind.NoConnectionPoint)));
         Assert.Equal("最前面へ移動", InCulture(Japanese, () => options.Command("BringToFront")));
         Assert.Equal("前面へ移動", InCulture(Japanese, () => options.Command("BringForward")));
         Assert.Equal("Mine", InCulture(Japanese, () => options.Command("Mine")));
@@ -58,7 +58,7 @@ public sealed class LanguageTests
         Assert.Equal("Rechercher", InCulture(culture, () => options.SearchPlaceholder));
         Assert.Equal("No matches", InCulture(culture, () => options.NoMatches));
         Assert.Equal("Recently used", InCulture(culture, () => options.RecentTypes));
-        Assert.Equal("最近使ったもの", InCulture(Japanese, () => options.RecentTypes));
+        Assert.Equal("最近使用した項目", InCulture(Japanese, () => options.RecentTypes));
         Assert.Equal("The overlay group has no members.", InCulture(culture, () => options.Issue(DiagramIssueKind.NoMembers, [])));
     }
 
@@ -82,8 +82,8 @@ public sealed class LanguageTests
 
         Assert.Equal("No type legacy", own.Validate().Single().Message);
         Assert.Equal("Parent fixed", loaded.LoadJson(json).Single().Message);
-        Assert.Equal("The type 'legacy' is not registered.", CreateDiagram().Validate().Single().Message);
-        Assert.Equal("The type 'legacy' is not registered.", own.Snapshot.Validate(Schema).Single().Message);
+        Assert.Equal("The type 'legacy' isn't registered.", CreateDiagram().Validate().Single().Message);
+        Assert.Equal("The type 'legacy' isn't registered.", own.Snapshot.Validate(Schema).Single().Message);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class LanguageTests
             }
         };
 
-        Assert.Equal("The type 'legacy' is not registered.", CreateDiagram(options).Validate().Single().Message);
+        Assert.Equal("The type 'legacy' isn't registered.", CreateDiagram(options).Validate().Single().Message);
     }
 
     [Fact]
@@ -121,10 +121,10 @@ public sealed class LanguageTests
         var cycle = new Diagram(Schema).LoadJson(json).Single();
         var japaneseCycle = InCulture(Japanese, () => new Diagram(Schema).LoadJson(json).Single());
 
-        Assert.Equal("The URLs that 'n1' refers to were not used: ftp://example.com/a.svg", url.Message);
-        Assert.Equal("「n1」の使わなかった URL: ftp://example.com/a.svg", japaneseUrl.Message);
-        Assert.Equal("The parent 'g2' does not exist, is not a tree group or makes a cycle.", cycle.Message);
-        Assert.Equal("親「g2」がないか、木の群でないか、親が循環しています", japaneseCycle.Message);
+        Assert.Equal("URLs not allowed in 'n1' were ignored: ftp://example.com/a.svg", url.Message);
+        Assert.Equal("「n1」の許可されていない URL を無視しました: ftp://example.com/a.svg", japaneseUrl.Message);
+        Assert.Equal("The parent 'g2' doesn't exist, isn't a tree group, or creates a cycle.", cycle.Message);
+        Assert.Equal("親「g2」が存在しないか、ツリーグループではないか、循環しています", japaneseCycle.Message);
     }
 
     [Fact]

@@ -148,7 +148,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await search.FocusAsync();
         await Expect(search).ToHaveCSSAsync("border-top-color", "rgb(26, 115, 232)");
 
-        var label = await view.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='四角']").BoundingBoxAsync() ?? throw new InvalidOperationException("The label is not shown.");
+        var label = await view.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='長方形']").BoundingBoxAsync() ?? throw new InvalidOperationException("The label is not shown.");
         await page.Mouse.DblClickAsync(label.X + (label.Width / 2), label.Y + (label.Height / 2));
         await Expect(view.Locator("textarea.mussel-diagram-text-editor")).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Escape");
@@ -234,7 +234,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
         await DragInAsync(opened.Page.Locator(".mussel-diagram-drag-source"), 300, 500);
 
-        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外部の項目']")).ToHaveCountAsync(1);
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(preview).ToHaveCountAsync(1);
         await page.Mouse.UpAsync();
 
-        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外部の項目']")).ToHaveCountAsync(1);
         await Expect(ghost).ToHaveCountAsync(0);
     }
 
@@ -322,7 +322,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     {
         opened = await app.OpenAsync("?wait=true", "server");
         var page = opened.Page;
-        var stars = opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外から置いた星']");
+        var stars = opened.View.Locator("g.mussel-diagram-node > text.mussel-diagram-label[data-label='外部の項目']");
         var preview = opened.View.Locator(".mussel-diagram-drop-preview");
         var refused = new Regex("mussel-diagram-not-allowed");
         await HoldDropsAsync();
@@ -675,7 +675,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await opened.Page.Keyboard.TypeAsync("x");
         await opened.Page.Keyboard.PressAsync("Escape");
         await Expect(editor).ToHaveCountAsync(0);
-        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='triangle'] > text.mussel-diagram-label[data-label='長いラベルは 2 行まで折り返します']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='triangle'] > text.mussel-diagram-label[data-label='長いラベルの折り返し(最大 2 行)']")).ToHaveCountAsync(1);
     }
 
     [Theory]
@@ -920,7 +920,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     public async Task TooltipsAndZoomKeysWork(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);
-        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='triangle'] > title")).ToHaveTextAsync("三角: 長いラベルは 2 行まで折り返します");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='triangle'] > title")).ToHaveTextAsync("三角形: 長いラベルの折り返し(最大 2 行)");
 
         await ClickAsync(700, 470);
         await opened.Page.Keyboard.PressAsync("Control+Equal");

@@ -342,7 +342,7 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
         await DragAsync(opened.Page, node.Locator("use"), 80, 0);
 
-        await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveTextAsync("この例ではピンを動かせません");
+        await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveTextAsync("ピンは移動できません");
         await Expect(node).ToHaveAttributeAsync("transform", "translate(46,156)");
         await Expect(opened.View).ToHaveAttributeAsync("data-version", version);
     }

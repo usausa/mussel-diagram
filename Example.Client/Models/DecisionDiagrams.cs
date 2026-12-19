@@ -45,7 +45,7 @@ public static partial class DecisionDiagrams
             new DiagramNodeType
             {
                 Name = Chance,
-                DisplayName = "偶然",
+                DisplayName = "確率",
                 Size = new DiagramSize(32, 32),
                 MinSize = new DiagramSize(32, 32),
                 Sizing = DiagramSizing.Content,
@@ -89,8 +89,8 @@ public static partial class DecisionDiagrams
         var diagram = new Diagram(Schema);
         using (diagram.BeginUpdate())
         {
-            diagram.Add(Node("launch", Decision, "新製品を出すか", 0));
-            diagram.Add(Node("market", Chance, "市場の反応", 0));
+            diagram.Add(Node("launch", Decision, "新製品を発売するか", 0));
+            diagram.Add(Node("market", Chance, "市場反応", 0));
             diagram.Add(Node("expand", Decision, "増産するか", 0));
             diagram.Add(Node("demand", Chance, "需要", 0));
             diagram.Add(Node("lasting", Outcome, "1,500 万円", 0));
@@ -98,14 +98,14 @@ public static partial class DecisionDiagrams
             diagram.Add(Node("steady", Outcome, "900 万円", 1));
             diagram.Add(Node("poor", Outcome, "100 万円", 1));
             diagram.Add(Node("stay", Outcome, "0 万円", 1));
-            diagram.Connect(Link("launch", "market", "出す", "費用 300"));
-            diagram.Connect(Link("launch", "stay", "出さない", "費用 0"));
+            diagram.Connect(Link("launch", "market", "発売する", "費用 300"));
+            diagram.Connect(Link("launch", "stay", "発売しない", "費用 0"));
             diagram.Connect(Link("market", "expand", "好評", "60%"));
             diagram.Connect(Link("market", "poor", "不評", "40%"));
             diagram.Connect(Link("expand", "demand", "増産する", "費用 200"));
-            diagram.Connect(Link("expand", "steady", "しない", "費用 0"));
-            diagram.Connect(Link("demand", "lasting", "続く", "70%"));
-            diagram.Connect(Link("demand", "falling", "落ちる", "30%"));
+            diagram.Connect(Link("expand", "steady", "増産しない", "費用 0"));
+            diagram.Connect(Link("demand", "lasting", "継続", "70%"));
+            diagram.Connect(Link("demand", "falling", "減少", "30%"));
             diagram.Replace(((DiagramNode)diagram.Find("demand")!) with { Collapsed = true });
         }
 
@@ -162,7 +162,7 @@ public static partial class DecisionDiagrams
             var sum = branches.Sum(static x => Amount(TextOf(x)) ?? 0);
             if ((branches.Count > 0) && (Math.Abs(sum - 1) > 0.0001))
             {
-                yield return new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, $"確率の和が {(sum * 100).ToString("0.#", CultureInfo.InvariantCulture)}% です。100% にしてください") { ElementIds = [node.Id] };
+                yield return new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, $"確率の合計が {(sum * 100).ToString("0.#", CultureInfo.InvariantCulture)}% です。100% にしてください") { ElementIds = [node.Id] };
             }
         }
     }

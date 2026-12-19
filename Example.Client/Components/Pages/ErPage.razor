@@ -29,10 +29,10 @@
                         }
                     </MudSelect>
                     <MudCheckBox T="bool" Label="主キー" Value="@column.Key" ValueChanged="@(v => Change(table, column with { Key = v }))" />
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" aria-label="列を消す" OnClick="@(() => Remove(table, column))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" aria-label="列を削除" OnClick="@(() => Remove(table, column))" />
                 </div>
             }
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => AddColumn(table))" data-action="add-column">列を足す</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => AddColumn(table))" data-action="add-column">列を追加</MudButton>
         }
     </aside>
 </div>

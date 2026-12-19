@@ -87,12 +87,12 @@ public static class WorkflowDiagrams
                     new DiagramPortDefinition { Id = "tools", Direction = DiagramPortDirection.Out, Side = DiagramSide.Bottom, Kind = "ai-tool", LinkType = "ai", Label = "ツール" }
                 ],
                 WorkflowJsonContext.Default.AgentSettings,
-                new AgentSettings("受注の内容を読んで、お客様への返信を考える")) with
+                new AgentSettings("受注内容を確認し、顧客への返信を作成")) with
             {
                 Size = new DiagramSize(160, 60)
             },
             Node("model", "言語モデル", "ai", [new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, Side = DiagramSide.Top, Kind = "ai-model" }], WorkflowJsonContext.Default.ModelSettings, new ModelSettings("claude-sonnet-5-5")),
-            Node("tool", "ツール", "ai", [new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, Side = DiagramSide.Top, Kind = "ai-tool" }], WorkflowJsonContext.Default.ToolSettings, new ToolSettings("在庫を調べる")),
+            Node("tool", "ツール", "ai", [new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, Side = DiagramSide.Top, Kind = "ai-tool" }], WorkflowJsonContext.Default.ToolSettings, new ToolSettings("在庫確認")),
             Node("notify", "通知", "action", [MainIn], WorkflowJsonContext.Default.NotifySettings, new NotifySettings("#orders"))
         ],
         Categories =
@@ -132,13 +132,13 @@ public static class WorkflowDiagrams
     {
         var diagram = new Diagram(Schema);
         diagram.Add(Step("start", "trigger", 40, 120, "毎朝の受注チェック", new TriggerSettings("毎日 9:00")));
-        diagram.Add(Step("fetch", "http", 200, 120, "受注を取る", new HttpSettings("GET", "https://example.com/api/orders")));
-        diagram.Add(Step("check", "branch", 360, 120, "新しい受注がある", new BranchSettings("count > 0")));
-        diagram.Add(Step("agent", "agent", 520, 60, "返信を考える", new AgentSettings("受注の内容を読んで、お客様への返信を考える"), 160));
+        diagram.Add(Step("fetch", "http", 200, 120, "受注取得", new HttpSettings("GET", "https://example.com/api/orders")));
+        diagram.Add(Step("check", "branch", 360, 120, "新規受注あり", new BranchSettings("count > 0")));
+        diagram.Add(Step("agent", "agent", 520, 60, "返信作成", new AgentSettings("受注内容を確認し、顧客への返信を作成"), 160));
         diagram.Add(Step("model", "model", 490, 290, "言語モデル", new ModelSettings("claude-sonnet-5-5")));
-        diagram.Add(Step("stock", "tool", 650, 290, "在庫を調べる", new ToolSettings("在庫を調べる")));
-        diagram.Add(Step("reply", "notify", 800, 60, "返信を送る", new NotifySettings("#orders")));
-        diagram.Add(Step("idle", "notify", 800, 230, "担当に知らせる", new NotifySettings("#team")));
+        diagram.Add(Step("stock", "tool", 650, 290, "在庫確認", new ToolSettings("在庫確認")));
+        diagram.Add(Step("reply", "notify", 800, 60, "返信送信", new NotifySettings("#orders")));
+        diagram.Add(Step("idle", "notify", 800, 230, "担当者へ通知", new NotifySettings("#team")));
         diagram.Connect(Link("start-fetch", "start", "out", "fetch", "in", "main"));
         diagram.Connect(Link("fetch-check", "fetch", "out", "check", "in", "main"));
         diagram.Connect(Link("check-agent", "check", "true", "agent", "in", "main") with { Label = "true" });
@@ -151,7 +151,7 @@ public static class WorkflowDiagrams
     }
 
     private static IEnumerable<DiagramIssue> Issues(DiagramSnapshot snapshot) =>
-        snapshot.GetUnreachable(Schema).Select(static x => new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, "開始から届きません") { ElementIds = [x.Id] });
+        snapshot.GetUnreachable(Schema).Select(static x => new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, "開始から到達できません") { ElementIds = [x.Id] });
 
     private static DiagramNodeType Node(string name, string displayName, string category, ImmutableArray<DiagramPortDefinition> ports, JsonTypeInfo dataType, object defaultData) => new()
     {

@@ -118,8 +118,8 @@ public sealed partial class ViewToolbar
         var result = await view.Diagram.ArrangeAsync(layout);
         message = result.Outcome switch
         {
-            DiagramArrangeOutcome.Changed => "並べている間に図が変わったので、並べませんでした。",
-            DiagramArrangeOutcome.Failed => result.Error ?? "並べられませんでした。",
+            DiagramArrangeOutcome.Changed => "レイアウト中に図が変更されました。再実行してください。",
+            DiagramArrangeOutcome.Failed => result.Error ?? "レイアウトできませんでした。",
             _ => null
         };
         if (result.Outcome == DiagramArrangeOutcome.Arranged)
@@ -196,14 +196,14 @@ public sealed partial class ViewToolbar
             await using (var source = e.File.OpenReadStream(MaxOpenSize))
             {
                 var issues = await view.Diagram.LoadAsync(source);
-                message = issues.IsDefaultOrEmpty ? null : String.Create(CultureInfo.InvariantCulture, $"開くときに {issues.Length} 件の問題を直しました。");
+                message = issues.IsDefaultOrEmpty ? null : String.Create(CultureInfo.InvariantCulture, $"開くときに {issues.Length} 件の問題を修正しました。");
             }
 
             await view.ZoomToFitAsync();
         }
         catch (DiagramException)
         {
-            message = "図のデータとして読めませんでした。";
+            message = "図のデータを読み込めませんでした。";
         }
     }
 
@@ -220,7 +220,7 @@ public sealed partial class ViewToolbar
         }
         catch (Exception ex) when (ex is InvalidOperationException or JSException)
         {
-            message = "書き出せませんでした。";
+            message = "エクスポートできませんでした。";
         }
     }
 
@@ -228,9 +228,9 @@ public sealed partial class ViewToolbar
     {
         message = result switch
         {
-            { Error: { } error } => error.Message ?? "書き出せませんでした。",
-            { Content: null } => "書き出すものがありません。",
-            { Issues.IsDefaultOrEmpty: false } => "埋め込めなかった画像があります。",
+            { Error: { } error } => error.Message ?? "エクスポートできませんでした。",
+            { Content: null } => "エクスポートする要素がありません。",
+            { Issues.IsDefaultOrEmpty: false } => "一部の画像を埋め込めませんでした。",
             _ => null
         };
         if (result.Content is not { } content)

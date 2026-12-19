@@ -9,6 +9,9 @@ const NO_LINE_START = new Set([
     0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E, 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3,
     0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30F5, 0x30F6,
 ].map((code) => String.fromCharCode(code)));
+const NO_LINE_END = new Set([
+    0x0028, 0x005B, 0x007B, 0x300C, 0x300E, 0xFF08, 0x3010, 0x3008, 0x300A, 0x3014, 0xFF5B, 0xFF3B, 0x201C, 0x2018,
+].map((code) => String.fromCharCode(code)));
 const LABEL_ATTRIBUTES = ['data-label', 'data-width', 'data-lines', 'data-keep', 'data-valign', 'data-stack', 'style', 'x'];
 const FIT_ATTRIBUTES = ['data-fit', 'data-size', 'data-type'];
 const DRAWN_ATTRIBUTES = ['transform', 'd'];
@@ -57,11 +60,25 @@ function joinKept(segments, keep) {
     return units;
 }
 
+function splitOpening(line) {
+    const graphemes = segmentsOf(line.trimEnd(), 'grapheme');
+    let end = graphemes.length;
+    while ((end > 1) && NO_LINE_END.has(graphemes[end - 1])) {
+        end--;
+    }
+    return [graphemes.slice(0, end).join('').trimEnd(), graphemes.slice(end).join('')];
+}
+
 function wrapParagraph(text, width, measure, lines, keep) {
     let line = '';
     const push = () => {
         lines.push(line.trimEnd());
         line = '';
+    };
+    const breakLine = () => {
+        const [head, tail] = splitOpening(line);
+        lines.push(head);
+        line = tail;
     };
     const units = joinKept(segmentsOf(text, 'word'), keep);
     for (let i = 0; i < units.length; i++) {
@@ -83,20 +100,20 @@ function wrapParagraph(text, width, measure, lines, keep) {
             continue;
         }
         if (line !== '') {
-            push();
-            if (isSpace(segment)) {
+            breakLine();
+            if ((line === '') && isSpace(segment)) {
                 continue;
             }
         }
-        if (measure(segment) <= width) {
-            line = segment;
+        if (measure(line + segment) <= width) {
+            line += segment;
             continue;
         }
         for (const grapheme of segmentsOf(segment, 'grapheme')) {
             const next = line + grapheme;
             if ((line !== '') && (measure(next) > width) && !NO_LINE_START.has(grapheme)) {
-                push();
-                line = grapheme;
+                breakLine();
+                line += grapheme;
             } else {
                 line = next;
             }

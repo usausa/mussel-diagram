@@ -54,7 +54,7 @@ public sealed partial class HomePage
         if (e.ElementIds.Contains("pin"))
         {
             e.Cancel = true;
-            e.Reason = "この例ではピンを動かせません";
+            e.Reason = "ピンは移動できません";
         }
     }
 

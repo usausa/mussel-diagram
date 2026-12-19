@@ -13,15 +13,15 @@
             <NavLink class="page" href="workflow">ワークフロー</NavLink>
             <NavLink class="page" href="flow">業務フロー</NavLink>
             <NavLink class="page" href="er">ER 図</NavLink>
-            <NavLink class="page" href="lineage">データ系統</NavLink>
+            <NavLink class="page" href="lineage">データリネージ</NavLink>
             <NavLink class="page" href="monitor">監視</NavLink>
-            <NavLink class="page" href="electric">電気</NavLink>
+            <NavLink class="page" href="electric">電気設備</NavLink>
             <NavLink class="page" href="mindmap">マインドマップ</NavLink>
-            <NavLink class="page" href="decision">意思決定の木</NavLink>
+            <NavLink class="page" href="decision">決定木</NavLink>
         </nav>
         <span class="layout-spacer"></span>
         <MudIconButton Icon="@GridIcon" Color="Color.Inherit" Size="Size.Small" aria-label="グリッド" data-grid="@grid.Name()" OnClick="NextGrid" />
-        <MudIconButton Icon="@DarkIcon" Color="Color.Inherit" Size="Size.Small" aria-label="暗い配色" aria-pressed="@DarkText" OnClick="ToggleDark" />
+        <MudIconButton Icon="@DarkIcon" Color="Color.Inherit" Size="Size.Small" aria-label="ダークモード" aria-pressed="@DarkText" OnClick="ToggleDark" />
         <RenderModeSwitch />
     </header>
     <div class="layout-body">
@@ -33,7 +33,7 @@
                     </ChildContent>
                     <ErrorContent>
                         <div class="pa-3">
-                            <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">このページでエラーが起きました。</MudAlert>
+                            <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">このページでエラーが発生しました。</MudAlert>
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Recover">再試行</MudButton>
                         </div>
                     </ErrorContent>

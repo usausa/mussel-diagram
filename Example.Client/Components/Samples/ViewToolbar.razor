@@ -1,7 +1,7 @@
 <div class="view-toolbar" role="toolbar" aria-label="描画面の操作">
     <div class="view-toolbar-group">
         <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small" Disabled="@EditDisabled" aria-label="元に戻す" title="元に戻す (Ctrl+Z)" data-action="undo" OnClick="@(() => ExecuteAsync(DiagramCommands.Undo))" />
-        <MudIconButton Icon="@Icons.Material.Filled.Redo" Size="Size.Small" Disabled="@EditDisabled" aria-label="やり直す" title="やり直す (Ctrl+Y)" data-action="redo" OnClick="@(() => ExecuteAsync(DiagramCommands.Redo))" />
+        <MudIconButton Icon="@Icons.Material.Filled.Redo" Size="Size.Small" Disabled="@EditDisabled" aria-label="やり直し" title="やり直し (Ctrl+Y)" data-action="redo" OnClick="@(() => ExecuteAsync(DiagramCommands.Redo))" />
     </div>
     <span class="view-toolbar-separator"></span>
     <div class="view-toolbar-group">
@@ -15,14 +15,14 @@
     <div class="view-toolbar-group">
         <MudIconButton Icon="@Icons.Material.Filled.NearMe" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.BoxSelect))" aria-label="範囲選択" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.BoxSelect))" title="範囲選択" data-tool="box-select" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.BoxSelect))" />
         <MudIconButton Icon="@Icons.Material.Filled.PanTool" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Pan)" aria-label="手のひら" aria-pressed="@PressedOf(Tool == DiagramTool.Pan)" title="手のひら" data-tool="pan" OnClick="PanAsync" />
-        <MudIconButton Icon="@Icons.Material.Filled.Timeline" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Connect)" aria-label="線を引く" aria-pressed="@PressedOf(Tool == DiagramTool.Connect)" title="線を引く" data-tool="connect" OnClick="ConnectAsync" />
-        <MudIconButton Icon="@Icons.Material.Filled.DoNotTouch" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.None))" aria-label="何もしない" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.None))" title="何もしない" data-tool="none" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.None))" />
+        <MudIconButton Icon="@Icons.Material.Filled.Timeline" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Connect)" aria-label="コネクタ" aria-pressed="@PressedOf(Tool == DiagramTool.Connect)" title="コネクタ" data-tool="connect" OnClick="ConnectAsync" />
+        <MudIconButton Icon="@Icons.Material.Filled.DoNotTouch" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.None))" aria-label="背景ドラッグなし" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.None))" title="背景ドラッグなし" data-tool="none" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.None))" />
     </div>
     @if (SnapToElementsChanged.HasDelegate)
     {
         <span class="view-toolbar-separator"></span>
         <div class="view-toolbar-group">
-            <MudIconButton Icon="@Icons.Material.Filled.Straighten" Size="Size.Small" Color="@ColorOf(SnapToElements)" aria-label="位置合わせ" aria-pressed="@PressedOf(SnapToElements)" title="ほかの図形との位置合わせ" data-action="snap-to-elements" OnClick="ToggleSnapAsync" />
+            <MudIconButton Icon="@Icons.Material.Filled.Straighten" Size="Size.Small" Color="@ColorOf(SnapToElements)" aria-label="スマートガイド" aria-pressed="@PressedOf(SnapToElements)" title="スマートガイド" data-action="snap-to-elements" OnClick="ToggleSnapAsync" />
         </div>
     }
     <span class="view-toolbar-separator"></span>
@@ -35,8 +35,8 @@
             }
         </MudMenu>
         <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" Disabled="@(View is null)" aria-label="拡大" title="拡大" data-action="zoom-in" OnClick="@(() => ExecuteAsync(DiagramCommands.ZoomIn))" />
-        <MudIconButton Icon="@Icons.Material.Filled.FitScreen" Size="Size.Small" Disabled="@(View is null)" aria-label="全体表示" title="全体表示" data-action="zoom-fit" OnClick="@(() => ExecuteAsync(DiagramCommands.ZoomToFit))" />
-        <MudIconButton Icon="@Icons.Material.Filled.CenterFocusStrong" Size="Size.Small" Disabled="@(View is null)" aria-label="選んだ要素を表示" title="選んだ要素を表示" data-action="zoom-selection" OnClick="@(() => ExecuteAsync(DiagramCommands.ZoomToSelection))" />
+        <MudIconButton Icon="@Icons.Material.Filled.FitScreen" Size="Size.Small" Disabled="@(View is null)" aria-label="全体を表示" title="全体を表示" data-action="zoom-fit" OnClick="@(() => ExecuteAsync(DiagramCommands.ZoomToFit))" />
+        <MudIconButton Icon="@Icons.Material.Filled.CenterFocusStrong" Size="Size.Small" Disabled="@(View is null)" aria-label="選択範囲を表示" title="選択範囲を表示" data-action="zoom-selection" OnClick="@(() => ExecuteAsync(DiagramCommands.ZoomToSelection))" />
     </div>
     <span class="view-toolbar-separator"></span>
     <div class="view-toolbar-group">
@@ -50,28 +50,28 @@
         <MudIconButton Icon="@Icons.Material.Filled.SelectAll" Size="Size.Small" Disabled="@EditDisabled" aria-label="グループ化" title="グループ化 (Ctrl+G)" data-action="group" OnClick="@(() => ExecuteAsync(DiagramCommands.Group))" />
         <MudIconButton Icon="@Icons.Material.Filled.Deselect" Size="Size.Small" Disabled="@EditDisabled" aria-label="グループ解除" title="グループ解除 (Ctrl+Shift+U)" data-action="ungroup" OnClick="@(() => ExecuteAsync(DiagramCommands.Ungroup))" />
         <MudIconButton Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Disabled="@EditDisabled" aria-label="ロックの切り替え" title="ロックの切り替え (Ctrl+L)" data-action="lock" OnClick="@(() => ExecuteAsync(DiagramCommands.ToggleLock))" />
-        <MudIconButton Icon="@Icons.Material.Filled.SettingsBackupRestore" Size="Size.Small" Disabled="@EditDisabled" aria-label="ラベルの位置を戻す" title="ラベルの位置を戻す" data-action="reset-labels" OnClick="@(() => ExecuteAsync(DiagramCommands.ResetLabels))" />
+        <MudIconButton Icon="@Icons.Material.Filled.SettingsBackupRestore" Size="Size.Small" Disabled="@EditDisabled" aria-label="ラベルの位置をリセット" title="ラベルの位置をリセット" data-action="reset-labels" OnClick="@(() => ExecuteAsync(DiagramCommands.ResetLabels))" />
         <MudMenu Icon="@Icons.Material.Filled.AlignHorizontalLeft" Size="Size.Small" Dense="true" Disabled="@EditDisabled" AriaLabel="整列" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="整列" data-action="align-menu">
-            <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalLeft" Label="左に揃える" data-action="align-left" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignLeft))" />
-            <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalCenter" Label="左右の中央に揃える" data-action="align-center" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignCenter))" />
-            <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalRight" Label="右に揃える" data-action="align-right" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignRight))" />
-            <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalTop" Label="上に揃える" data-action="align-top" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignTop))" />
-            <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalCenter" Label="上下の中央に揃える" data-action="align-middle" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignMiddle))" />
-            <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalBottom" Label="下に揃える" data-action="align-bottom" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignBottom))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalLeft" Label="左揃え" data-action="align-left" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignLeft))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalCenter" Label="左右中央揃え" data-action="align-center" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignCenter))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalRight" Label="右揃え" data-action="align-right" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignRight))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalTop" Label="上揃え" data-action="align-top" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignTop))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalCenter" Label="上下中央揃え" data-action="align-middle" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignMiddle))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.AlignVerticalBottom" Label="下揃え" data-action="align-bottom" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignBottom))" />
             <MudDivider />
-            <MudMenuItem Icon="@Icons.Material.Filled.HorizontalDistribute" Label="左右に等間隔" data-action="distribute-horizontally" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeHorizontally))" />
-            <MudMenuItem Icon="@Icons.Material.Filled.VerticalDistribute" Label="上下に等間隔" data-action="distribute-vertically" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeVertically))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.HorizontalDistribute" Label="左右に整列" data-action="distribute-horizontally" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeHorizontally))" />
+            <MudMenuItem Icon="@Icons.Material.Filled.VerticalDistribute" Label="上下に整列" data-action="distribute-vertically" OnClick="@(() => ExecuteAsync(DiagramCommands.DistributeVertically))" />
         </MudMenu>
         @if (!ReadOnly)
         {
-            <MudMenu Icon="@Icons.Material.Filled.AccountTree" Size="Size.Small" Dense="true" Disabled="@EditDisabled" AriaLabel="並べる" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="並べる" data-action="arrange-menu">
+            <MudMenu Icon="@Icons.Material.Filled.AccountTree" Size="Size.Small" Dense="true" Disabled="@EditDisabled" AriaLabel="レイアウト" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="レイアウト" data-action="arrange-menu">
                 <MudMenuItem Label="既定" data-action="arrange-default" OnClick="@(() => ArrangeAsync(null))" />
-                <MudMenuItem Label="層状(下へ)" data-action="arrange-layered-down" OnClick="@(() => ArrangeAsync(LayeredDown))" />
-                <MudMenuItem Label="層状(右へ)" data-action="arrange-layered-right" OnClick="@(() => ArrangeAsync(LayeredRight))" />
-                <MudMenuItem Label="木(下へ)" data-action="arrange-tree-down" OnClick="@(() => ArrangeAsync(TreeDown))" />
-                <MudMenuItem Label="木(右へ)" data-action="arrange-tree-right" OnClick="@(() => ArrangeAsync(TreeRight))" />
-                <MudMenuItem Label="力学" data-action="arrange-force" OnClick="@(() => ArrangeAsync(Force))" />
-                <MudMenuItem Label="円" data-action="arrange-circle" OnClick="@(() => ArrangeAsync(Circle))" />
+                <MudMenuItem Label="フロー(上から下)" data-action="arrange-layered-down" OnClick="@(() => ArrangeAsync(LayeredDown))" />
+                <MudMenuItem Label="フロー(左から右)" data-action="arrange-layered-right" OnClick="@(() => ArrangeAsync(LayeredRight))" />
+                <MudMenuItem Label="ツリー(上から下)" data-action="arrange-tree-down" OnClick="@(() => ArrangeAsync(TreeDown))" />
+                <MudMenuItem Label="ツリー(左から右)" data-action="arrange-tree-right" OnClick="@(() => ArrangeAsync(TreeRight))" />
+                <MudMenuItem Label="力指向" data-action="arrange-force" OnClick="@(() => ArrangeAsync(Force))" />
+                <MudMenuItem Label="円形" data-action="arrange-circle" OnClick="@(() => ArrangeAsync(Circle))" />
             </MudMenu>
         }
     </div>
@@ -79,12 +79,12 @@
     <div class="view-toolbar-group">
         <MudIconButton Icon="@Icons.Material.Filled.FolderOpen" Size="Size.Small" Disabled="@EditDisabled" aria-label="開く" title="開く" data-action="open" OnClick="PickAsync" />
         <InputFile @ref="picker" OnChange="OpenAsync" accept=".json,.png,.svg" hidden data-action="open-file" />
-        <MudMenu Icon="@Icons.Material.Filled.Download" Size="Size.Small" Dense="true" Disabled="@(View is null)" AriaLabel="書き出し" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="書き出し" data-action="export-menu">
+        <MudMenu Icon="@Icons.Material.Filled.Download" Size="Size.Small" Dense="true" Disabled="@(View is null)" AriaLabel="エクスポート" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="エクスポート" data-action="export-menu">
             <MudMenuItem Icon="@RangeIcon(ExportRange.All)" Label="全体" AutoClose="false" data-action="export-all" OnClick="@(() => ChooseRange(ExportRange.All))" />
-            <MudMenuItem Icon="@RangeIcon(ExportRange.Selection)" Label="選んだ要素" AutoClose="false" Disabled="@(!HasSelection)" data-action="export-selection" OnClick="@(() => ChooseRange(ExportRange.Selection))" />
-            <MudMenuItem Icon="@RangeIcon(ExportRange.Visible)" Label="見えている範囲" AutoClose="false" data-action="export-visible" OnClick="@(() => ChooseRange(ExportRange.Visible))" />
+            <MudMenuItem Icon="@RangeIcon(ExportRange.Selection)" Label="選択範囲" AutoClose="false" Disabled="@(!HasSelection)" data-action="export-selection" OnClick="@(() => ChooseRange(ExportRange.Selection))" />
+            <MudMenuItem Icon="@RangeIcon(ExportRange.Visible)" Label="表示範囲" AutoClose="false" data-action="export-visible" OnClick="@(() => ChooseRange(ExportRange.Visible))" />
             <MudDivider />
-            <MudMenuItem Icon="@EmbedIcon" Label="図のデータを入れる" AutoClose="false" data-action="export-embed" OnClick="ToggleEmbed" />
+            <MudMenuItem Icon="@EmbedIcon" Label="図のデータを埋め込む" AutoClose="false" data-action="export-embed" OnClick="ToggleEmbed" />
             <MudDivider />
             <MudMenuItem Label="SVG" data-action="export-svg" OnClick="ExportSvgAsync" />
             <MudMenuItem Label="PNG" data-action="export-png" OnClick="@(() => ExportImageAsync(DiagramImageFormat.Png))" />

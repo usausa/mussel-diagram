@@ -134,7 +134,7 @@ public sealed class WorkflowRun
                 Badges =
                 [
                     new DiagramBadge { Kind = WorkflowDiagrams.StatusBadge, Text = "完了", Tone = DiagramBadgeTone.Success },
-                    new DiagramBadge { Kind = WorkflowDiagrams.RunsBadge, Text = runs.GetValueOrDefault(id, 1).ToString(CultureInfo.InvariantCulture), Tooltip = "もう一度実行" }
+                    new DiagramBadge { Kind = WorkflowDiagrams.RunsBadge, Text = runs.GetValueOrDefault(id, 1).ToString(CultureInfo.InvariantCulture), Tooltip = "再実行" }
                 ]
             };
         }

@@ -274,7 +274,7 @@ public sealed class OperationCommitTests : BunitContext
 
         var dropped = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("process", new DiagramRect(1e12, 0, 120, 60), null, null, null, cut.Instance.ScriptVersion, 0));
 
-        Assert.Equal((false, "The diagram has the maximum number of this type."), (dropped.Accepted, dropped.Reason));
+        Assert.Equal((false, "This type has reached its maximum number of elements."), (dropped.Accepted, dropped.Reason));
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class OperationCommitTests : BunitContext
 
         var moved = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["asg"], new DiagramPoint(-1, 0), false, null, null, cut.Instance.ScriptVersion, 0));
 
-        Assert.Equal((false, "The element cannot be placed here."), (moved.Accepted, moved.Reason));
+        Assert.Equal((false, "The element can't be placed here."), (moved.Accepted, moved.Reason));
         Assert.Equal(-1e12, ((DiagramBox)diagram.Find("member")!).Bounds.X);
     }
 
@@ -484,7 +484,7 @@ public sealed class OperationCommitTests : BunitContext
         Assert.Equal(new DiagramLinkEnd(e.PlacedElement.Id, "in"), e.Target);
         Assert.Equal(version + 1, diagram.Snapshot.Version);
         Assert.False(full.Accepted);
-        Assert.Equal("The diagram has the maximum number of this type.", full.Reason);
+        Assert.Equal("This type has reached its maximum number of elements.", full.Reason);
         diagram.Undo();
         Assert.False(diagram.Snapshot.Contains(e.PlacedElement.Id));
         Assert.False(diagram.Snapshot.Contains(e.LinkId));

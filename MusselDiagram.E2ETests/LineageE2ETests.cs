@@ -69,8 +69,8 @@ public sealed class LineageE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(Node("order_items")).ToHaveCSSAsync("opacity", "0.25");
         await Expect(Link("order_items.price-to-load-sales.amount")).ToHaveCSSAsync("opacity", "0.25");
         await Expect(Group("ec-db")).ToHaveCSSAsync("opacity", "1");
-        await Expect(panel.Locator("[data-list='before'] .lineage-empty")).ToHaveTextAsync("なし");
-        await Expect(panel.Locator("[data-list='after'] .lineage-item")).ToHaveTextAsync("売上の取り込み");
+        await Expect(panel.Locator("[data-list='before'] .lineage-empty")).ToHaveTextAsync("該当なし");
+        await Expect(panel.Locator("[data-list='after'] .lineage-item")).ToHaveTextAsync("売上取り込み");
     }
 
     [Theory]
@@ -93,11 +93,11 @@ public sealed class LineageE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(view.Locator("g.mussel-diagram-node[data-id='customers'] .lineage-row[data-row='2'] > .lineage-band")).ToHaveCSSAsync("fill-opacity", "0.25");
         await Expect(view.Locator("g.mussel-diagram-node[data-id='customers'] .lineage-row[data-row='1'] > .lineage-band")).ToHaveCSSAsync("fill-opacity", "1");
         await Expect(view.Locator(".mussel-diagram-badge-set[data-link]")).ToHaveCountAsync(2);
-        await Expect(view.Locator(".mussel-diagram-badge-set[data-for='dim_customer.region-to-daily-sales.region'] text")).ToHaveTextAsync("そのまま");
+        await Expect(view.Locator(".mussel-diagram-badge-set[data-for='dim_customer.region-to-daily-sales.region'] text")).ToHaveTextAsync("無変換");
         await Expect(view.Locator(".mussel-diagram-badge-set[data-for='customers.prefecture-to-shape-customers.region'] text")).ToHaveTextAsync("変換");
         await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("daily_sales.region");
         await Expect(panel.Locator("[data-list='before'] .lineage-item")).ToHaveTextAsync("dim_customer.region");
-        await Expect(panel.Locator("[data-list='after'] .lineage-item")).ToHaveTextAsync("売上の画面.地方別の売上");
+        await Expect(panel.Locator("[data-list='after'] .lineage-item")).ToHaveTextAsync("売上ダッシュボード.地方別売上");
         await Expect(panel.Locator("[data-list='upstream'] .lineage-item")).ToHaveCountAsync(4);
     }
 
@@ -108,7 +108,7 @@ public sealed class LineageE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await OpenAsync(mode);
         var panel = opened!.Page.Locator("[data-panel='lineage']");
         await ClickAsync(Header("fact_sales"));
-        await Expect(panel.Locator("[data-list='before'] .lineage-item")).ToHaveTextAsync("売上の取り込み");
+        await Expect(panel.Locator("[data-list='before'] .lineage-item")).ToHaveTextAsync("売上取り込み");
         await Expect(panel.Locator("[data-list='after'] .lineage-item")).ToHaveCountAsync(2);
 
         await panel.Locator("[data-list='upstream'] .lineage-item[data-element='orders']").ClickAsync();
@@ -132,7 +132,7 @@ public sealed class LineageE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='customers'][data-selected]")).ToHaveCountAsync(1);
         await Expect(Node("customers")).ToHaveClassAsync(State("selected-2"));
         await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("customers.prefecture");
-        await Expect(panel.Locator("[data-list='upstream'] .lineage-empty")).ToHaveTextAsync("なし");
+        await Expect(panel.Locator("[data-list='upstream'] .lineage-empty")).ToHaveTextAsync("該当なし");
         await Expect(panel.Locator("[data-list='downstream'] .lineage-item")).ToHaveCountAsync(7);
     }
 
@@ -170,16 +170,16 @@ public sealed class LineageE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await ExpectSelectedAsync("load-sales");
         Assert.True(await page.EvaluateAsync<bool>("() => window.lastKey"));
         await Expect(Node("load-sales")).ToHaveClassAsync(State("lineage-selected"));
-        await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("売上の取り込み");
+        await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("売上取り込み");
         await page.Keyboard.PressAsync("ArrowRight");
         await ExpectSelectedAsync("fact_sales");
         await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("fact_sales");
-        await Expect(panel.Locator("[data-list='before'] .lineage-item")).ToHaveTextAsync("売上の取り込み");
+        await Expect(panel.Locator("[data-list='before'] .lineage-item")).ToHaveTextAsync("売上取り込み");
         await page.Keyboard.PressAsync("ArrowLeft");
         await ExpectSelectedAsync("load-sales");
         await page.Keyboard.PressAsync("ArrowDown");
         await ExpectSelectedAsync("shape-customers");
-        await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("会員の整形");
+        await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("会員整形");
         await page.Keyboard.PressAsync("ArrowUp");
         await ExpectSelectedAsync("load-sales");
         await page.Keyboard.PressAsync("Control+ArrowRight");
@@ -193,7 +193,7 @@ public sealed class LineageE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await ExpectSelectedAsync("dwh");
         await page.Keyboard.PressAsync("ArrowLeft");
         await ExpectSelectedAsync("load-sales");
-        await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("売上の取り込み");
+        await Expect(panel.Locator(".lineage-focus")).ToHaveTextAsync("売上取り込み");
     }
 
     private static Regex State(string name) => new($"(^| )mussel-diagram-state-{Regex.Escape(name)}( |$)");

@@ -53,6 +53,14 @@ test('a line does not start with full-width punctuation or closing quotes', () =
     }
 });
 
+test('a line does not end with an opening bracket', () => {
+    for (const mark of ['(', '[', '{', '「', '『', '（', '【', '〈', '《', '〔', '｛', '［', '“', '‘']) {
+        assert.deepEqual(wrapLabel(`あいう${mark}えお`, 40, 0, measure).lines, ['あいう', `${mark}えお`]);
+    }
+    assert.deepEqual(wrapLabel('abc (def)', 50, 0, measure).lines, ['abc', '(def)']);
+    assert.deepEqual(wrapLabel('ab (cdefgh', 50, 0, measure).lines, ['ab', '(cdef', 'gh']);
+});
+
 test('line breaks in the text are kept', () => {
     assert.deepEqual(wrapLabel('a\nb', 100, 0, measure).lines, ['a', 'b']);
     assert.deepEqual(wrapLabel('a\r\n\r\nb', 100, 0, measure).lines, ['a', '', 'b']);

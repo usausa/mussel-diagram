@@ -39,7 +39,7 @@ public sealed partial class MindMapPage
             view.Commands.Add(new DiagramCommand
             {
                 Name = MindMapDiagrams.AddChild,
-                DisplayName = "子を足す",
+                DisplayName = "子を追加",
                 Keys = ["Tab"],
                 CanExecute = static c => MindMapDiagrams.CanAddChild(c.Diagram.Snapshot, c.SelectedIds),
                 Execute = static c => EditAsync(c.View, MindMapDiagrams.AddChildTo(c.Diagram, c.SelectedIds[0]))
@@ -47,7 +47,7 @@ public sealed partial class MindMapPage
             view.Commands.Add(new DiagramCommand
             {
                 Name = MindMapDiagrams.AddSibling,
-                DisplayName = "兄弟を足す",
+                DisplayName = "兄弟を追加",
                 Keys = ["Enter"],
                 CanExecute = static c => MindMapDiagrams.CanAddSibling(c.Diagram.Snapshot, c.SelectedIds),
                 Execute = static c => EditAsync(c.View, MindMapDiagrams.AddSiblingOf(c.Diagram, c.SelectedIds[0]))

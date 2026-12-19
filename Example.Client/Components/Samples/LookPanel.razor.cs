@@ -10,9 +10,9 @@ public sealed partial class LookPanel : IDisposable
     [
         ("#FFFFFF", "白"),
         ("#212121", "黒"),
-        ("#757575", "灰"),
+        ("#757575", "灰色"),
         ("#E53935", "赤"),
-        ("#FB8C00", "橙"),
+        ("#FB8C00", "オレンジ"),
         ("#43A047", "緑"),
         ("#1E88E5", "青"),
         ("#8E24AA", "紫")
@@ -53,7 +53,7 @@ public sealed partial class LookPanel : IDisposable
 
     private static readonly (DiagramLineForm Value, string Text)[] Forms =
     [
-        (DiagramLineForm.Orthogonal, "直交"),
+        (DiagramLineForm.Orthogonal, "直角"),
         (DiagramLineForm.Straight, "直線"),
         (DiagramLineForm.Curved, "曲線")
     ];

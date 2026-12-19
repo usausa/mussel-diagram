@@ -83,7 +83,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await opened.Page.Keyboard.PressAsync("ArrowDown");
         await Expect(pin).ToHaveAttributeAsync("transform", "translate(46,166)");
 
-        await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveTextAsync("この例ではピンを動かせません");
+        await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveTextAsync("ピンは移動できません");
         await Expect(pin).ToHaveAttributeAsync("transform", "translate(46,156)");
         Assert.Equal("""[[["pin"],0,10,null,0]]""", await CommitsAsync());
     }
@@ -367,7 +367,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowLeft" : "Alt+ArrowLeft"));
         Assert.Equal(!mac, await PressAndSeeWhetherStoppedAsync(mac ? "Meta+ArrowRight" : "Alt+ArrowRight"));
         await Expect(editor).ToBeFocusedAsync();
-        await Expect(editor).ToHaveValueAsync("四角");
+        await Expect(editor).ToHaveValueAsync("長方形");
         await ExpectSelectedAsync("rect");
     }
 
@@ -532,7 +532,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.WaitForFunctionAsync("() => window.rejected.length > 0");
         await page.WaitForTimeoutAsync(300);
         await ExpectSelectedAsync("rect");
-        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='rect'] > text.mussel-diagram-label[data-label='四角']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='rect'] > text.mussel-diagram-label[data-label='長方形']")).ToHaveCountAsync(1);
     }
 
     [Fact]
@@ -1492,7 +1492,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await Expect(editor).ToHaveCountAsync(0);
         await page.Keyboard.TypeAsync("S");
         await Expect(editor).ToHaveValueAsync("S");
-        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='四角']")).ToHaveCountAsync(1);
+        await Expect(Node("rect").Locator("> text.mussel-diagram-label[data-label='長方形']")).ToHaveCountAsync(1);
     }
 
     private ILocator Node(string id) => opened!.View.Locator($"g.mussel-diagram-node[data-id='{id}']");

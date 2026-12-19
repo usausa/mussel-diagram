@@ -27,7 +27,7 @@ public static class MindMapDiagrams
             new DiagramNodeType
             {
                 Name = Center,
-                DisplayName = "中心",
+                DisplayName = "中心トピック",
                 Size = new DiagramSize(160, 48),
                 MinSize = new DiagramSize(96, 44),
                 Sizing = DiagramSizing.Content,
@@ -41,7 +41,7 @@ public static class MindMapDiagrams
             new DiagramNodeType
             {
                 Name = Topic,
-                DisplayName = "話題",
+                DisplayName = "トピック",
                 Size = new DiagramSize(TopicWidth, TopicHeight),
                 MinSize = new DiagramSize(48, 30),
                 Sizing = DiagramSizing.Content,
@@ -60,13 +60,13 @@ public static class MindMapDiagrams
         var diagram = new Diagram(Schema);
         using (diagram.BeginUpdate())
         {
-            diagram.Add(new DiagramNode { Id = Center, Type = Center, Label = "新サービスの企画", Bounds = new DiagramRect(-80, -24, 160, 48) });
-            AddBranch(diagram, "goal", 1, 0, "目的", ["はじめて使う人が 3 分で最初の結果を得られるように、登録の手順を減らす", "続けて使う人を増やす"]);
-            AddBranch(diagram, "users", 1, 1, "利用者", ["小さな店の店主", "店の手伝いをする家族"]);
-            AddBranch(diagram, "features", 1, 2, "機能", ["予約の受け付け", "売上の集計", "お知らせの配信"]);
-            AddBranch(diagram, "revenue", -1, 3, "収益", ["月額の料金", "決済の手数料"]);
-            AddBranch(diagram, "schedule", -1, 4, "日程", ["試作は 1 月", "公開は 4 月"]);
-            AddBranch(diagram, "risks", -1, 5, "リスク", ["競合の値下げ", "人手の不足"]);
+            diagram.Add(new DiagramNode { Id = Center, Type = Center, Label = "新サービス企画", Bounds = new DiagramRect(-80, -24, 160, 48) });
+            AddBranch(diagram, "goal", 1, 0, "目的", ["初回利用者が 3 分で最初の結果を得られるよう、登録手順を簡素化", "継続利用者の増加"]);
+            AddBranch(diagram, "users", 1, 1, "利用者", ["小規模店舗の店主", "店舗を手伝う家族"]);
+            AddBranch(diagram, "features", 1, 2, "機能", ["予約受付", "売上集計", "お知らせ配信"]);
+            AddBranch(diagram, "revenue", -1, 3, "収益", ["月額料金", "決済手数料"]);
+            AddBranch(diagram, "schedule", -1, 4, "日程", ["試作: 1 月", "公開: 4 月"]);
+            AddBranch(diagram, "risks", -1, 5, "リスク", ["競合他社の値下げ", "人手不足"]);
             diagram.Replace(((DiagramNode)diagram.Find("risks")!) with { Collapsed = true });
         }
 

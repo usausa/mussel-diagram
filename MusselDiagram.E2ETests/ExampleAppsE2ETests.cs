@@ -53,7 +53,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
     public async Task TheDarkThemeMakesTheScrollbarsDark()
     {
         opened = await app.OpenAsync(string.Empty, "server");
-        await opened.Page.Locator("button[aria-label='暗い配色']").ClickAsync();
+        await opened.Page.Locator("button[aria-label='ダークモード']").ClickAsync();
         await Expect(opened.View).ToHaveCSSAsync("color-scheme", "dark");
         await Expect(opened.Page.Locator(".mussel-diagram-palette").First).ToHaveCSSAsync("color-scheme", "dark");
     }
@@ -75,7 +75,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await ClickAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape");
         var name = opened.Page.Locator("[data-panel='settings'] input").First;
-        await Expect(name).ToHaveValueAsync("受注を取る");
+        await Expect(name).ToHaveValueAsync("受注取得");
         await name.FillAsync("注文を取る");
         await name.PressAsync("Tab");
         await Expect(view.Locator("g.mussel-diagram-node[data-id='fetch'] > text.mussel-diagram-label[data-label='注文を取る']")).ToHaveCountAsync(1);
@@ -110,7 +110,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Locator("[data-action='add-column']").ClickAsync();
         var rows = view.Locator("g.mussel-diagram-node[data-id='orders'] g.er-row");
         await Expect(rows).ToHaveCountAsync(4);
-        await page.Locator("[data-panel='table'] [data-column='c2'] button[aria-label='列を消す']").ClickAsync();
+        await page.Locator("[data-panel='table'] [data-column='c2'] button[aria-label='列を削除']").ClickAsync();
         await Expect(rows).ToHaveCountAsync(3);
         await Expect(links).ToHaveCountAsync(2);
     }
@@ -164,7 +164,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Mouse.MoveAsync(x, y);
         await page.Mouse.DownAsync();
         await page.Mouse.MoveAsync(x + 100, y - 50, new() { Steps = 6 });
-        await Expect(page.Locator(".mussel-diagram-reason")).ToHaveTextAsync("ここには置けません");
+        await Expect(page.Locator(".mussel-diagram-reason")).ToHaveTextAsync("ここには配置できません");
         await page.Mouse.UpAsync();
         await Expect(name).Not.ToHaveAttributeAsync("data-offset", moved);
 
@@ -340,7 +340,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var page = opened.Page;
         var transformer = view.Locator("g.mussel-diagram-node[data-id='tr2']");
         await Expect(transformer).ToHaveClassAsync(new Regex("mussel-diagram-warning"));
-        await Expect(transformer.Locator(":scope > title")).ToHaveTextAsync(new Regex("負荷の合計 60 kVA が容量 50 kVA を超えています"));
+        await Expect(transformer.Locator(":scope > title")).ToHaveTextAsync(new Regex("負荷合計 60 kVA が容量 50 kVA を超えています"));
         await Expect(view.Locator(".mussel-diagram-badge-set[data-for='tr2'] .mussel-diagram-badge[data-tone='error'] text")).ToHaveTextAsync("点検期限切れ");
         await Expect(view.Locator(".mussel-diagram-badge-set[data-for='vcb'] .mussel-diagram-badge[data-tone='warning'] text")).ToHaveTextAsync(new Regex("^点検 [0-9]+/[0-9]+$"));
         await Expect(page.Locator(".ledger-item[data-device='tr2']")).ToHaveAttributeAsync("data-status", "expired");
@@ -391,7 +391,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var page = opened.Page;
         if (dark)
         {
-            await page.Locator("button[aria-label='暗い配色']").ClickAsync();
+            await page.Locator("button[aria-label='ダークモード']").ClickAsync();
             await Expect(page.Locator(".layout")).ToHaveClassAsync(new Regex("mussel-dark"));
         }
 
@@ -777,7 +777,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await Expect(nodes).ToHaveCountAsync(nodeCount + 2);
         await Expect(links).ToHaveCountAsync(linkCount + 1);
-        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='四角']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='長方形']")).ToHaveCountAsync(1);
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-selected] > text.mussel-diagram-label[data-label='ひし形']")).ToHaveCountAsync(1);
     }
 
@@ -829,13 +829,13 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ShiftClickAsync("g.mussel-diagram-node[data-id='hexagon'] > .mussel-diagram-shape");
         await Expect(hexagon).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.Locator("[data-action='align-menu'] button").First.ClickAsync();
-        await page.GetByRole(AriaRole.Menuitem, new() { Name = "上に揃える", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Menuitem, new() { Name = "上揃え", Exact = true }).ClickAsync();
         await Expect(hexagon).ToHaveAttributeAsync("transform", "translate(320,600)");
 
         await ShiftClickAsync("g.mussel-diagram-node[data-id='card'] > .mussel-diagram-shape");
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='card']")).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.Locator("[data-action='align-menu'] button").First.ClickAsync();
-        await page.GetByRole(AriaRole.Menuitem, new() { Name = "左右に等間隔", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Menuitem, new() { Name = "左右に整列", Exact = true }).ClickAsync();
         await Expect(hexagon).ToHaveAttributeAsync("transform", "translate(310,600)");
     }
 
@@ -851,7 +851,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var viewport = view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
         var fitted = await viewport.GetAttributeAsync("transform") ?? string.Empty;
 
-        await ArrangeAsync("層状(下へ)");
+        await ArrangeAsync("フロー(上から下)");
 
         await Expect(start).ToHaveAttributeAsync("transform", "translate(280,60)");
         await Expect(fetch).ToHaveAttributeAsync("transform", "translate(280,210)");
@@ -871,7 +871,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(viewport).Not.ToHaveAttributeAsync("transform", fitted);
         fitted = await viewport.GetAttributeAsync("transform") ?? string.Empty;
 
-        await ArrangeAsync("円");
+        await ArrangeAsync("円形");
         await Expect(start).Not.ToHaveAttributeAsync("transform", "translate(40,250)");
         await Expect(viewport).Not.ToHaveAttributeAsync("transform", fitted);
         await ExpectCenteredAsync();
@@ -912,7 +912,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Locator("[data-action='export-menu'] button").First.ClickAsync();
         await page.GetByRole(AriaRole.Menuitem, new() { Name = "SVG", Exact = true }).ClickAsync();
 
-        var message = page.GetByText("書き出せませんでした。");
+        var message = page.GetByText("エクスポートできませんでした。");
         await Expect(message).ToBeVisibleAsync();
         await page.Locator(".diagram-area .mud-alert-close button").ClickAsync();
         await Expect(message).ToHaveCountAsync(0);
@@ -929,7 +929,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Locator("[data-action='export-menu'] button").First.ClickAsync();
         await page.GetByRole(AriaRole.Menuitem, new() { Name = "PNG", Exact = true }).ClickAsync();
 
-        var message = page.GetByText("画像が大きすぎて、ブラウザーで描けません");
+        var message = page.GetByText("画像が大きすぎるため、ブラウザーで描画できません");
         await Expect(message).ToBeVisibleAsync();
         await page.Locator(".diagram-area .mud-alert-close button").ClickAsync();
         await Expect(message).ToHaveCountAsync(0);
@@ -949,7 +949,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Locator("[data-action='export-menu'] button").First.ClickAsync();
         await page.GetByRole(AriaRole.Menuitem, new() { Name = "SVG", Exact = true }).ClickAsync();
 
-        await Expect(page.GetByText("書き出すものがありません。")).ToBeVisibleAsync();
+        await Expect(page.GetByText("エクスポートする要素がありません。")).ToBeVisibleAsync();
     }
 
     [Theory]
@@ -962,7 +962,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var png = await DownloadAsync("PNG", "diagram.png");
 
         Assert.Equal([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], png[..8]);
-        await Expect(opened.Page.GetByText("埋め込めなかった画像があります。")).ToBeVisibleAsync();
+        await Expect(opened.Page.GetByText("一部の画像を埋め込めませんでした。")).ToBeVisibleAsync();
     }
 
     [Theory]
@@ -1025,7 +1025,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var boxes = opened.View.Locator("g.mussel-diagram-node, g.mussel-diagram-group");
         var count = await boxes.CountAsync();
         await page.Locator("[data-action='export-menu'] button").First.ClickAsync();
-        var embed = page.GetByRole(AriaRole.Menuitem, new() { Name = "図のデータを入れる", Exact = true });
+        var embed = page.GetByRole(AriaRole.Menuitem, new() { Name = "図のデータを埋め込む", Exact = true });
         var on = await embed.Locator("svg").InnerHTMLAsync();
 
         await embed.ClickAsync();
@@ -1035,7 +1035,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         Assert.DoesNotContain("mussel-diagram", Encoding.Latin1.GetString(png), StringComparison.Ordinal);
         await page.Locator("[data-action='open-file']").SetInputFilesAsync(new FilePayload { Name = "diagram.png", MimeType = "image/png", Buffer = png });
-        await Expect(page.GetByText("図のデータとして読めませんでした。")).ToBeVisibleAsync();
+        await Expect(page.GetByText("図のデータを読み込めませんでした。")).ToBeVisibleAsync();
         await Expect(boxes).ToHaveCountAsync(count);
     }
 
@@ -1057,7 +1057,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ClickAsync("g.mussel-diagram-group[data-id='left'] > text.mussel-diagram-label");
         await ShiftClickAsync("g.mussel-diagram-group[data-id='right'] > text.mussel-diagram-label");
 
-        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選んだ要素")));
+        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選択範囲")));
 
         Assert.Equal(["diamond", "left", "rect", "rect-diamond", "right", "star1", "star1-triangle", "star2", "star2-triangle", "triangle"], IdsIn(svg));
         Assert.Equal((170d, 90d, 580d, 320d), ExportClip(svg));
@@ -1067,8 +1067,8 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ClickBackgroundAsync();
         await Expect(opened.View.Locator("[data-selected]")).ToHaveCountAsync(0);
         await page.Locator("[data-action='export-menu'] button").First.ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Menuitem, new() { Name = "選んだ要素", Exact = true })).ToBeDisabledAsync();
-        Assert.NotEqual(await MarkAsync("見えている範囲"), await MarkAsync("全体"));
+        await Expect(page.GetByRole(AriaRole.Menuitem, new() { Name = "選択範囲", Exact = true })).ToBeDisabledAsync();
+        Assert.NotEqual(await MarkAsync("表示範囲"), await MarkAsync("全体"));
         var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Menuitem, new() { Name = "SVG", Exact = true }).ClickAsync());
         var all = XDocument.Parse(await File.ReadAllTextAsync(await download.PathAsync(), TestContext.Current.CancellationToken));
         Assert.Contains("card", IdsIn(all));
@@ -1086,7 +1086,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ClickAsync("g.mussel-diagram-node[data-id='router']");
         await Expect(router).ToHaveAttributeAsync("data-selected", string.Empty);
 
-        var text = Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選んだ要素"));
+        var text = Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選択範囲"));
 
         var svg = XDocument.Parse(text);
         Assert.Equal(["router"], IdsIn(svg));
@@ -1119,7 +1119,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ClickAsync("g.mussel-diagram-node[data-id='agent'] > .mussel-diagram-shape");
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='agent']")).ToHaveAttributeAsync("data-selected", string.Empty);
 
-        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選んだ要素")));
+        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選択範囲")));
 
         Assert.Equal(["agent"], IdsIn(svg));
         var badges = svg.Root!.Elements(Svg + "g").Single(static x => x.Attribute("clip-path") is not null).Elements(Svg + "g").Last();
@@ -1139,7 +1139,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var (left, top, width, height, zoom) = await VisibleAreaAsync();
         await Expect(opened.Page.Locator("[data-action='zoom-menu']")).ToContainTextAsync(String.Create(CultureInfo.InvariantCulture, $"{Math.Round(zoom * 100)}%"));
 
-        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "見えている範囲")));
+        var svg = XDocument.Parse(Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "表示範囲")));
 
         Assert.Equal(["ellipse", "ellipse-hexagon"], IdsIn(svg));
         var (clipLeft, clipTop, clipWidth, clipHeight) = ExportClip(svg);
@@ -1480,7 +1480,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Locator("[data-action='zoom-fit']").ClickAsync();
         await Expect(zoom).Not.ToHaveTextAsync(wideZoom);
         await ClickAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape");
-        await Expect(name).ToHaveValueAsync("受注を取る");
+        await Expect(name).ToHaveValueAsync("受注取得");
         var shown = await panel.BoundingBoxAsync() ?? throw new InvalidOperationException("The panel is not shown.");
         var canvas = await sample.View.Locator("svg.mussel-diagram-canvas").BoundingBoxAsync() ?? throw new InvalidOperationException("The canvas is not shown.");
         Assert.InRange(shown.Width, 411, 412);
@@ -1584,7 +1584,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
             await Expect(node).ToHaveAttributeAsync("style", new Regex("--mussel-diagram-shape-fill: #1E88E5;.*--mussel-diagram-shape-stroke-width: 3;.*--mussel-diagram-text-color: #FFFFFF;"));
         }
 
-        await ChooseAsync("box-fill", "型のまま");
+        await ChooseAsync("box-fill", "既定");
         await Expect(rect).Not.ToHaveAttributeAsync("style", new Regex("#1E88E5"));
         await Expect(diamond).Not.ToHaveAttributeAsync("style", new Regex("#1E88E5"));
 

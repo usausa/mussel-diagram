@@ -21,7 +21,7 @@ public static class SampleDiagrams
             new DiagramNodeType
             {
                 Name = "rectangle",
-                DisplayName = "四角",
+                DisplayName = "長方形",
                 Category = "shape",
                 Size = new DiagramSize(140, 60),
                 Look = new DiagramLook { Fill = "var(--example-blue-fill)", Stroke = "var(--example-blue-stroke)" },
@@ -74,14 +74,14 @@ public static class SampleDiagrams
             {
                 CreateContent = static c => new DiagramContent { Label = c.Value ?? $"星 {c.Snapshot.Nodes.Count(x => x.Type == "star") + 1}" }
             },
-            IconNode("triangle", "三角", "sample:triangle") with { GetTooltip = static box => box.Label is null ? null : $"三角: {box.Label}" },
+            IconNode("triangle", "三角形", "sample:triangle") with { GetTooltip = static box => box.Label is null ? null : $"三角形: {box.Label}" },
             IconNode("pin", "ピン", "sample:pin") with { Attachable = true }
         ],
         GroupTypes =
         [
             new DiagramGroupType { Name = "frame", DisplayName = "枠", Category = "group", Look = new DiagramLook { Icon = "sample:frame", Stroke = "var(--example-node-stroke)" } },
             new DiagramGroupType { Name = "group", DisplayName = "グループ", Category = "group", Look = new DiagramLook { Stroke = "#6366F1" } },
-            new DiagramGroupType { Name = "dashed", DisplayName = "点線のグループ", Category = "group", Look = new DiagramLook { Stroke = "#16A34A", Fill = "rgba(22, 163, 74, 0.06)", Dash = DiagramDash.Dashed } }
+            new DiagramGroupType { Name = "dashed", DisplayName = "点線グループ", Category = "group", Look = new DiagramLook { Stroke = "#16A34A", Fill = "rgba(22, 163, 74, 0.06)", Dash = DiagramDash.Dashed } }
         ],
         Categories =
         [
@@ -123,14 +123,14 @@ public static class SampleDiagrams
         var diagram = new Diagram(Schema);
         diagram.Add(Group("frame", "frame", 20, 20, 760, 420, null, "枠"));
         diagram.Add(Group("group", "group", 160, 60, 600, 360, "frame", "グループ"));
-        diagram.Add(Group("left", "dashed", 180, 100, 270, 300, "group", "点線のグループ 1"));
-        diagram.Add(Group("right", "dashed", 470, 100, 270, 300, "group", "点線のグループ 2"));
+        diagram.Add(Group("left", "dashed", 180, 100, 270, 300, "group", "点線グループ 1"));
+        diagram.Add(Group("right", "dashed", 470, 100, 270, 300, "group", "点線グループ 2"));
         diagram.Add(Icon("pin", "pin", 46, 156, "frame", "ピン"));
         diagram.Add(Icon("gate", "pin", 436, 36, "group", "入口") with { Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
         diagram.Add(Icon("star1", "star", 226, 146, "left", "星 1"));
         diagram.Add(Icon("star2", "star", 226, 276, "left", "星 2"));
-        diagram.Add(Icon("triangle", "triangle", 576, 206, "right", "長いラベルは 2 行まで折り返します"));
-        diagram.Add(new DiagramNode { Id = "rect", Type = "rectangle", Bounds = new DiagramRect(330, 160, 100, 60), ParentId = "left", Label = "四角" });
+        diagram.Add(Icon("triangle", "triangle", 576, 206, "right", "長いラベルの折り返し(最大 2 行)"));
+        diagram.Add(new DiagramNode { Id = "rect", Type = "rectangle", Bounds = new DiagramRect(330, 160, 100, 60), ParentId = "left", Label = "長方形" });
         diagram.Add(new DiagramNode { Id = "diamond", Type = "diamond", Bounds = new DiagramRect(500, 300, 100, 80), ParentId = "right", Label = "ひし形" });
         diagram.Add(new DiagramNode { Id = "ellipse", Type = "ellipse", Bounds = new DiagramRect(40, 600, 120, 60), Label = "楕円" });
         diagram.Add(new DiagramNode { Id = "hexagon", Type = "hexagon", Bounds = new DiagramRect(320, 660, 120, 80), Label = "六角形" });
@@ -140,7 +140,7 @@ public static class SampleDiagrams
             Type = "card",
             Bounds = new DiagramRect(560, 600, 160, 60),
             Label = "カード",
-            Texts = ImmutableDictionary<string, string>.Empty.Add("note", "テンプレートで描く")
+            Texts = ImmutableDictionary<string, string>.Empty.Add("note", "テンプレートで描画")
         });
         diagram.Connect(Link("pin-star1", "arrow", "pin", "star1"));
         diagram.Connect(Link("pin-star2", "line", "pin", "star2"));

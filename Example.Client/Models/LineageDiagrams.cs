@@ -68,9 +68,9 @@ public static class LineageDiagrams
 
     private static readonly DiagramOverlay Faded = new() { Style = new DiagramRenderOverride { Opacity = 0.25 } };
 
-    private static readonly DiagramBadge CycleMark = new() { Kind = CycleBadge, Text = "循環", Tone = DiagramBadgeTone.Warning, Tooltip = "表の単位で循環しています" };
+    private static readonly DiagramBadge CycleMark = new() { Kind = CycleBadge, Text = "循環", Tone = DiagramBadgeTone.Warning, Tooltip = "テーブル単位で循環しています" };
 
-    private static readonly DiagramBadge SameMark = new() { Text = "そのまま" };
+    private static readonly DiagramBadge SameMark = new() { Text = "無変換" };
 
     private static readonly DiagramBadge TransformMark = new() { Text = "変換", Tone = DiagramBadgeTone.Info };
 
@@ -84,7 +84,7 @@ public static class LineageDiagrams
         [
             RowNode(TableType, "テーブル", TableWidth, true),
             RowNode(JobType, "ジョブ", JobWidth, true),
-            RowNode(ReportType, "画面", ReportWidth, false)
+            RowNode(ReportType, "ダッシュボード", ReportWidth, false)
         ],
         GroupTypes =
         [
@@ -105,7 +105,7 @@ public static class LineageDiagrams
             new DiagramLinkType
             {
                 Name = FlowType,
-                DisplayName = "系統",
+                DisplayName = "リネージ",
                 Look = new DiagramLook { Stroke = "var(--example-flow-line)" },
                 TargetMarker = DiagramMarker.Arrow,
                 DataType = LineageJsonContext.Default.LineageFlow
@@ -120,26 +120,26 @@ public static class LineageDiagrams
         IReadOnlyList<IReadOnlyList<Block>> stages =
         [
             [
-                Database("ec-db", "EC の DB", Table("orders", ("id", "int"), ("customer_id", "int"), ("ordered_at", "timestamp"), ("status", "text")), Table("order_items", ("order_id", "int"), ("product_id", "int"), ("quantity", "int"), ("price", "decimal"))),
-                Database("member-db", "会員の DB", Table("customers", ("id", "int"), ("name", "text"), ("prefecture", "text"), ("rank", "text")))
+                Database("ec-db", "EC DB", Table("orders", ("id", "int"), ("customer_id", "int"), ("ordered_at", "timestamp"), ("status", "text")), Table("order_items", ("order_id", "int"), ("product_id", "int"), ("quantity", "int"), ("price", "decimal"))),
+                Database("member-db", "会員 DB", Table("customers", ("id", "int"), ("name", "text"), ("prefecture", "text"), ("rank", "text")))
             ],
             [
-                Single(Job("load-sales", "売上の取り込み", ("order_id", "id"), ("ordered_on", "DATE(ordered_at)"), ("customer_id", "customer_id"), ("amount", "quantity × price"))),
-                Single(Job("shape-customers", "会員の整形", ("customer_id", "id"), ("region", "地方(prefecture)")))
+                Single(Job("load-sales", "売上取り込み", ("order_id", "id"), ("ordered_on", "DATE(ordered_at)"), ("customer_id", "customer_id"), ("amount", "quantity × price"))),
+                Single(Job("shape-customers", "会員整形", ("customer_id", "id"), ("region", "地方(prefecture)")))
             ],
             [
                 Database("dwh", "DWH", Table("fact_sales", ("order_id", "int"), ("ordered_on", "date"), ("customer_id", "int"), ("amount", "decimal")), Table("dim_customer", ("customer_id", "int"), ("region", "text")))
             ],
             [
-                Single(Job("daily-sales", "日次の集計", ("day", "ordered_on"), ("region", "region"), ("revenue", "SUM(amount)"), ("orders", "COUNT(order_id)"))),
-                Single(Job("rank-customers", "ランクの計算", ("customer_id", "customer_id"), ("region", "region"), ("total", "SUM(amount)"), ("rank", "区分(SUM(amount))")))
+                Single(Job("daily-sales", "日次集計", ("day", "ordered_on"), ("region", "region"), ("revenue", "SUM(amount)"), ("orders", "COUNT(order_id)"))),
+                Single(Job("rank-customers", "ランク計算", ("customer_id", "customer_id"), ("region", "region"), ("total", "SUM(amount)"), ("rank", "区分(SUM(amount))")))
             ],
             [
                 Database("mart", "マート", Table("daily_sales", ("day", "date"), ("region", "text"), ("revenue", "decimal"), ("orders", "int")), Table("customer_rank", ("customer_id", "int"), ("region", "text"), ("total", "decimal"), ("rank", "text")))
             ],
             [
-                Single(Report("sales-dashboard", "売上の画面", ("trend", "売上の推移", "折れ線"), ("by-region", "地方別の売上", "棒"))),
-                Single(Job("write-back-rank", "ランクの書き戻し", ("rank", "rank")))
+                Single(Report("sales-dashboard", "売上ダッシュボード", ("trend", "売上推移", "折れ線"), ("by-region", "地方別売上", "棒"))),
+                Single(Job("write-back-rank", "ランク書き戻し", ("rank", "rank")))
             ]
         ];
         foreach (var box in Arrange(stages))
@@ -213,11 +213,11 @@ public static class LineageDiagrams
 
     public static string KindOf(DiagramSnapshot snapshot, LineagePoint point) => (snapshot.Find(point.ElementId)?.Type, point.RowId is null) switch
     {
-        (TableType, true) => "表",
+        (TableType, true) => "テーブル",
         (TableType, false) => "列",
         (JobType, true) => "ジョブ",
-        (JobType, false) => "ジョブの行",
-        (ReportType, true) => "画面",
+        (JobType, false) => "ジョブの列",
+        (ReportType, true) => "ダッシュボード",
         _ => "グラフ"
     };
 

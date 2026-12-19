@@ -16,14 +16,14 @@
             <SelectionButtons>
                 @if (StartNode(context.SelectedIds) is { } start)
                 {
-                    <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" Disabled="@(run is { Running: true })" aria-label="ここから実行" title="ここから実行" data-action="run-from" OnClick="@(() => RunAsync(start))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" Disabled="@(run is { Running: true })" aria-label="このノードから実行" title="このノードから実行" data-action="run-from" OnClick="@(() => RunAsync(start))" />
                 }
             </SelectionButtons>
         </MusselDiagramView>
         <DiagramMenu @ref="menu" View="view">
             @if (StartNode(context) is { } start)
             {
-                <MudMenuItem Disabled="@(run is { Running: true })" data-command="run-from" OnClick="@(() => RunAsync(start))">ここから実行</MudMenuItem>
+                <MudMenuItem Disabled="@(run is { Running: true })" data-command="run-from" OnClick="@(() => RunAsync(start))">このノードから実行</MudMenuItem>
                 <MudDivider />
             }
         </DiagramMenu>
@@ -50,7 +50,7 @@
                     <MudTextField T="string" Label="条件" Value="@branch.Condition" ValueChanged="@(v => Update(node, new BranchSettings(v ?? string.Empty)))" data-field="condition" />
                     break;
                 case AgentSettings agent:
-                    <MudTextField T="string" Label="指示" Value="@agent.Prompt" ValueChanged="@(v => Update(node, new AgentSettings(v ?? string.Empty)))" Lines="4" data-field="prompt" />
+                    <MudTextField T="string" Label="プロンプト" Value="@agent.Prompt" ValueChanged="@(v => Update(node, new AgentSettings(v ?? string.Empty)))" Lines="4" data-field="prompt" />
                     break;
                 case ModelSettings model:
                     <MudTextField T="string" Label="モデル" Value="@model.Model" ValueChanged="@(v => Update(node, new ModelSettings(v ?? string.Empty)))" data-field="model" />

@@ -52,8 +52,8 @@ public sealed partial class LineagePage
 
     private static IEnumerable<(string Title, string List, IReadOnlyList<LineagePoint> Points)> Lists(LineageTrace trace) =>
     [
-        ("すぐ前", "before", trace.Before),
-        ("すぐ後", "after", trace.After),
+        ("直接の上流", "before", trace.Before),
+        ("直接の下流", "after", trace.After),
         (String.Create(CultureInfo.InvariantCulture, $"上流 {trace.Upstream.Count}"), "upstream", trace.Upstream),
         (String.Create(CultureInfo.InvariantCulture, $"下流 {trace.Downstream.Count}"), "downstream", trace.Downstream)
     ];

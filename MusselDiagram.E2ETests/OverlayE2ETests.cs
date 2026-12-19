@@ -33,7 +33,7 @@ public sealed class OverlayE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var agent = view.Locator("g.mussel-diagram-node[data-id='agent']");
         await Expect(agent).ToHaveClassAsync(new Regex("mussel-diagram-error"));
         await Expect(view.Locator("g.mussel-diagram-node[data-id='reply']")).ToHaveClassAsync(new Regex("mussel-diagram-warning"));
-        await Expect(agent.Locator(":scope > title")).ToHaveTextAsync("返信を考える\nポート「model」に線をつないでください\n開始から届きません");
+        await Expect(agent.Locator(":scope > title")).ToHaveTextAsync("返信作成\nポート「model」に線を接続してください\n開始から到達できません");
         var badge = view.Locator(".mussel-diagram-badge-set[data-for='agent'] > .mussel-diagram-badge[data-tone='error']");
         await Expect(badge).ToHaveAttributeAsync("transform", "translate(152,0)");
 

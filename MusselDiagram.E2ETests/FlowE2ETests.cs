@@ -28,10 +28,10 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(links).ToHaveCountAsync(13);
 
         await ConnectAsync("g.mussel-diagram-node[data-id='budget']", "right", "g.mussel-diagram-group[data-id='bank'] > text.mussel-diagram-label");
-        await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync("順序の流れは同じプールの中でつなぎます");
+        await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync("シーケンスフローはプールをまたいで接続できません");
         await Expect(links).ToHaveCountAsync(13);
 
-        await ChooseAsync("link-type", "メッセージの流れ");
+        await ChooseAsync("link-type", "メッセージフロー");
         await ConnectAsync("g.mussel-diagram-node[data-id='budget']", "right", "g.mussel-diagram-group[data-id='bank'] > text.mussel-diagram-label");
         await Expect(links).ToHaveCountAsync(14);
         await Expect(view.Locator("g.mussel-diagram-link[data-type='message']")).ToHaveCountAsync(2);
@@ -161,7 +161,7 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
         await page.Keyboard.PressAsync("Delete");
 
-        await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync("プールにはレーンが 1 つ要ります");
+        await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync("プールにはレーンが 1 つ以上必要です");
         await Expect(lanes).ToHaveCountAsync(3);
 
         await ClickAsync("g.mussel-diagram-group[data-id='company'] > text.mussel-diagram-label");
@@ -187,7 +187,7 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await ClickAsync("g.mussel-diagram-node[data-id='paid'] > .mussel-diagram-shape");
         await page.Keyboard.PressAsync("Delete");
 
-        await Expect(issues).ToHaveTextAsync("型「終了」の要素が要ります");
+        await Expect(issues).ToHaveTextAsync("型「終了イベント」の要素を追加してください");
         await page.Locator("[data-action='undo']").ClickAsync();
         await Expect(issues).ToHaveCountAsync(0);
     }
@@ -204,13 +204,13 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(save).ToBeDisabledAsync();
         await ClickAsync("g.mussel-diagram-node[data-id='submit'] > .mussel-diagram-shape");
 
-        await ChooseAsync("kind", "システムの処理");
+        await ChooseAsync("kind", "サービスタスク");
 
         await Expect(submit).ToHaveAttributeAsync("data-type", "service-task");
         await Expect(save).ToBeEnabledAsync();
         await save.ClickAsync();
         await Expect(save).ToBeDisabledAsync();
-        await ChooseAsync("kind", "人の作業");
+        await ChooseAsync("kind", "ユーザータスク");
         await Expect(submit).ToHaveAttributeAsync("data-type", "user-task");
         await Expect(restore).ToBeEnabledAsync();
 

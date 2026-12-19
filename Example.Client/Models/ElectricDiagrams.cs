@@ -246,7 +246,7 @@ public static class ElectricDiagrams
     private static List<DiagramIssue> Issues(DiagramSnapshot snapshot)
     {
         var issues = new List<DiagramIssue>();
-        issues.AddRange(snapshot.GetUnreachable(Schema).Select(static x => new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, "受電点からつながっていません") { ElementIds = [x.Id] }));
+        issues.AddRange(snapshot.GetUnreachable(Schema).Select(static x => new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, "受電点に接続されていません") { ElementIds = [x.Id] }));
         foreach (var transformer in snapshot.Nodes.Where(static x => String.Equals(x.Type, "transformer", StringComparison.Ordinal)))
         {
             if (transformer.Data is not EquipmentData { Capacity: { } capacity })
@@ -257,7 +257,7 @@ public static class ElectricDiagrams
             var load = Downstream(snapshot, transformer.Id).Sum(static x => x is { Type: "motor" or "lighting", Data: EquipmentData { Capacity: { } value } } ? value : 0);
             if (load > capacity)
             {
-                issues.Add(new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, String.Create(CultureInfo.InvariantCulture, $"負荷の合計 {load} kVA が容量 {capacity} kVA を超えています")) { ElementIds = [transformer.Id] });
+                issues.Add(new DiagramIssue(DiagramIssueSeverity.Warning, DiagramIssueKind.App, String.Create(CultureInfo.InvariantCulture, $"負荷合計 {load} kVA が容量 {capacity} kVA を超えています")) { ElementIds = [transformer.Id] });
             }
         }
 

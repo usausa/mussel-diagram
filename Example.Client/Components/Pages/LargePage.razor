@@ -1,14 +1,14 @@
 @page "/large"
 
-<PageTitle>大きな図 - MusselDiagram</PageTitle>
+<PageTitle>大規模 - MusselDiagram</PageTitle>
 
 <div class="diagram-page">
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom">
-            <input type="search" class="large-search" placeholder="名前で探す" aria-label="名前で探す" data-action="search" @bind="query" @bind:event="oninput" @bind:after="Search" @onkeydown="OnSearchKey" />
+            <input type="search" class="large-search" placeholder="名称検索" aria-label="名称検索" data-action="search" @bind="query" @bind:event="oninput" @bind:after="Search" @onkeydown="OnSearchKey" />
             <span class="large-search-count" data-action="search-count">@CountText</span>
-            <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="前の一致" title="前の一致 (Shift+Enter)" data-action="search-previous" OnClick="@(() => StepAsync(-1))" />
-            <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="次の一致" title="次の一致 (Enter)" data-action="search-next" OnClick="@(() => StepAsync(1))" />
+            <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="前を検索" title="前を検索 (Shift+Enter)" data-action="search-previous" OnClick="@(() => StepAsync(-1))" />
+            <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Disabled="@(matches.Count == 0)" aria-label="次を検索" title="次を検索 (Enter)" data-action="search-next" OnClick="@(() => StepAsync(1))" />
         </ViewToolbar>
         <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" DetailZoom="0.5" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu">
             <SelectionButtons />

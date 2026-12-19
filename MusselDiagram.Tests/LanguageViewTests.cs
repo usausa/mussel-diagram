@@ -31,7 +31,7 @@ public sealed class LanguageViewTests : BunitContext
             Assert.Equal("最前面へ移動", view.Instance.Commands[DiagramCommands.BringToFront].DisplayName);
             Assert.Equal("次の問題", view.Instance.Commands[DiagramCommands.NextIssue].DisplayName);
             var schema = (JsonElement)module.Invocations["attach"][0].Arguments[4]!;
-            Assert.Equal("ここにはつなぐ所がありません", schema.GetProperty("reasons").GetProperty("noConnectionPoint").GetString());
+            Assert.Equal("この要素には接続ポイントがありません", schema.GetProperty("reasons").GetProperty("noConnectionPoint").GetString());
             Assert.Equal("検索", schema.GetProperty("texts").GetProperty("searchPlaceholder").GetString());
             Assert.Equal("見つかりません", schema.GetProperty("texts").GetProperty("noMatches").GetString());
             Assert.Equal("検索", palette.Find("input").GetAttribute("placeholder"));

@@ -334,7 +334,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         var result = await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         var issue = Assert.Single(result.Issues);
-        Assert.Equal("The image 'https://example.com/a.png' could not be embedded.", issue.Message);
+        Assert.Equal("The image 'https://example.com/a.png' couldn't be embedded.", issue.Message);
     }
 
     [Theory]

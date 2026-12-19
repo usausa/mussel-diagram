@@ -189,8 +189,8 @@ public sealed class SpecConformanceTests
         diagram.Add(new DiagramNode { Id = "g2", Type = "gate", Bounds = new DiagramRect(0, 100, 80, 40) });
         var max = Assert.Single(diagram.Validate(), static x => x.Kind == DiagramIssueKind.MaxCount);
 
-        Assert.Equal("The diagram needs an element of the type 'Approval gate'.", required.Message);
-        Assert.Equal("There are more elements of the type 'Approval gate' than 1.", max.Message);
+        Assert.Equal("Add an element of the type 'Approval gate'.", required.Message);
+        Assert.Equal("Elements of the type 'Approval gate' exceed the limit of 1.", max.Message);
     }
 
     [Fact]
