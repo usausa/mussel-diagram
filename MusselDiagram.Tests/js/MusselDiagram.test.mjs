@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, limitView, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
-    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, aimAxis, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, canNest, searchTypes, recentFirst, placeBeside,
+    collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, aimAxis, startLongPress, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, linkBetween, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, markWritten, restoreUnchanged, firstById, commandKey,
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
-    isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, exportArea, isOutside, contentSize, fitMessages,
-    parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint,
+    isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
+    parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint, nextLoop,
+    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -183,6 +184,142 @@ test('an orthogonal link to a port that faces it runs straight and to another po
     assert.equal(toPath(routeLink({ ...link, targetPort: 'top' }, box('a', 0, 0), service('b', 60, 200))), 'M85,50L85,200');
 });
 
+test('parallel links without any room are laid like a single link', () => {
+    const tiny = (id, x) => ({ ...box(id, x, 0), w: 10, h: 10 });
+    const lane = { reversed: false, ends: [[null, null], [null, null]], width: 0, height: 0 };
+    for (const index of [0, 1]) {
+        assert.deepEqual(routeLink({ stub: 0, form: 'orthogonal', lane: { ...lane, index } }, tiny('a', 0), tiny('b', 10)), [{ x: 10, y: 5 }]);
+    }
+});
+
+test('a new loop takes the corner with the fewest loops and then the one nearest its port', () => {
+    const loop = (source, side, step = 10) => ({ source, target: source, loop: { side, lap: 0, step } });
+    const port = (side, ratio) => ({ id: 'port', side, ratio, offset: 0 });
+    const next = (links, end) => nextLoop(links, box('a', 0, 0), end);
+    assert.deepEqual(next([]), { side: 'top', lap: 0, step: 10 });
+    assert.deepEqual(next([loop('a', 'top', 24)]), { side: 'right', lap: 0, step: 24 });
+    assert.deepEqual(next(['top', 'right', 'bottom', 'left'].map((side) => loop('a', side))), { side: 'top', lap: 1, step: 10 });
+    assert.deepEqual(next([loop('b', 'top'), { source: 'a', target: 'b' }]), { side: 'top', lap: 0, step: 10 });
+    assert.deepEqual(next([{ ...loop('hidden', 'top'), sourceBand: 'a', targetBand: 'a' }]), { side: 'right', lap: 0, step: 10 });
+    const corners = [['top', 0.2, 'left'], ['top', 0.8, 'top'], ['right', 0.2, 'top'], ['right', 0.8, 'right'], ['bottom', 0.8, 'right'], ['bottom', 0.2, 'bottom'], ['left', 0.8, 'bottom'], ['left', 0.2, 'left']];
+    for (const [side, ratio, corner] of corners) {
+        assert.equal(next([], port(side, ratio)).side, corner, `${side} ${ratio}`);
+    }
+    assert.deepEqual(next([loop('a', 'top')], port('right', 0.2)), { side: 'right', lap: 0, step: 10 });
+});
+
+const routeOf = (...places) => places.map(([x, y]) => ({ x, y }));
+const still = (element, port) => ({ box: element, port: element.ports?.find((x) => x.id === port), former: element });
+const pathOf = (points, form) => (points ? toPath(points, form) : null);
+
+test('a hand-made route follows the element that moves and keeps the rest', () => {
+    const route = routeOf([100, 25], [180, 25], [180, 225], [300, 225]);
+    const [a, b] = [box('a', 0, 0), box('b', 300, 200)];
+    const fit = (source, target, points = route) => pathOf(fitRoute(points, { box: source, former: a }, { box: target, former: b }, 'orthogonal'));
+    assert.equal(fit(a, b), 'M100,25L180,25L180,225L300,225');
+    assert.equal(fit(a, { ...b, x: 350, y: 230 }), 'M100,25L180,25L180,255L350,255');
+    assert.equal(fit({ ...a, x: 40, y: -30 }, b), 'M140,-5L180,-5L180,225L300,225');
+    assert.equal(fit({ ...a, x: 15, y: 40 }, { ...b, x: 315, y: 240 }), 'M115,65L195,65L195,265L315,265');
+    assert.equal(fit(a, { ...b, h: 200 }), 'M100,25L180,25L180,300L300,300');
+    assert.equal(fit(a, { ...b, x: 50 }), 'M100,25L180,25L180,225L150,225');
+    assert.equal(fit({ ...a, x: 130 }, b), 'M180,50L180,225L300,225');
+    assert.equal(fit(a, b, routeOf([100, 25], [110, 25], [110, 225], [300, 225])), 'M100,25L110,25L110,225L300,225');
+    assert.equal(fit(a, b, routeOf([0, 25], [-10, 25], [-10, 225], [300, 225])), 'M0,25L-10,25L-10,225L300,225');
+    const named = { ...a, labels: [{ side: 'right', from: -10, to: 10, far: 70 }] };
+    assert.equal(fit(named, b), 'M170,25L180,25L180,225L300,225');
+    assert.equal(fit(named, b, routeOf([100, 25], [179, 25], [179, 225], [300, 225])), 'M100,25L179,25L179,225L300,225');
+    assert.equal(pathOf(fitRoute(route, still(a), { box: { ...b, y: 400, h: 100 }, former: null }, 'orthogonal')), 'M100,25L180,25L180,450L300,450');
+    assert.equal(fit(a, b, routeOf([100, 25], [100, 25])), null);
+    assert.equal(fit(a, b, []), null);
+    assert.equal(fitRoute(route, still(a), still(b), 'curved'), null);
+});
+
+test('a hand-made route of a straight link keeps its bends and aims its ends at them', () => {
+    const [a, b] = [box('a', 0, 0), box('b', 300, 200)];
+    const fit = (points, source = a, target = b) => pathOf(fitRoute(points, { box: source, former: a }, { box: target, former: b }, 'straight'), 'straight');
+    const route = routeOf([0, 0], [200, 25], [200, 225], [0, 0]);
+    assert.equal(fit(route), 'M100,25L200,25L200,225L300,225');
+    assert.equal(fit(route, a, { ...b, y: 300 }), 'M100,25L200,25L200,225L312.5,300');
+    assert.equal(fit(route, { ...a, y: 30 }, { ...b, y: 230 }), 'M100,55L200,55L200,255L300,255');
+    assert.equal(fit(routeOf([0, 0], [50, 25], [200, 225], [0, 0])), 'M68.75,50L200,225L300,225');
+    assert.equal(fit(routeOf([0, 0], [110, 25], [200, 225], [0, 0])), 'M100,25L110,25L200,225L300,225');
+    const named = { ...a, labels: [{ side: 'right', from: -10, to: 10, far: 70 }] };
+    assert.equal(fit(routeOf([0, 0], [180, 25], [200, 225], [0, 0]), named), 'M170,25L180,25L200,225L300,225');
+    assert.equal(fit(routeOf([0, 0], [105, 25], [0, 0])), null);
+    assert.equal(fit(routeOf([0, 0], [0, 0])), null);
+});
+
+test('the segments of a route are told with their places, bends without length left out', () => {
+    assert.deepEqual(segmentsOfRoute(routeOf([0, 5], [40, 5], [40, 80], [90, 80])), [
+        { horizontal: true, at: 5, from: { x: 0, y: 5 }, to: { x: 40, y: 5 } },
+        { horizontal: false, at: 40, from: { x: 40, y: 5 }, to: { x: 40, y: 80 } },
+        { horizontal: true, at: 80, from: { x: 40, y: 80 }, to: { x: 90, y: 80 } },
+    ]);
+    assert.deepEqual(segmentsOfRoute(routeOf([0, 5], [40, 5], [40, 5], [90, 5])), [{ horizontal: true, at: 5, from: { x: 0, y: 5 }, to: { x: 90, y: 5 } }]);
+});
+
+test('a segment moves in parallel and joins the segment it meets', () => {
+    const [a, b] = [box('a', 0, 0), box('b', 300, 200)];
+    const move = (points, index, at) => pathOf(moveSegment(points, index, at, still(a), still(b), 20));
+    const route = routeOf([100, 25], [140, 25], [140, 120], [220, 120], [220, 225], [300, 225]);
+    assert.equal(move(route, 1, 160), 'M100,25L160,25L160,120L220,120L220,225L300,225');
+    assert.equal(move(route, 2, 90), 'M100,25L140,25L140,90L220,90L220,225L300,225');
+    assert.equal(move(route, 2, 25), 'M100,25L220,25L220,225L300,225');
+    assert.equal(move(route, 1, 220), 'M100,25L220,25L220,225L300,225');
+    assert.equal(move(route, 1, 50), 'M50,50L50,120L220,120L220,225L300,225');
+    assert.equal(move(route, 0, 40), 'M100,40L140,40L140,120L220,120L220,225L300,225');
+});
+
+test('a segment that leaves its element or port is tied to it with a step', () => {
+    const [a, b] = [box('a', 0, 0), box('b', 300, 200)];
+    const route = routeOf([100, 25], [180, 25], [180, 225], [300, 225]);
+    assert.equal(pathOf(moveSegment(route, 0, 120, still(a), still(b), 20)), 'M100,25L120,25L120,120L180,120L180,225L300,225');
+    assert.equal(pathOf(moveSegment(route, 0, 120, still(a), still(b), 60)), 'M100,25L140,25L140,120L180,120L180,225L300,225');
+    assert.equal(pathOf(moveSegment(route, 2, 150, still(a), still(b), 20)), 'M100,25L180,25L180,150L280,150L280,225L300,225');
+    const [c, d] = [service('c', 0, 0), service('d', 300, 200)];
+    assert.equal(pathOf(moveSegment(route, 0, 40, still(c, 'out'), still(d, 'in'), 20)), 'M100,25L120,25L120,40L180,40L180,225L300,225');
+    assert.equal(pathOf(moveSegment(route, 0, 25, still(c, 'out'), still(d, 'in'), 20)), 'M100,25L180,25L180,225L300,225');
+    assert.equal(pathOf(moveSegment(route, 0, -25, still(c, 'out'), still(d, 'in'), 20)), 'M100,25L120,25L120,-25L180,-25L180,225L300,225');
+    const line = (target) => pathOf(moveSegment(routeOf([100, 25], [target, 25]), 0, 120, still(a), still(box('b', target, 0)), 20));
+    assert.equal(line(300), 'M100,25L120,25L120,120L280,120L280,25L300,25');
+    assert.equal(line(136), 'M100,25L112,25L112,120L124,120L124,25L136,25');
+    assert.equal(moveSegment(routeOf([100, 25], [40, 25]), 0, 25, still(a), still({ ...box('b', 40, 10), w: 30, h: 30 }), 20), null);
+});
+
+test('a bend is moved, added and removed, and a route without bends is automatic', () => {
+    const ends = [still(box('a', 0, 0)), still(box('b', 300, 200))];
+    const route = routeOf([100, 25], [200, 25], [200, 225], [300, 225]);
+    const move = (index, added, at) => pathOf(moveBend(route, index, added, at && { x: at[0], y: at[1] }, ...ends), 'straight');
+    assert.equal(move(1, false, [250, 25]), 'M100,25L250,25L200,225L300,225');
+    assert.equal(move(1, true, [160, 125]), 'M100,25L200,25L160,125L200,225L300,225');
+    assert.equal(move(1, false, null), 'M68.75,50L200,225L300,225');
+    assert.equal(moveBend(routeOf([100, 25], [200, 25], [300, 225]), 1, false, null, ...ends), null);
+    assert.deepEqual(besideBend(route, 1, false, ...ends), routeOf([50, 25], [200, 225]));
+    assert.deepEqual(besideBend(route, 2, false, ...ends), routeOf([200, 25], [350, 225]));
+    assert.deepEqual(besideBend(route, 1, true, ...ends), routeOf([200, 25], [200, 225]));
+    assert.deepEqual(besideBend(route, 0, true, still(service('a', 0, 0), 'out'), ends[1]), routeOf([100, 25], [200, 25]));
+});
+
+test('the corners of a drawn route come back, rounded or not', () => {
+    assert.deepEqual(cornersOf('M0,0L20,0L20,50'), routeOf([0, 0], [20, 0], [20, 50]));
+    assert.deepEqual(cornersOf('M0,0L10,0Q20,0 20,10L20,40Q20,50 30,50L60,50'), routeOf([0, 0], [20, 0], [20, 50], [60, 50]));
+    assert.deepEqual(cornersOf(null), []);
+});
+
+test('a handle sits at the free place nearest to the middle of its segment', () => {
+    const place = (zones, margin = 15) => handlePlace({ x: 0, y: 10 }, { x: 100, y: 10 }, margin, zones);
+    const zone = (left, right) => ({ left, top: 0, right, bottom: 20 });
+    assert.deepEqual(place([]), { x: 50, y: 10 });
+    assert.deepEqual(place([zone(40, 70)]), { x: 40, y: 10 });
+    assert.deepEqual(place([zone(20, 60)]), { x: 60, y: 10 });
+    assert.deepEqual(place([zone(40, 70), zone(30, 45)]), { x: 70, y: 10 });
+    assert.deepEqual(place([{ left: 0, top: 30, right: 100, bottom: 50 }]), { x: 50, y: 10 });
+    assert.equal(place([zone(10, 90)]), null);
+    assert.equal(place([], 51), null);
+    assert.deepEqual(handlePlace({ x: 10, y: 20 }, { x: 70, y: 100 }, 50, []), { x: 40, y: 60 });
+    assert.deepEqual(handlePlace({ x: 10, y: 20 }, { x: 70, y: 100 }, 15, [{ left: 0, top: 40, right: 100, bottom: 68 }]), { x: 46, y: 68 });
+});
+
 test('links end on the outline of ellipses and diamonds', () => {
     const shaped = (outline, x, y) => ({ ...box('b', x, y), outline });
     const link = (form) => ({ stub: 20, form });
@@ -325,6 +462,23 @@ test('bends go to the grid line nearest the middle between the stubs', () => {
     assert.equal(gridMiddle(-35, -5, 10), -20);
 });
 
+test('a line between ports of the same side turns beyond both elements', () => {
+    const route = (port, x, y) => toPath(routeLink({ source: 'a', target: 'b', sourcePort: port, targetPort: port, stub: 20, form: 'orthogonal' }, service('a', 0, 0), service('b', x, y), 10));
+    assert.equal(route('out', 40, 200), 'M100,25L160,25L160,225L140,225');
+    assert.equal(route('out', -53, 200), 'M100,25L120,25L120,225L47,225');
+    assert.equal(route('in', -47, 200), 'M0,25L-67,25L-67,225L-47,225');
+    assert.equal(route('in', 40, 200), 'M0,25L-20,25L-20,225L40,225');
+    assert.equal(route('top', 200, -40), 'M25,0L25,-60L225,-60L225,-40');
+    assert.equal(route('top', 200, 40), 'M25,0L25,-20L225,-20L225,40');
+});
+
+test('a line through a narrow gap turns between the elements', () => {
+    const route = (x) => toPath(routeLink({ source: 'a', target: 'b', sourcePort: 'out', targetPort: 'in', stub: 20, form: 'orthogonal' }, service('a', 0, 0), service('b', x, 200), 10));
+    assert.equal(route(107), 'M100,25L103.5,25L103.5,225L107,225');
+    assert.equal(route(110), 'M100,25L105,25L105,225L110,225');
+    assert.equal(route(120), 'M100,25L110,25L110,225L120,225');
+});
+
 test('the table knows descendants, moving sets and links', () => {
     const table = new DiagramTable({
         version: 3,
@@ -406,6 +560,8 @@ test('links are framed by their ends and overlay groups by their members', () =>
     assert.deepEqual(elementBounds(table, ['ab']), { x: 0, y: 0, width: 600, height: 150 });
     assert.deepEqual(elementBounds(table, ['ag']), { x: 0, y: 0, width: 600, height: 150 });
     assert.deepEqual(elementBounds(table, ['asg']), { x: 500, y: 100, width: 100, height: 50 });
+    table.links.set('ab', { ...table.links.get('ab'), route: [100, 25, 200, 25, 200, 400, 550, 400, 550, 150] });
+    assert.deepEqual(elementBounds(table, ['ab']), { x: 0, y: 0, width: 600, height: 400 });
     assert.equal(elementBounds(table, ['missing']), null);
 });
 
@@ -644,6 +800,37 @@ test('a linked element outside 45 degrees does not win a near tie among all elem
     assert.equal(linked.neighborOf(['from'], { x: 0, y: 0 }, 'down'), 'linked');
 });
 
+test('a long press comes after the moves that a frozen page delivers late', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let runs = 0;
+    startLongPress({}, () => { runs += 1; });
+    t.mock.timers.tick(600);
+    assert.equal(runs, 0);
+    t.mock.timers.tick(100);
+    assert.equal(runs, 1);
+});
+
+test('a long press takes 400 ms and stops with its press at any time before', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let runs = 0;
+    const start = (time) => {
+        const press = {};
+        startLongPress(press, () => { runs += 1; });
+        t.mock.timers.tick(Math.min(time, 300));
+        t.mock.timers.tick(Math.max(time - 300, 0));
+        return press;
+    };
+    start(399);
+    assert.equal(runs, 0);
+    t.mock.timers.tick(1);
+    assert.equal(runs, 1);
+    for (const time of [200, 350]) {
+        clearTimeout(start(time).timer);
+        t.mock.timers.tick(1000);
+    }
+    assert.equal(runs, 1);
+});
+
 test('grid tiles draw a major line every interval lines, away from the cut edges of the tile', () => {
     assert.deepEqual(gridTile('lines', 10, 1, 4, 2), {
         size: 40,
@@ -804,6 +991,25 @@ test('a connection from an element hidden in a collapsed group is checked only w
     assert.equal(check(hidden, { element: 'b', port: null }, 'na'), 'noConnectionPoint');
     assert.equal(check(hidden, { element: 'c', port: null }, 'na'), 'permission');
     assert.equal(check({ element: 'a', port: null }, hidden), 'cycle');
+});
+
+test('a link drawn from an in port ends there and takes the link type of the port where it starts', () => {
+    const port = (id, direction, linkType) => ({ id, side: 'left', ratio: 0.5, offset: 0, direction, linkType });
+    const node = (id, ports) => ({ id, type: 'box', kind: 'node', x: 0, y: 0, w: 100, h: 50, registered: true, connectable: true, whole: !ports, ports });
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [node('a', [port('typed', 'out', 'data'), port('plain', 'out')]), node('b', [port('in', 'in', 'unused'), port('both', 'both', 'unused')]), node('c', null)],
+        links: [],
+    });
+    const end = (element, id = null) => ({ element, port: id });
+    const between = (from, to) => linkBetween(table, from, to, 'flow');
+    assert.deepEqual(between(end('b', 'in'), end('a', 'typed')), { source: end('a', 'typed'), target: end('b', 'in'), linkType: 'data' });
+    assert.deepEqual(between(end('b', 'in'), end('a', 'plain')), { source: end('a', 'plain'), target: end('b', 'in'), linkType: 'flow' });
+    assert.deepEqual(between(end('b', 'in'), end('c')), { source: end('c'), target: end('b', 'in'), linkType: 'flow' });
+    assert.deepEqual(between(end('b', 'in'), {}), { source: {}, target: end('b', 'in'), linkType: 'flow' });
+    assert.deepEqual(between(end('a', 'typed'), end('b', 'in')), { source: end('a', 'typed'), target: end('b', 'in'), linkType: 'flow' });
+    assert.deepEqual(between(end('b', 'both'), end('a', 'typed')), { source: end('b', 'both'), target: end('a', 'typed'), linkType: 'flow' });
+    assert.deepEqual(between(end('c'), end('b', 'in')), { source: end('c'), target: end('b', 'in'), linkType: 'flow' });
 });
 
 test('nesting follows the allowed parents and children', () => {
@@ -1514,6 +1720,12 @@ test('the nearest point of a frame is on the closest side', () => {
     assert.deepEqual(nearestOnFrame(frame, { x: -50, y: 250 }), { side: 'bottom', ratio: 0, x: 0, y: 200, distance: Math.hypot(50, 50) });
 });
 
+test('a straight link through the corner of a plain rectangle stops there', () => {
+    const size = { w: 54.05, h: 54.21 };
+    const points = routeLink({ form: 'straight' }, { x: 0, y: 0, ...size }, { x: 124.31499999999998, y: 124.68299999999999, ...size });
+    assert.equal(toPath(points, 'straight'), 'M54.05,54.21L124.31,124.68');
+});
+
 test('a preview keeps the proportions of the default size inside 18 by 12', () => {
     assert.deepEqual(previewBox(32, 32), { x: 6, y: 6, w: 12, h: 12 });
     assert.deepEqual(previewBox(120, 80), { x: 3, y: 6, w: 18, h: 12 });
@@ -1521,6 +1733,13 @@ test('a preview keeps the proportions of the default size inside 18 by 12', () =
     assert.deepEqual(previewBox(40, 120), { x: 10, y: 6, w: 4, h: 12 });
     assert.deepEqual(previewBox(800, 8), { x: 3, y: 11, w: 18, h: 2 });
     assert.deepEqual(previewBox(0, 60), { x: 3, y: 6, w: 18, h: 12 });
+});
+
+test('a preview shrinks the corner radius with the box', () => {
+    assert.equal(previewRadius(10, 120, 60), 1.5);
+    assert.equal(previewRadius(10, 40, 120), 1);
+    assert.equal(previewRadius(100, 120, 60), 4.5);
+    assert.equal(previewRadius(undefined, 120, 60), 0);
 });
 
 test('an attachment point is on its side at its ratio', () => {

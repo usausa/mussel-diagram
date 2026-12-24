@@ -380,15 +380,4 @@ public sealed class EditingTests
     private static string[] Ids<T>(IEnumerable<T> elements)
         where T : DiagramElement =>
         [.. elements.Select(static x => x.Id)];
-
-    private sealed class CountingRouter : IDiagramRouter
-    {
-        public int Count { get; private set; }
-
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
-        {
-            Count++;
-            return ValueTask.FromResult(new DiagramRouteResult { Points = [request.Source.Position, request.Target.Position] });
-        }
-    }
 }

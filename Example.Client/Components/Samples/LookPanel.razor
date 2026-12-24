@@ -51,6 +51,13 @@
                 <MudSelectItem Value="@value">@text</MudSelectItem>
             }
         </MudSelect>
+        <MudSelect T="string" Label="飛び越し点" Value="@CodeOf(link.Look?.Jump, Jumps)" ValueChanged="@(v => ChangeLinks(x => x with { Jump = ValueOf(v, Jumps) }))" data-field="link-jump">
+            <MudSelectItem Value="@Keep">既定</MudSelectItem>
+            @foreach (var (item, text) in Items(Jumps))
+            {
+                <MudSelectItem Value="@item">@text</MudSelectItem>
+            }
+        </MudSelect>
     }
     @if (Boxes is [var box, ..])
     {

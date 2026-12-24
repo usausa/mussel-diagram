@@ -1,6 +1,7 @@
 namespace MusselDiagram.E2ETests;
 
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 
 public sealed class SamplePage(IBrowserContext context, IPage page, Func<string> appLog) : IAsyncDisposable
 {
@@ -25,6 +26,17 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
             "() => { const roots = document.querySelectorAll('.mussel-diagram, .mussel-diagram-palette, .mussel-diagram-drag-source'); return (roots.length > 0) && [...roots].every((root) => root.hasAttribute('data-attached')); }",
             null,
             new() { Timeout = 30_000 });
+
+    public async Task<(float X, float Y)> PointAsync(double x, double y)
+    {
+        var transform = await View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport").GetAttributeAsync("transform").ConfigureAwait(true) ?? string.Empty;
+        var match = Regex.Match(transform, @"^translate\((?<x>[-0-9.e]+),(?<y>[-0-9.e]+)\) scale\((?<scale>[-0-9.e]+)\)$");
+        var box = await View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
+        var scale = Read("scale");
+        return ((float)(box.X + Read("x") + (x * scale)), (float)(box.Y + Read("y") + (y * scale)));
+
+        double Read(string name) => Double.Parse(match.Groups[name].Value, CultureInfo.InvariantCulture);
+    }
 
     public Task RejectCallsAsync(params string[] names) =>
         page.EvaluateAsync(

@@ -170,6 +170,7 @@ internal static class ScriptTables
             Members = members.IsEmpty ? null : [.. members.Where(x => !trees.IsHidden(x))],
             Bands = bands.Count > 0 ? bands : null,
             Outline = OutlineName(index.ShapeOf(box)),
+            Radius = RadiusOrNull(index.RadiusOf(box)),
             Style = Svg.ShapeStyle(box.Look?.Fill, box.Look?.Stroke),
             Registered = type is not null,
             Locked = box.Locked,
@@ -207,6 +208,7 @@ internal static class ScriptTables
         var permissions = PermissionsOf(link, index);
         var (sourceBand, targetBand) = trees.HoldersOf(link);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type, link.Look);
+        var track = snapshot.LanesOf(index).Find(link.Id);
         return new ScriptLink
         {
             Id = link.Id,
@@ -224,14 +226,22 @@ internal static class ScriptTables
             TargetCut = targetCut,
             Selectable = (permissions & DiagramPermissions.Select) != 0,
             Connectable = (type is not null) && ((permissions & DiagramPermissions.Connect) != 0) && IsFreeInside(sourceBand, link.Source) && IsFreeInside(targetBand, link.Target),
-            LabelsMovable = (permissions & DiagramPermissions.Move) != 0,
+            Movable = (permissions & DiagramPermissions.Move) != 0,
             Editable = (type is not null) && !type.Slots.IsEmpty && ((permissions & DiagramPermissions.EditText) != 0),
-            Tree = type is { Tree: true } ? true : null
+            Tree = type is { Tree: true } ? true : null,
+            Lane = track is LinkLane lane ? Lane(lane) : null,
+            Loop = track is LinkLoop loop ? Loop(loop) : null,
+            Route = link.IsManual ? [.. link.Route.SelectMany(static x => new[] { x.X, x.Y })] : null
         };
 
         bool IsFreeInside(string? band, DiagramLinkEnd end) =>
             (band is null) || ((snapshot.Find(end.ElementId) is DiagramBox box) && ((PermissionsOf(box, index) & DiagramPermissions.Connect) != 0));
     }
+
+    public static ScriptLane Lane(LinkLane lane) =>
+        new(lane.Index, lane.Reversed, [.. lane.Set.Ends.Select(static x => new[] { x.From?.Id, x.To?.Id })], lane.Set.Width, lane.Set.Height);
+
+    public static ScriptLoop Loop(LinkLoop loop) => new(Side(loop.Side), loop.Lap, loop.Step);
 
     private static ScriptType Type(DiagramBoxType type, bool isGroup, RenderContext context, DiagramTemplateSet? templates)
     {
@@ -269,6 +279,7 @@ internal static class ScriptTables
             Shape = templates?.Find(type.Name) is not null ? "rectangle" : OutlineName(look.Shape) ?? "rectangle",
             Path = (templates?.Find(type.Name) is null) && (look.Shape == DiagramShape.Path) ? look.Path : null,
             Outline = OutlineName(look.Shape),
+            Radius = RadiusOrNull(context.Index.RadiusOf(type)),
             Edges = context.Index.OutlineOf(type) is { IsEmpty: false } edges ? [.. edges.SelectMany(static x => new[] { x.From.X, x.From.Y, x.To.X, x.To.Y })] : null,
             Style = Svg.ShapeStyle(look.Fill, look.Stroke),
             Pictured = (group is null) && (look.Icon is not null) ? true : null,

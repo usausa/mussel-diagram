@@ -48,6 +48,10 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     private ShownSet? shown;
 
+    private string[] movedRoots = [];
+
+    private string[] heldIds = [];
+
     [Parameter]
     [EditorRequired]
     public Diagram Diagram { get; set; } = default!;
@@ -171,6 +175,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             builder.AddComponentParameter(1, nameof(DiagramLinkView.Link), link);
             builder.AddComponentParameter(2, nameof(DiagramLinkView.Context), RenderContext);
             builder.AddComponentParameter(3, nameof(DiagramLinkView.Look), overlays.Looks.GetValueOrDefault(link.Id));
+            builder.AddComponentParameter(4, nameof(DiagramLinkView.JumpPath), Diagram.JumpPathOf(Snapshot, link));
             builder.CloseComponent();
         }
     };
@@ -254,6 +259,18 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         parametersSet = false;
         _ = NotifyAsync(ViewportChanged, Viewport);
         if (!parametersSet)
+        {
+            StateHasChanged();
+        }
+    }
+
+    internal void OnGraspChanged(string[] moved, string[] held)
+    {
+        var culled = HasCulledShown();
+        movedRoots = moved;
+        heldIds = held;
+        shown = null;
+        if (culled || HasCulledShown())
         {
             StateHasChanged();
         }
@@ -452,6 +469,12 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             Add(id);
         }
 
+        foreach (var id in Grasped(snapshot))
+        {
+            ids.Add(id);
+            ids.UnionWith(snapshot.GetLinks(id).Select(static x => x.Id));
+        }
+
         shown = new ShownSet(snapshot, SelectedIds, ids);
         return ids;
 
@@ -474,6 +497,26 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
             snapshot.AddDescendants(id, ids);
         }
+    }
+
+    private HashSet<string> Grasped(DiagramSnapshot snapshot)
+    {
+        if ((movedRoots.Length == 0) && (heldIds.Length == 0))
+        {
+            return [];
+        }
+
+        var ids = new SnapshotEditor(snapshot, Diagram.Index).Moving(movedRoots);
+        ids.UnionWith(heldIds);
+        foreach (var group in snapshot.Groups)
+        {
+            if ((group.Kind == DiagramGroupKind.Overlay) && group.MemberIds.All(ids.Contains))
+            {
+                ids.Add(group.Id);
+            }
+        }
+
+        return ids;
     }
 
     private static void EndScriptSyncs(List<TaskCompletionSource>? syncs)

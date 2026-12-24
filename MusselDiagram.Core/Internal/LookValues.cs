@@ -27,6 +27,13 @@ internal static partial class LookValues
         (DiagramLineForm.Curved, "curved")
     ];
 
+    public static readonly (DiagramLineJump Value, string Name)[] JumpNames =
+    [
+        (DiagramLineJump.None, "none"),
+        (DiagramLineJump.Arc, "arc"),
+        (DiagramLineJump.Gap, "gap")
+    ];
+
     private static readonly DiagramBoxLook EmptyBoxLook = new();
 
     private static readonly DiagramLinkLook EmptyLinkLook = new();
@@ -34,6 +41,8 @@ internal static partial class LookValues
     public static bool IsColor(string value) => ColorPattern().IsMatch(value);
 
     public static bool IsWidth(double value) => Double.IsFinite(value) && (value >= 0);
+
+    public static double LimitRadius(double radius, double width, double height) => Math.Min(radius, Math.Min(width, height) / 2);
 
     public static bool IsEmpty(DiagramBoxLook look) => look == EmptyBoxLook;
 

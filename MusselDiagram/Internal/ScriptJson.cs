@@ -158,6 +158,8 @@ internal sealed record ScriptBox
 
     public string? Outline { get; init; }
 
+    public double? Radius { get; init; }
+
     public string? Style { get; init; }
 
     public required bool Registered { get; init; }
@@ -257,12 +259,22 @@ internal sealed record ScriptLink
 
     public required bool Connectable { get; init; }
 
-    public required bool LabelsMovable { get; init; }
+    public required bool Movable { get; init; }
 
     public required bool Editable { get; init; }
 
     public bool? Tree { get; init; }
+
+    public ScriptLane? Lane { get; init; }
+
+    public ScriptLoop? Loop { get; init; }
+
+    public IReadOnlyList<double>? Route { get; init; }
 }
+
+internal sealed record ScriptLane(int Index, bool Reversed, IReadOnlyList<IReadOnlyList<string?>> Ends, double Width, double Height);
+
+internal sealed record ScriptLoop(string Side, int Lap, double Step);
 
 internal sealed record ScriptType
 {
@@ -309,6 +321,8 @@ internal sealed record ScriptType
     public string? Path { get; init; }
 
     public string? Outline { get; init; }
+
+    public double? Radius { get; init; }
 
     public IReadOnlyList<double>? Edges { get; init; }
 

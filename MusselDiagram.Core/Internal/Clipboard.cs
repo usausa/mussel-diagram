@@ -180,9 +180,10 @@ internal static class Clipboard
                         Id = map[link.Id],
                         Source = link.Source with { ElementId = map[link.Source.ElementId] },
                         Target = link.Target with { ElementId = map[link.Target.ElementId] },
-                        Route = [],
-                        RouteState = DiagramRouteState.Provisional,
-                        RouteError = null
+                        Route = link.IsManual ? [.. link.OwnRoute.Select(x => new DiagramPoint(x.X + offset.X, x.Y + offset.Y))] : [],
+                        RouteState = link.IsManual ? DiagramRouteState.Manual : DiagramRouteState.Provisional,
+                        RouteError = null,
+                        HandRoute = default
                     });
                     break;
                 case DiagramSharedItem item when !snapshot.Contains(item.Id):

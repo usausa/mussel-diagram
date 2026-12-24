@@ -247,13 +247,13 @@ public sealed partial class MusselDiagramView
     private string? TextOf(DiagramElement element, string slot) => element switch
     {
         DiagramBox box => String.Equals(LabelLayout.SlotsOf(box, Diagram.Index.FindBoxType(box))[0].Name, slot, StringComparison.Ordinal) ? box.Label : box.Texts.GetValueOrDefault(slot),
-        DiagramLink link => String.Equals(LinkLabelLayout.SlotsOf(Diagram.Index.FindLinkType(link.Type))[0].Name, slot, StringComparison.Ordinal) ? link.Label : link.Texts.GetValueOrDefault(slot),
+        DiagramLink link => String.Equals(LinkLabels.SlotsOf(Diagram.Index.FindLinkType(link.Type))[0].Name, slot, StringComparison.Ordinal) ? link.Label : link.Texts.GetValueOrDefault(slot),
         _ => null
     };
 
     private DiagramLink WithText(DiagramLink link, string slot, string? text)
     {
-        if (String.Equals(LinkLabelLayout.SlotsOf(Diagram.Index.FindLinkType(link.Type))[0].Name, slot, StringComparison.Ordinal))
+        if (String.Equals(LinkLabels.SlotsOf(Diagram.Index.FindLinkType(link.Type))[0].Name, slot, StringComparison.Ordinal))
         {
             return link with { Label = text };
         }
@@ -410,8 +410,7 @@ public sealed partial class MusselDiagramView
     {
         if (splice is not null)
         {
-            editor.Reconnect(splice.Link.Id, DiagramLinkEndSide.Target, splice.In);
-            editor.Add(NewLink(splice.NewLinkId, splice.Out, splice.Link.Target, splice.Link.Type));
+            editor.Split(splice.Link.Id, splice.In, NewLink(splice.NewLinkId, splice.Out, splice.Link.Target, splice.Link.Type));
         }
     }
 

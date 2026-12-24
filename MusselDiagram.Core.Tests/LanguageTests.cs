@@ -122,7 +122,7 @@ public sealed class LanguageTests
         var japaneseCycle = InCulture(Japanese, () => new Diagram(Schema).LoadJson(json).Single());
 
         Assert.Equal("URLs not allowed in 'n1' were ignored: ftp://example.com/a.svg", url.Message);
-        Assert.Equal("「n1」で許可されていない URL を無視しました: ftp://example.com/a.svg", japaneseUrl.Message);
+        Assert.Equal("「n1」で使用できない URL を無視しました: ftp://example.com/a.svg", japaneseUrl.Message);
         Assert.Equal("The parent 'g2' doesn't exist, isn't a tree group, or creates a cycle.", cycle.Message);
         Assert.Equal("親「g2」が存在しない、ツリーグループではない、または親子関係が循環しています", japaneseCycle.Message);
     }

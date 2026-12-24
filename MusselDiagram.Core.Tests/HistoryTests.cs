@@ -757,8 +757,9 @@ public sealed class HistoryTests
         var diagram = new Diagram(Schema);
         diagram.Add(Node("a", 0, 0, type: "service"));
         diagram.Add(Node("b", 400, 200, type: "service"));
+        diagram.Add(Node("c", 0, 0, type: "service"));
         diagram.Connect(Link("form", "a", "b", "out", "in"));
-        diagram.Connect(Link("type", "a", "b", "out", "in", "line"));
+        diagram.Connect(Link("type", "c", "b", "out", "in", "line"));
         diagram.ClearHistory();
         using (diagram.BeginUpdate())
         {
@@ -867,13 +868,17 @@ public sealed class HistoryTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void EveryStepOfALongHistoryComesBackExactly(int seed)
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void EveryStepOfALongHistoryComesBackExactly(int seed, bool hand)
     {
-        var changes = new RandomChanges(seed);
+        var changes = new RandomChanges(seed, hand: hand);
         var diagram = changes.Diagram;
         changes.Apply(40, null);
         diagram.ClearHistory();

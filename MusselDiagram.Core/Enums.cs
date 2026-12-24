@@ -10,7 +10,8 @@ public enum DiagramRouteState
 {
     Provisional,
     Routed,
-    Failed
+    Failed,
+    Manual
 }
 
 [Flags]
@@ -110,6 +111,13 @@ public enum DiagramLineForm
     Orthogonal,
     Straight,
     Curved
+}
+
+public enum DiagramLineJump
+{
+    None,
+    Arc,
+    Gap
 }
 
 public enum DiagramLabelPlacement

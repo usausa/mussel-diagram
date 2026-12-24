@@ -62,6 +62,9 @@ internal sealed class ScriptStamps
     public bool LabelPositionsChanged(string id, long since) =>
         (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Positions) > since));
 
+    public bool ManualRouteChanged(string id, long since) =>
+        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Route) > since));
+
     public bool TextChanged(string id, string? slot, long since) =>
         (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, slot is null ? stamp.Label : stamp.Texts?.GetValueOrDefault(slot) ?? 0) > since));
 
@@ -112,6 +115,11 @@ internal sealed class ScriptStamps
                 if (!SnapshotContent.SameEntries(old.LabelPositions, now.LabelPositions))
                 {
                     StampOf(now.Id).Positions = version;
+                }
+
+                if ((old.IsManual || now.IsManual) && !SnapshotContent.SameRoute(old, now))
+                {
+                    StampOf(now.Id).Route = version;
                 }
 
                 CompareTexts(now.Id, old.Label, now.Label, old.Texts, now.Texts, version);
@@ -216,6 +224,8 @@ internal sealed class ScriptStamps
         public long Label { get; set; }
 
         public long Positions { get; set; }
+
+        public long Route { get; set; }
 
         public Dictionary<string, long>? Texts { get; set; }
     }

@@ -49,6 +49,12 @@ internal static class Svg
         return new DiagramRect(12 - (width / 2), 12 - (height / 2), width, height);
     }
 
+    public static double PreviewRadius(double radius, DiagramSize size)
+    {
+        var box = PreviewBox(size);
+        return LookValues.LimitRadius(radius * box.Width / size.Width, box.Width, box.Height);
+    }
+
     public static string? Dash(DiagramDash dash) => dash switch
     {
         DiagramDash.Dashed => "6 4",

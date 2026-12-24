@@ -78,6 +78,48 @@ public sealed partial class StyleSheetTests
     }
 
     [Fact]
+    public void PortsOfEveryDirectionShowACrosshairUnlessNothingCanConnect()
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
+        const string ports = ":where(.mussel-diagram-port, .mussel-diagram-handle.mussel-diagram-end-handle, .mussel-diagram-arrow)";
+        const string others = ":where(.mussel-diagram-unconnectable > .mussel-diagram-port, .mussel-diagram-no-connect .mussel-diagram-port)";
+
+        Assert.Contains("cursor: crosshair;", BodyOf(css, ports), StringComparison.Ordinal);
+        Assert.Contains("cursor: inherit;", BodyOf(css, others), StringComparison.Ordinal);
+        Assert.True(css.IndexOf(others, StringComparison.Ordinal) > css.IndexOf(ports, StringComparison.Ordinal));
+        Assert.DoesNotContain("data-direction", css, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WaitingForASecondPressShowsACrosshairExceptWhereItIsRefused()
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
+        const string canvas = ":where(.mussel-diagram-linking .mussel-diagram-canvas)";
+        const string labels = ":where(.mussel-diagram-linking .mussel-diagram-link-label)";
+        const string refused = ":where(.mussel-diagram-linking [data-not-allowed], .mussel-diagram-linking [data-not-allowed] > *)";
+
+        Assert.Contains("cursor: crosshair;", BodyOf(css, canvas), StringComparison.Ordinal);
+        Assert.Contains("cursor: crosshair;", BodyOf(css, labels), StringComparison.Ordinal);
+        Assert.Contains("cursor: not-allowed;", BodyOf(css, refused), StringComparison.Ordinal);
+        Assert.True(css.IndexOf(canvas, StringComparison.Ordinal) > css.IndexOf(":where(.mussel-diagram-pan-drag) {", StringComparison.Ordinal));
+        Assert.True(css.IndexOf(labels, StringComparison.Ordinal) > css.IndexOf(":where(.mussel-diagram-no-move .mussel-diagram-node", StringComparison.Ordinal));
+        Assert.True(css.IndexOf(refused, StringComparison.Ordinal) > css.IndexOf(":where(.mussel-diagram-connect-tool .mussel-diagram-unconnectable", StringComparison.Ordinal));
+        Assert.True(css.IndexOf(refused, StringComparison.Ordinal) > css.IndexOf(":where(.mussel-diagram-port, .mussel-diagram-handle", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheStartOfAWaitingLinkIsFramedInTheColorOfTheCandidatesButThicker()
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
+        const string both = ".mussel-diagram-candidate, .mussel-diagram-connect-start";
+
+        Assert.Contains("stroke: var(--mussel-diagram-candidate-color);", BodyOf(css, both), StringComparison.Ordinal);
+        Assert.Contains("stroke-width: 1.5;", BodyOf(css, both), StringComparison.Ordinal);
+        Assert.Contains("stroke-width: 3;", BodyOf(css, ".mussel-diagram-connect-start"), StringComparison.Ordinal);
+        Assert.True(css.IndexOf("\n.mussel-diagram-connect-start {", StringComparison.Ordinal) > css.IndexOf("\n.mussel-diagram-candidate,", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void FewerDetailsHideTheTextPortsBadgesAndCollapseButtonsOfTheStageOnly()
     {
         var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));

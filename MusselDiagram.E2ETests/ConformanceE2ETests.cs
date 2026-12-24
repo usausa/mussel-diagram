@@ -413,6 +413,380 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
     }
 
     [Fact]
+    public async Task APressOnAnInPortWaitsForWhereTheLinkStarts()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        await UseTheConnectToolAsync();
+
+        await ClickAsync(330, 190);
+        await ClickAsync(250, 300);
+
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M274,'][d$='L330,190']")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [InlineData(330, 190)]
+    [InlineData(380, 190)]
+    public async Task ASecondPressAnywhereOnTheStartEndsTheWait(float x, float y)
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        await UseTheConnectToolAsync();
+
+        await ClickAsync(430, 190);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await ClickAsync(x, y);
+
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveCountAsync(0);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+    }
+
+    [Fact]
+    public async Task ThePressedNamesBelowIconsCountAsTheirElements()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        await UseTheConnectToolAsync();
+
+        await ClickAsync(250, 334);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await ClickAsync(250, 334);
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+
+        await ClickAsync(250, 334);
+        await ClickAsync(250, 204);
+
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator(".mussel-diagram-picker")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task TheLineOfAWaitHidesWhileThePointerIsOutsideTheView()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var preview = opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link");
+        await UseTheConnectToolAsync();
+        await ClickAsync(250, 300);
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync((float)left + 700, (float)top + 470);
+        await Expect(preview).ToHaveCountAsync(1);
+
+        await page.Locator("[data-tool='connect']").HoverAsync();
+        await Expect(preview).ToHaveCountAsync(0);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+
+        await page.Mouse.MoveAsync((float)left + 700, (float)top + 470);
+        await Expect(preview).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task AWaitHidesTheSelectionButtonsAndKeepsTheSelection()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var bar = opened.View.Locator(".mussel-diagram-selection-bar");
+        await ClickAsync(550, 340);
+        await Expect(bar).ToBeVisibleAsync();
+        await UseTheConnectToolAsync();
+
+        await ClickAsync(250, 300);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(bar).ToBeHiddenAsync();
+        await opened.Page.Keyboard.PressAsync("Escape");
+
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(bar).ToBeVisibleAsync();
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='diamond']")).ToHaveAttributeAsync("data-selected", string.Empty);
+    }
+
+    [Fact]
+    public async Task ADragWhileWaitingConnectsFromWhereItStarts()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        await UseTheConnectToolAsync();
+        await ClickAsync(250, 300);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+
+        await DragAsync(250, 170, 300, 170, async () => await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking")).ConfigureAwait(true));
+
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M274,170']")).ToHaveCountAsync(2);
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+    }
+
+    [Fact]
+    public async Task AWaitEndsWhenItsStartIsRemoved()
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty);
+        await ClickAsync(250, 300);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star2']")).ToHaveAttributeAsync("data-selected", string.Empty);
+        await UseTheConnectToolAsync();
+        await ClickAsync(250, 300);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+
+        await opened.Page.Keyboard.PressAsync("Delete");
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star2']")).ToHaveCountAsync(0);
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(opened.View.Locator(".mussel-diagram-overlay :is(.mussel-diagram-candidate, .mussel-diagram-connect-start)")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ASecondPressConnectsAnElementThatWasFarFromTheView()
+    {
+        opened = await OpenWithTheControllerAsync("large");
+        var page = opened.Page;
+        await UseTheConnectToolAsync();
+        var links = await page.EvaluateAsync<int>("() => { const c = window.diagramController; c.setView(1, 0, 0); c.centerOn('n000'); return c.table.links.size; }");
+        await PressTheMiddleOfAsync("n000");
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='n499']")).ToHaveCountAsync(0);
+
+        await page.EvaluateAsync("() => window.diagramController.centerOn('n499')");
+        await PressTheMiddleOfAsync("n499");
+
+        await page.WaitForFunctionAsync("(count) => window.diagramController.table.links.size === count + 1", links);
+        Assert.True(await page.EvaluateAsync<bool>("() => [...window.diagramController.table.links.values()].some((link) => (link.source === 'n000') && (link.target === 'n499'))"));
+    }
+
+    [Fact]
+    public async Task PortsThatOnlyShowWhileConnectingAppearOnElementsDrawnAfterTheFirstPress()
+    {
+        opened = await OpenWithTheControllerAsync("er");
+        var page = opened.Page;
+        var revealed = opened.View.Locator("g.mussel-diagram-node[data-id='customers'] > .mussel-diagram-port[data-revealed]");
+        await UseTheConnectToolAsync();
+        await page.EvaluateAsync("() => window.diagramController.setView(4, 150, 190)");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='customers']")).ToHaveCountAsync(0);
+        await PressTheMiddleOfAsync("order_items");
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+
+        await page.EvaluateAsync("() => window.diagramController.setView(1, 600, 160)");
+        await Expect(revealed.First).ToBeVisibleAsync();
+
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(revealed).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ALinkPulledFarFromTheViewConnects()
+    {
+        opened = await OpenWithTheControllerAsync("large");
+        var page = opened.Page;
+        await UseTheConnectToolAsync();
+        var links = await page.EvaluateAsync<int>("() => { const c = window.diagramController; c.setView(1, 0, 0); c.centerOn('n000'); return c.table.links.size; }");
+        await PullALinkFromAsync("n000");
+
+        await page.EvaluateAsync("() => window.diagramController.centerOn('n499')");
+        await ReleaseOverAsync("n499");
+
+        await page.WaitForFunctionAsync("(count) => window.diagramController.table.links.size === count + 1", links);
+        Assert.True(await page.EvaluateAsync<bool>("() => [...window.diagramController.table.links.values()].some((link) => (link.source === 'n000') && (link.target === 'n499'))"));
+    }
+
+    [Fact]
+    public async Task AnEndPulledFarFromTheViewReconnects()
+    {
+        opened = await OpenWithTheControllerAsync("large");
+        var page = opened.Page;
+        var link = await page.EvaluateAsync<string>("() => { const c = window.diagramController; c.setView(1, 0, 0); c.centerOn('n000'); const { id } = [...c.table.links.values()].find((x) => x.source === 'n000'); c.setSelection([id]); return id; }");
+        var end = await opened.View.Locator($".mussel-diagram-overlay [data-end='source'][data-id='{link}']").BoundingBoxAsync() ?? throw new InvalidOperationException("The end of the link is not shown.");
+        await page.Mouse.MoveAsync(end.X + (end.Width / 2), end.Y + (end.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(end.X + 40, end.Y + 30, new() { Steps = 4 });
+
+        await page.EvaluateAsync("() => window.diagramController.centerOn('n499')");
+        await ReleaseOverAsync("n499");
+
+        await page.WaitForFunctionAsync("(id) => window.diagramController.table.links.get(id).source === 'n499'", link);
+    }
+
+    [Fact]
+    public async Task ElementsThatScrollIntoViewAreDrawnWhileALinkIsPulled()
+    {
+        opened = await OpenWithTheControllerAsync("large");
+        var page = opened.Page;
+        await UseTheConnectToolAsync();
+        await page.EvaluateAsync("() => { const c = window.diagramController; c.setView(1, 0, 0); c.centerOn('n000'); }");
+        await PullALinkFromAsync("n000");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var y = view.Y + (view.Height / 2);
+
+        await page.Mouse.MoveAsync(view.X + view.Width - 4, y, new() { Steps = 6 });
+        await page.WaitForFunctionAsync("() => window.diagramController.view.x < -1500");
+        await page.Mouse.MoveAsync(view.X + (view.Width / 2), y, new() { Steps = 4 });
+
+        await WaitForTheNodesInSightAsync();
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-connecting"));
+        await page.Mouse.UpAsync();
+    }
+
+    [Theory]
+    [InlineData("move")]
+    [InlineData("select")]
+    public async Task ElementsThatScrollIntoViewAreDrawnDuringADrag(string kind)
+    {
+        opened = await OpenWithTheControllerAsync("large");
+        var page = opened.Page;
+        await page.EvaluateAsync("() => { const c = window.diagramController; c.setView(1, 0, 0); c.centerOn('n000'); }");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        var (x, y) = await MiddleOfAsync("n000");
+        if (kind == "select")
+        {
+            (x, y) = (view.X + 30, view.Y + 60);
+            await page.Keyboard.DownAsync("Shift");
+        }
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(view.X + view.Width - 4, view.Y + (view.Height / 2), new() { Steps = 6 });
+        await page.WaitForFunctionAsync("() => window.diagramController.view.x < -1500");
+        await page.Mouse.MoveAsync(view.X + (view.Width / 2), view.Y + (view.Height / 2), new() { Steps = 4 });
+
+        await WaitForTheNodesInSightAsync();
+        Assert.Equal(kind, await page.EvaluateAsync<string>("() => window.diagramController.drag.kind"));
+        await page.Mouse.UpAsync();
+    }
+
+    [Theory]
+    [InlineData("large", "n000", "n001", false)]
+    [InlineData("large", "n000", "n001", true)]
+    [InlineData("mindmap", "features", "goal", false)]
+    public async Task ADraggedElementKeepsItsLinksAndItsTreeDrawnFarFromItsPlace(string path, string id, string other, bool resize)
+    {
+        opened = await OpenWithTheControllerAsync(path);
+        var page = opened.Page;
+        await page.EvaluateAsync("(id) => { const c = window.diagramController; c.setView(1, 0, 0); c.centerOn(id); c.setSelection([id]); }", id);
+        var (x, y) = await MiddleOfAsync(id);
+        if (resize)
+        {
+            var handle = await opened.View.Locator($".mussel-diagram-overlay [data-handle='se'][data-id='{id}']").BoundingBoxAsync() ?? throw new InvalidOperationException("The handle is not shown.");
+            (x, y) = (handle.X + (handle.Width / 2), handle.Y + (handle.Height / 2));
+        }
+
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x + 40, y + 30, new() { Steps = 4 });
+        await PanFarFromAsync(other);
+
+        Assert.Equal(resize ? "resize" : "move", await page.EvaluateAsync<string>("() => window.diagramController.drag.kind"));
+        Assert.Empty(await page.EvaluateAsync<string[]>("() => { const c = window.diagramController; return [...c.drag.moving, ...[...c.drag.links].map((link) => link.id)].filter((id) => !c.element(id)); }"));
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await page.WaitForFunctionAsync("(id) => [...window.diagramController.table.linksOf([id])].every((link) => !window.diagramController.element(link.id))", id);
+    }
+
+    [Fact]
+    public async Task TheTextUnderTheEditorStaysHiddenWhenTheViewIsPannedAwayAndBack()
+    {
+        opened = await OpenWithTheControllerAsync("state");
+        var page = opened.Page;
+        var hidden = opened.View.Locator("g.mussel-diagram-node[data-id='waiting'] .mussel-diagram-label[data-editing]");
+        await page.EvaluateAsync("() => { const c = window.diagramController; c.options.selectionEnabled = false; c.setView(1, 0, 0); c.centerOn('waiting'); }");
+        var (x, y) = await MiddleOfAsync("waiting");
+        await page.Mouse.DblClickAsync(x, y);
+        await Expect(hidden).ToHaveCountAsync(1);
+        await page.Mouse.MoveAsync(x, y + 90);
+
+        await PanFarFromAsync("ordered");
+        await page.EvaluateAsync("() => window.diagramController.centerOn('waiting')");
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='ordered']")).ToHaveCountAsync(1);
+
+        await Expect(hidden).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(hidden).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task PortsThatOnlyShowWhileConnectingAppearOnElementsDrawnWhileALinkIsPulled()
+    {
+        opened = await OpenWithTheControllerAsync("er");
+        var page = opened.Page;
+        var customers = opened.View.Locator("g.mussel-diagram-node[data-id='customers']");
+        var revealed = customers.Locator("> .mussel-diagram-port[data-revealed]");
+        await UseTheConnectToolAsync();
+        await page.EvaluateAsync("() => window.diagramController.setView(4, 150, 190)");
+        await Expect(customers).ToHaveCountAsync(0);
+        await PullALinkFromAsync("order_items");
+
+        await page.EvaluateAsync("() => window.diagramController.setView(1, 600, 160)");
+        await Expect(revealed.First).ToBeVisibleAsync();
+
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await Expect(revealed).ToHaveCountAsync(0);
+        await page.EvaluateAsync("() => window.diagramController.setView(4, 150, 190)");
+        await Expect(customers).ToHaveCountAsync(0);
+        await page.EvaluateAsync("() => window.diagramController.setView(1, 600, 160)");
+        await Expect(customers).ToHaveCountAsync(1);
+        await Expect(revealed).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task CandidatesKeepTheirSizeWhenTheViewIsZoomedWhileALinkIsPulled()
+    {
+        opened = await OpenWithTheControllerAsync("er");
+        var page = opened.Page;
+        await UseTheConnectToolAsync();
+        await PullALinkFromAsync("order_items");
+        var size = await page.EvaluateAsync<double>("() => document.querySelector('circle.mussel-diagram-candidate').getAttribute('r') * window.diagramController.view.zoom");
+
+        await page.Keyboard.DownAsync("Control");
+        for (var i = 0; i < 5; i++)
+        {
+            await page.Mouse.WheelAsync(0, -100);
+        }
+
+        await page.Keyboard.UpAsync("Control");
+
+        await page.WaitForFunctionAsync("(size) => { const { zoom } = window.diagramController.view; return (zoom > 1.5) && (Math.abs((document.querySelector('circle.mussel-diagram-candidate').getAttribute('r') * zoom) - size) < 0.01); }", size);
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task PressesOfTheConnectToolSelectInAReadOnlyDiagram()
+    {
+        opened = await app.OpenAsync("lineage", "server");
+        await UseTheConnectToolAsync(false);
+
+        await PressTheMiddleOfAsync("orders");
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='orders']")).ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+    }
+
+    [Fact]
+    public async Task AnotherDiagramEndsTheWaitForASecondPress()
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty);
+        await UseTheConnectToolAsync();
+        await ClickAsync(250, 300);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+
+        await opened.Page.EvaluateAsync("() => { const c = window.diagramController; c.setTable({ version: c.table.version, boxes: [...c.table.boxes.values()], links: [...c.table.links.values()] }, true); }");
+
+        await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+    }
+
+    [Fact]
+    public async Task AnInPortAtItsLimitMovesItsElementInsteadOfDrawingALink()
+    {
+        opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const box of Array.isArray(item.boxes) ? item.boxes : []) { if (box.id === 'rect') { box.ports.find((port) => port.id === 'in').max = 0; } } }");
+        var rect = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+
+        await DragAsync(330, 190, 0, 60, async () =>
+        {
+            await Expect(rect).Not.ToHaveAttributeAsync("transform", "translate(330,160)").ConfigureAwait(true);
+            await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0).ConfigureAwait(true);
+        });
+
+        await Expect(rect).ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+    }
+
+    [Fact]
     public async Task ChangedPanBoundsMoveTheViewAtOnce()
     {
         opened = await OpenWithTheControllerAsync(string.Empty);
@@ -849,21 +1223,35 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await DragAsync(250, 170, 0, 20, null);
         await page.WaitForFunctionAsync("() => window.heldMoves.length === 1");
-        var shown = (await line.GetAttributeAsync("d") ?? string.Empty).TrimEnd();
-        var (left, top) = await OriginAsync();
-        string? rendered = null;
+        await Expect(line).ToHaveAttributeAsync("d", "M274,190L430,190L430,230L566,230 ");
         await DragAsync(250, 190, 30, 0, async () =>
         {
-            var version = await opened.View.GetAttributeAsync("data-version").ConfigureAwait(true);
+            await Expect(line).ToHaveAttributeAsync("d", "M298,190L440,190L440,230L566,230 ").ConfigureAwait(true);
             await page.EvaluateAsync("() => window.heldMoves[0]()").ConfigureAwait(true);
-            await Expect(opened.View).Not.ToHaveAttributeAsync("data-version", version!).ConfigureAwait(true);
-            rendered = await line.GetAttributeAsync("d").ConfigureAwait(true);
-            await page.Mouse.MoveAsync((float)left + 290, (float)top + 190).ConfigureAwait(true);
+            await Expect(line).ToHaveAttributeAsync("d", "M298,190L440,190L440,230L566,230").ConfigureAwait(true);
             await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
         });
 
-        Assert.NotEqual(shown, rendered);
-        await Expect(line).ToHaveAttributeAsync("d", rendered!);
+        await Expect(line).ToHaveAttributeAsync("d", "M274,190L294,190L294,230L566,230");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ALinkInHandFollowsItsOtherEndWhileThePointerIsStill(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var line = opened.View.Locator("g.mussel-diagram-link[data-id='star1-triangle'] > path.mussel-diagram-link-line");
+        await DragAsync(600, 230, 0, 60, null);
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='triangle']")).ToHaveAttributeAsync("transform", "translate(576,266)");
+
+        await DragAsync(250, 170, 0, 40, async () =>
+        {
+            await Expect(line).ToHaveAttributeAsync("d", "M274,214L430,214L430,290L566,290").ConfigureAwait(true);
+            await page.EvaluateAsync("() => document.querySelector(\"[data-action='undo']\").click()").ConfigureAwait(true);
+            await Expect(line).ToHaveAttributeAsync("d", "M274,220L566,220").ConfigureAwait(true);
+            await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
+        });
     }
 
     [Theory]
@@ -1614,6 +2002,58 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
             await page.WaitForTimeoutAsync(400).ConfigureAwait(true);
             await Expect(arrows).ToHaveCountAsync(0).ConfigureAwait(true);
         });
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheConnectArrowsOfAGroupGoToTheElementInsideWhereThePointerRests(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var page = opened.Page;
+        var arrow = opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-arrow").First;
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync((float)left + 200, (float)top + 64);
+        await Expect(arrow).ToHaveAttributeAsync("data-id", "group");
+        await page.Mouse.MoveAsync((float)left + 250, (float)top + 170);
+        await Expect(arrow).ToHaveAttributeAsync("data-id", "star1");
+
+        await page.Mouse.MoveAsync((float)left + 200, (float)top + 64);
+        await Expect(arrow).ToHaveAttributeAsync("data-id", "group");
+        await page.Mouse.MoveAsync((float)left + 442, (float)top + 40);
+        await Expect(arrow).ToHaveAttributeAsync("data-id", "gate");
+    }
+
+    [Fact]
+    public async Task TheConnectArrowsOfAGroupStayOnTheWayToThem()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var arrows = opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-arrow[data-id='group']");
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync((float)left + 200, (float)top + 64);
+        await Expect(arrows).ToHaveCountAsync(4);
+        await page.Mouse.MoveAsync((float)left + 250, (float)top + 170);
+        await page.Mouse.MoveAsync((float)left + 460, (float)top + 438);
+        await page.WaitForTimeoutAsync(700);
+        await Expect(arrows).ToHaveCountAsync(4);
+
+        await page.Mouse.MoveAsync((float)left + 460, (float)top + 41);
+        await page.WaitForTimeoutAsync(700);
+        await Expect(arrows).ToHaveCountAsync(4);
+    }
+
+    [Fact]
+    public async Task AnElementPressedAsThePointerEntersItStillShowsItsConnectArrows()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        var page = opened.Page;
+        var (left, top) = await OriginAsync();
+        await page.Mouse.MoveAsync((float)left + 250, (float)top + 170);
+        await page.Mouse.DownAsync();
+        await page.WaitForTimeoutAsync(300);
+        await page.Mouse.UpAsync();
+        await page.Mouse.MoveAsync((float)left + 252, (float)top + 172);
+        await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-arrow[data-id='star1']")).ToHaveCountAsync(4);
     }
 
     [Fact]
@@ -2585,6 +3025,78 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Page.GotoAsync($"{app.BaseAddress}render-mode/server?redirect={Uri.EscapeDataString($"/{path}")}").ConfigureAwait(true);
         await page.WaitForDiagramAsync().ConfigureAwait(true);
         return page;
+    }
+
+    private async Task UseTheConnectToolAsync(bool connects = true)
+    {
+        var tool = opened!.Page.Locator("[data-tool='connect']");
+        await tool.ClickAsync().ConfigureAwait(true);
+        await Expect(tool).ToHaveAttributeAsync("aria-pressed", "true").ConfigureAwait(true);
+        if (connects)
+        {
+            await Expect(opened.View.Locator("svg.mussel-diagram-canvas")).ToHaveClassAsync(new Regex("mussel-diagram-connect-tool")).ConfigureAwait(true);
+        }
+    }
+
+    private async Task ClickAsync(float x, float y)
+    {
+        var (left, top) = await OriginAsync().ConfigureAwait(true);
+        await opened!.Page.Mouse.ClickAsync((float)left + x, (float)top + y).ConfigureAwait(true);
+    }
+
+    private async Task PressTheMiddleOfAsync(string id)
+    {
+        var (x, y) = await MiddleOfAsync(id).ConfigureAwait(true);
+        await opened!.Page.Mouse.ClickAsync(x, y).ConfigureAwait(true);
+    }
+
+    private async Task PanFarFromAsync(string id)
+    {
+        var node = opened!.View.Locator($"g.mussel-diagram-node[data-id='{id}']");
+        await Expect(node).ToHaveCountAsync(1).ConfigureAwait(true);
+        for (var i = 0; i < 20; i++)
+        {
+            await opened.Page.Mouse.WheelAsync(200, 0).ConfigureAwait(true);
+        }
+
+        await Expect(node).ToHaveCountAsync(0).ConfigureAwait(true);
+    }
+
+    private async Task WaitForTheNodesInSightAsync() =>
+        await opened!.Page.WaitForFunctionAsync(
+            """
+            () => {
+                const { x, y, w, h } = window.diagramController.visibleArea();
+                const visible = [...window.diagramController.table.boxes.values()].filter((box) => /^n\d+$/.test(box.id) && (box.x < x + w) && (box.x + box.w > x) && (box.y < y + h) && (box.y + box.h > y));
+                return (visible.length > 0) && visible.every((box) => document.querySelector(`.mussel-diagram-canvas [data-id='${box.id}']`));
+            }
+            """).ConfigureAwait(true);
+
+    private async Task PullALinkFromAsync(string id)
+    {
+        var mouse = opened!.Page.Mouse;
+        var (x, y) = await MiddleOfAsync(id).ConfigureAwait(true);
+        await mouse.MoveAsync(x, y).ConfigureAwait(true);
+        await mouse.DownAsync().ConfigureAwait(true);
+        await mouse.MoveAsync(x + 40, y + 30, new() { Steps = 4 }).ConfigureAwait(true);
+        await Expect(opened.View).ToHaveClassAsync(new Regex("mussel-diagram-connecting")).ConfigureAwait(true);
+    }
+
+    private async Task ReleaseOverAsync(string id)
+    {
+        var mouse = opened!.Page.Mouse;
+        var (x, y) = await MiddleOfAsync(id).ConfigureAwait(true);
+        await mouse.MoveAsync(x, y, new() { Steps = 4 }).ConfigureAwait(true);
+        await Expect(opened.View.Locator($"g.mussel-diagram-node[data-id='{id}']")).ToHaveAttributeAsync("data-candidate", string.Empty).ConfigureAwait(true);
+        await mouse.UpAsync().ConfigureAwait(true);
+    }
+
+    private async Task<(float X, float Y)> MiddleOfAsync(string id)
+    {
+        var shape = opened!.View.Locator($"g.mussel-diagram-node[data-id='{id}'] > .mussel-diagram-shape").First;
+        await Expect(shape).ToBeVisibleAsync().ConfigureAwait(true);
+        var box = await shape.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException($"The element is not shown. id=[{id}]");
+        return (box.X + (box.Width / 2), box.Y + (box.Height / 2));
     }
 
     private async Task DragATaskOutOfTheLanesAsync(Func<Task>? beforeRelease)

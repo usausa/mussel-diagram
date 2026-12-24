@@ -12,7 +12,7 @@ internal sealed class ScriptChangeQueue
 
     public bool IsEmpty => (order.Count == 0) && (measured.Count == 0) && (removed.Count == 0);
 
-    public void Add(DiagramChangedEventArgs change)
+    public void Add(DiagramChangedEventArgs change, SchemaIndex index)
     {
         foreach (var id in change.Deleted)
         {
@@ -41,6 +41,14 @@ internal sealed class ScriptChangeQueue
                 measured.Add(id);
             }
             else if (!IsOnlyRouted(change, id) && listed.Add(id))
+            {
+                order.Add(id);
+            }
+        }
+
+        foreach (var id in change.After.LanesOf(index).ChangedFrom(change.Before.LanesOf(index)))
+        {
+            if (change.After.Contains(id) && listed.Add(id))
             {
                 order.Add(id);
             }

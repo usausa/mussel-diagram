@@ -1,0 +1,16 @@
+@page "/state"
+
+<PageTitle>状態遷移図 - MusselDiagram</PageTitle>
+
+<div class="diagram-page diagram-with-palette">
+    <aside class="diagram-sidebar">
+        <MusselDiagramPalette View="view" />
+    </aside>
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Issues="issues" class="example-state">
+            <SelectionButtons />
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" />
+    </div>
+</div>

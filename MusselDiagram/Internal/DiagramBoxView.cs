@@ -94,7 +94,7 @@ internal sealed class DiagramBoxView : ComponentBase
             return;
         }
 
-        AddShape(builder, Context.Index.ShapeOf(box), look?.Path, width, height);
+        AddShape(builder, Context.Index.ShapeOf(box), look?.Path, Context.Index.RadiusOf(box), width, height);
         if ((Collapse is { Side: null, Collapsed: false } button) && (type is DiagramGroupType { FillHitTest: false }))
         {
             builder.OpenElement(19, "rect");
@@ -276,7 +276,7 @@ internal sealed class DiagramBoxView : ComponentBase
         }
     }
 
-    private static void AddShape(RenderTreeBuilder builder, DiagramShape shape, string? path, double width, double height)
+    private static void AddShape(RenderTreeBuilder builder, DiagramShape shape, string? path, double radius, double width, double height)
     {
         switch (shape)
         {
@@ -307,6 +307,11 @@ internal sealed class DiagramBoxView : ComponentBase
                 builder.AddAttribute(11, "class", "mussel-diagram-shape");
                 builder.AddAttribute(12, "width", Svg.Number(width));
                 builder.AddAttribute(13, "height", Svg.Number(height));
+                if (radius > 0)
+                {
+                    builder.AddAttribute(14, "rx", Svg.Number(LookValues.LimitRadius(radius, width, height)));
+                }
+
                 builder.CloseElement();
                 break;
         }

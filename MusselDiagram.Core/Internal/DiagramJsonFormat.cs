@@ -154,7 +154,8 @@ internal static class DiagramJsonFormat
         Type = link.Type,
         Source = new DiagramJsonEnd { Element = link.Source.ElementId, Port = link.Source.PortId },
         Target = new DiagramJsonEnd { Element = link.Target.ElementId, Port = link.Target.PortId },
-        Route = (link.RouteState == DiagramRouteState.Routed) && !link.Route.IsEmpty ? [.. link.Route.Select(static x => (IReadOnlyList<double>)[x.X, x.Y])] : null,
+        Route = (link.RouteState is DiagramRouteState.Routed or DiagramRouteState.Manual) && !link.Route.IsEmpty ? [.. link.OwnRoute.Select(static x => (IReadOnlyList<double>)[x.X, x.Y])] : null,
+        Manual = link.IsManual,
         Label = String.IsNullOrEmpty(link.Label) ? null : link.Label,
         Texts = WriteTexts(link.Texts),
         LabelPositions = link.LabelPositions.IsEmpty ? null : link.LabelPositions.OrderBy(static x => x.Key, StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => (DiagramJsonLabelPosition?)new DiagramJsonLabelPosition { Along = x.Value.Along, X = x.Value.Offset.X, Y = x.Value.Offset.Y }, StringComparer.Ordinal),
@@ -195,7 +196,8 @@ internal static class DiagramJsonFormat
                 SourceMarker = LookValues.NameOf(look.SourceMarker, LookValues.MarkerNames),
                 TargetMarker = LookValues.NameOf(look.TargetMarker, LookValues.MarkerNames),
                 Form = LookValues.NameOf(look.Form, LookValues.FormNames),
-                CornerRadius = look.CornerRadius
+                CornerRadius = look.CornerRadius,
+                Jump = LookValues.NameOf(look.Jump, LookValues.JumpNames)
             };
 
     private static Dictionary<string, string?>? WriteTexts(ImmutableDictionary<string, string> texts) =>
@@ -538,7 +540,8 @@ internal static class DiagramJsonFormat
                 SourceMarker = ReadName(json.SourceMarker, LookValues.MarkerNames, ref invalid),
                 TargetMarker = ReadName(json.TargetMarker, LookValues.MarkerNames, ref invalid),
                 Form = ReadName(json.Form, LookValues.FormNames, ref invalid),
-                CornerRadius = ReadWidth(json.CornerRadius, ref invalid)
+                CornerRadius = ReadWidth(json.CornerRadius, ref invalid),
+                Jump = ReadName(json.Jump, LookValues.JumpNames, ref invalid)
             };
             if (invalid)
             {
@@ -661,6 +664,7 @@ internal static class DiagramJsonFormat
                 Source = new DiagramLinkEnd(source, NullIfEmpty(json.Source.Port)),
                 Target = new DiagramLinkEnd(target, NullIfEmpty(json.Target.Port)),
                 Route = ReadRoute(json.Route),
+                RouteState = json.Manual ? DiagramRouteState.Manual : default,
                 Label = json.Label,
                 Texts = ReadTexts(json.Texts) ?? [],
                 LabelPositions = ReadLabelPositions(json.LabelPositions, id),

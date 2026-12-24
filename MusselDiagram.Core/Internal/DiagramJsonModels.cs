@@ -98,6 +98,8 @@ internal sealed record DiagramJsonLink
 
     public IReadOnlyList<IReadOnlyList<double>>? Route { get; init; }
 
+    public bool Manual { get; init; }
+
     public string? Label { get; init; }
 
     public IReadOnlyDictionary<string, string?>? Texts { get; init; }
@@ -137,6 +139,8 @@ internal sealed record DiagramJsonLinkLook
     public string? Form { get; init; }
 
     public double? CornerRadius { get; init; }
+
+    public string? Jump { get; init; }
 }
 
 internal sealed record DiagramJsonEnd

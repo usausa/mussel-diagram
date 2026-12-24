@@ -68,6 +68,8 @@ public static class DiagramCommands
 
     public const string ResetLabels = nameof(ResetLabels);
 
+    public const string ResetRoutes = nameof(ResetRoutes);
+
     public const string ToggleCollapse = nameof(ToggleCollapse);
 
     public const string ExpandAll = nameof(ExpandAll);

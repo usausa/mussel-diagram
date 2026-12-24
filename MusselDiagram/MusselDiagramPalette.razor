@@ -38,7 +38,7 @@
                                             <path class="mussel-diagram-palette-shape mussel-diagram-shape-path" style="@row.Style" d="@row.Path" transform="@PathTransform(row.Box)" />
                                             break;
                                         default:
-                                            <rect class="mussel-diagram-palette-shape" style="@row.Style" x="@Number(row.Box.X)" y="@Number(row.Box.Y)" width="@Number(row.Box.Width)" height="@Number(row.Box.Height)" />
+                                            <rect class="mussel-diagram-palette-shape" style="@row.Style" x="@Number(row.Box.X)" y="@Number(row.Box.Y)" width="@Number(row.Box.Width)" height="@Number(row.Box.Height)" rx="@(row.Radius > 0 ? Number(row.Radius) : null)" />
                                             break;
                                     }
                                 }

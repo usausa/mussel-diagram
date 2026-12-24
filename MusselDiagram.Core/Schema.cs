@@ -174,6 +174,8 @@ public sealed record DiagramLinkType : DiagramType
 
     public double CornerRadius { get; init; }
 
+    public DiagramLineJump Jump { get; init; }
+
     public double StubLength { get; init; } = 20;
 
     public double ObstacleMargin { get; init; } = 10;
@@ -211,6 +213,8 @@ public sealed record DiagramSharedItemType : DiagramType
 public sealed record DiagramLook
 {
     public DiagramShape Shape { get; init; }
+
+    public double CornerRadius { get; init; }
 
     public string? Path { get; init; }
 

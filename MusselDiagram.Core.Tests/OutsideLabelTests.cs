@@ -45,13 +45,17 @@ public sealed class OutsideLabelTests
     [InlineData("ellipse", 0, 200, 24, 71)]
     public void ALinkThatLeavesWhereTheNameIsStartsOutsideTheName(string type, double x, double y, double startX, double startY)
     {
-        var diagram = Pair(type, x, y);
+        Assert.All(
+            [Link("ab", "a", "b"), Link("ab", "b", "a")],
+            link =>
+            {
+                var diagram = Pair(type, x, y, link);
 
-        diagram.Fit([new("a", "label", new DiagramSize(40, 15))]);
+                diagram.Fit([new("a", "label", new DiagramSize(40, 15))]);
 
-        Assert.Equal(new DiagramPoint(startX, startY), Route(diagram, "ab")[0]);
-        Assert.Equal(new DiagramPoint(startX, startY), Route(diagram, "ba")[^1]);
-        Assert.Equal((2, 2), (Route(diagram, "ab").Length, Route(diagram, "ba").Length));
+                var route = Route(diagram, "ab");
+                Assert.Equal((new DiagramPoint(startX, startY), 2), (route[link.Source.ElementId == "a" ? 0 : 1], route.Length));
+            });
     }
 
     [Theory]
@@ -93,19 +97,22 @@ public sealed class OutsideLabelTests
     [Fact]
     public void StraightAndCurvedLinksStopBeforeTheName()
     {
-        var diagram = Pair("below", 100, 200);
-        diagram.Connect(Link("line", "a", "b", type: "line"));
-        diagram.Connect(Link("curve", "a", "b", type: "curve"));
-        var straight = Route(diagram, "line");
-        var curve = Route(diagram, "curve");
-
-        diagram.Fit([new("a", "label", new DiagramSize(40, 15))]);
+        var (straight, straightPast) = Routes("line");
+        var (curve, curvePast) = Routes("curve");
 
         Assert.Equal((new DiagramPoint(36, 48), new DiagramPoint(112, 200)), (straight[0], straight[^1]));
-        Assert.Equal([(47.5, 71), (112, 200)], Route(diagram, "line").Select(Rounded));
+        Assert.Equal([(47.5, 71), (112, 200)], straightPast.Select(Rounded));
         Assert.Equal(new DiagramPoint(36, 48), curve[0]);
-        Assert.Equal([new DiagramPoint(36, 71), curve[^1]], [Route(diagram, "curve")[0], Route(diagram, "curve")[^1]]);
-        Assert.Equal(36, Route(diagram, "curve")[1].X);
+        Assert.Equal([new DiagramPoint(36, 71), curve[^1]], [curvePast[0], curvePast[^1]]);
+        Assert.Equal(36, curvePast[1].X);
+
+        static (ImmutableArray<DiagramPoint> Before, ImmutableArray<DiagramPoint> Past) Routes(string type)
+        {
+            var diagram = Pair("below", 100, 200, Link("ab", "a", "b", type: type));
+            var before = Route(diagram, "ab");
+            diagram.Fit([new("a", "label", new DiagramSize(40, 15))]);
+            return (before, Route(diagram, "ab"));
+        }
     }
 
     [Fact]
@@ -184,12 +191,11 @@ public sealed class OutsideLabelTests
     [InlineData("line", 32, 48)]
     public void ANameThatLeavesNoRoomForTheLinkIsIgnored(string type, double gap, double start)
     {
-        var diagram = Pair("below", 0, 48 + gap);
-        diagram.Connect(Link("link", "a", "b", type: type));
+        var diagram = Pair("below", 0, 48 + gap, Link("ab", "a", "b", type: type));
 
         diagram.Fit([new("a", "label", new DiagramSize(40, 15))]);
 
-        Assert.Equal([(24, start), (24, 48 + gap)], Route(diagram, "link").Select(Rounded));
+        Assert.Equal([(24, start), (24, 48 + gap)], Route(diagram, "ab").Select(Rounded));
     }
 
     [Fact]
@@ -242,7 +248,7 @@ public sealed class OutsideLabelTests
 
         diagram.Fit([new("a", "label", new DiagramSize(40, 15))]);
 
-        Assert.Equal(["a", "ab", "ba"], change!.Updated.Order(StringComparer.Ordinal));
+        Assert.Equal(["a", "ab"], change!.Updated.Order(StringComparer.Ordinal));
         Assert.Equal((DiagramChangeParts.Label, DiagramChangeParts.Route), (change.GetChanges("a"), change.GetChanges("ab")));
 
         diagram.Fit([new("a", "label", new DiagramSize(44, 15))]);
@@ -351,13 +357,12 @@ public sealed class OutsideLabelTests
     private static DiagramNode Box(string id, string type, double x, double y) =>
         new() { Id = id, Type = type, Bounds = new DiagramRect(x, y, 48, 48), Label = id };
 
-    private static Diagram Pair(string type, double x, double y)
+    private static Diagram Pair(string type, double x, double y, DiagramLink? link = null)
     {
         var diagram = new Diagram(Named);
         diagram.Add(Box("a", type, 0, 0));
         diagram.Add(Box("b", "server", x, y));
-        diagram.Connect(Link("ab", "a", "b"));
-        diagram.Connect(Link("ba", "b", "a"));
+        diagram.Connect(link ?? Link("ab", "a", "b"));
         return diagram;
     }
 

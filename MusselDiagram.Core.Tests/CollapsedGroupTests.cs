@@ -114,7 +114,8 @@ public sealed class CollapsedGroupTests
         diagram.Connect(Link("om", "o", "m"));
         diagram.Connect(Link("mn", "m", "n"));
 
-        Assert.Equal([new DiagramPoint(600, 20), new DiagramPoint(400, 20)], Route(diagram, "om"));
+        Assert.Equal([new DiagramPoint(600, 25), new DiagramPoint(400, 25)], Route(diagram, "on"));
+        Assert.Equal([new DiagramPoint(600, 15), new DiagramPoint(400, 15)], Route(diagram, "om"));
         Assert.Equal("g", Trees(diagram).ShownEnds(LinkOf(diagram, "om")).Target.ElementId);
         Assert.False(Trees(diagram).IsHidden("om"));
         Assert.True(Trees(diagram).IsHidden("mn"));
@@ -816,7 +817,9 @@ public sealed class CollapsedGroupTests
         }
 
         static (string Id, DiagramRect Bounds)[] AllBounds(Diagram diagram) =>
-            [.. diagram.Snapshot.Groups.Concat<DiagramBox>(diagram.Snapshot.Nodes).OrderBy(static x => x.Id, StringComparer.Ordinal).Select(static x => (x.Id, x.Bounds))];
+            [.. diagram.Snapshot.Groups.Concat<DiagramBox>(diagram.Snapshot.Nodes).OrderBy(static x => x.Id, StringComparer.Ordinal).Select(static x => (x.Id, Rounded(x.Bounds)))];
+
+        static DiagramRect Rounded(DiagramRect bounds) => new(Math.Round(bounds.X, 6), Math.Round(bounds.Y, 6), Math.Round(bounds.Width, 6), Math.Round(bounds.Height, 6));
     }
 
     [Fact]
@@ -931,7 +934,7 @@ public sealed class CollapsedGroupTests
         Collapse(diagram, "g");
 
         Assert.True(Trees(diagram).IsHidden("pin"));
-        Assert.Equal(new DiagramPoint(400, 20), Route(diagram, "op")[^1]);
+        Assert.Equal([new DiagramPoint(400, 25), new DiagramPoint(400, 15)], [Route(diagram, "on")[^1], Route(diagram, "op")[^1]]);
         Assert.Equal(new DiagramRect(390, 140, 20, 20), Bounds(diagram, "pin"));
     }
 

@@ -115,7 +115,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - A port ID is unique within its element
 - A link end refers to an element ID and a port ID. Without a port ID it attaches to the whole element. An end can be a node or a group
 - An end always attaches to an element. When the element of an end is deleted, or a change of data removes the port, the attached links are deleted in the same change
-- A link holds its route, a list of points. How it is made is in Link routes
+- A link holds its route, a list of points, and whether it was made by hand. How it is made is in Link routes
 - A link of a link type with `Tree` is a tree link: the source is the parent and the target the child, and moving the source moves the target (Selection and moving). The shape is not checked; one parent per child and no cycles come from the connection rules (`MaxLinks` of the ports, `AllowCycles`)
 
 ### Collapsing
@@ -276,13 +276,13 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Link limit | A port at its limit neither starts nor accepts links |
 | Required | An error in the whole-diagram check when nothing is connected |
 | Peer types | The types the element at the other end may have (`Accepts`) and may not have (`Rejects`) |
-| Link type | The type of the links drawn from this port |
+| Link type | The type of the links that start at this port (not used on an in port) |
 | Label | The name shown on hover |
 | Visibility | Always, only while a connection is dragged (Connecting), or on hover (below) |
 
 - A type without ports makes the whole element one connection point, in both directions and without a kind. A type with ports declares whether the whole element connects too
 - A type that derives its ports from the data (an output per branch) registers a function that returns the ports from the data. The diagram computes them per snapshot
-- The type of a new link is the declaration of the starting port, otherwise the `LinkType` of the view (which the app switches from its toolbar), otherwise the default link type of the schema, otherwise the first link type
+- The type of a new link is the declaration of the port at its source, otherwise the `LinkType` of the view (which the app switches from its toolbar), otherwise the default link type of the schema, otherwise the first link type
 
 ### Connection rules
 
@@ -387,7 +387,7 @@ From back to front:
 |---|---|
 | Pan | Space+drag, middle-button drag, wheel (vertical), Shift+wheel (horizontal). On touch, a one-finger drag on the background. A left drag on the background is box selection by default, and pans with `BackgroundDragMode` `Pan`. With `Tool` `Pan`, a left drag and a one-finger drag pan from anywhere (Selection and moving) |
 | Zoom | Ctrl+wheel, Alt+wheel, pinch (keeping the point under the pointer still), and the zoom commands |
-| Fit | Sets the zoom and position so that the whole diagram, or the selected elements, fit with a margin. The whole diagram includes the labels and badges drawn outside the elements. An element can also be brought to the center. Right after a change, fitting and centering wait until the change is drawn |
+| Fit | Sets the zoom and position so that the whole diagram, or the selected elements, fit with a margin. The whole diagram includes the labels and badges drawn outside the elements, and hand-made routes count with their points. An element can also be brought to the center. Right after a change, fitting and centering wait until the change is drawn |
 
 - `WheelMode` makes the plain wheel zoom instead. A wheel the view does not use goes to the page and the browser: with `PanEnabled` false the page scrolls, and with `ZoomEnabled` false Ctrl+wheel zooms the browser
 - The zoom goes from `MinZoom` (default 0.05, greater than 0) to `MaxZoom` (default 8). Command zoom moves in steps that pass 100% and sit on a 5% grid. Wheel and pinch use a 1% grid. A zoom below 5%, which a smaller `MinZoom` allows, is not rounded to a grid. The view starts at 100% brought inside the limits. When the limits change, a zoom outside them comes inside around the center of the view
@@ -409,11 +409,11 @@ From back to front:
 
 - The visible area is extended by half its size on each side, and elements outside it are not drawn
 - When zooming stops, or panning stops with the view reaching outside the area, the area is computed again and the missing elements are drawn. When the page draws again in `ViewportChanged`, that render serves as the view's
-- Selected elements, elements being moved, and links crossing the area (even with both ends outside) are always drawn
+- Selected elements, and links crossing the area (even with both ends outside), are always drawn. So are elements being moved, resized or edited, with everything that moves with them and their links, and a link whose label is being moved
 
 ### Nodes and groups
 
-- The component draws the declared shape (rectangle, ellipse, diamond, path), the icon and the labels. A path is written in a 0–1 box and stretched to the size of the element, without stretching the stroke width
+- The component draws the declared shape (rectangle, ellipse, diamond, path), the icon and the labels. A path is written in a 0–1 box and stretched to the size of the element, without stretching the stroke width. `CornerRadius` (px, 0 by default) rounds the corners of a rectangle, up to half of its shorter side, and stays the same when the element is resized. A collapsed group keeps it
 - A type with a template is drawn by the template. Templates are registered on the view by type name. A template receives the element with its size, labels and data, and renders SVG elements with the top left of the element as the origin. HTML can go inside `foreignObject`
 - Templates do not render again when states such as selection or hover change. CSS draws the states
 - Templates are for node types. A template renders again only when its node changes. The view still draws the ports and the tooltip
@@ -491,10 +491,12 @@ C# and JS compute the port positions with the same formula from the type and the
 | The background with `BackgroundDragMode` `Pan` | `grab`, and `grabbing` while moving |
 | Everywhere with `Tool` `Pan` | `grab`, and `grabbing` while moving |
 | An element that can connect with `Tool` `Connect` | `crosshair` |
+| Everywhere while waiting for the second press of a link (Connecting), except on an element that cannot be connected | `crosshair` |
 | A movable element | `move` |
 | Dragging with Ctrl (Cmd on Mac) to duplicate | `copy` |
 | An input or a `mussel-diagram-nodrag` element in a template | Its own cursor, not `move` |
 | A resize handle | The `…-resize` for its direction |
+| A handle on a route | `ns-resize` or `ew-resize` on a segment, `move` on a bend |
 | A port that can start a link | `crosshair` |
 | A place where the dragged item cannot be placed or connected | `not-allowed` |
 | The text editor | `text` |
@@ -510,12 +512,12 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - The selection is a set of element IDs per view. JS changes and draws it at once and reports it to C# (`SelectionChanged`). The app reads it with `SelectedIds` and changes it with `SelectAsync` and `ClearSelectionAsync`
 - Nodes, groups and links can be selected. Shared items cannot
 - A click selects the frontmost element under the pointer. A group is selected by its frame, header or ports (Rendering)
-- A click on a port that can start a link does not change the selection and opens the type picker (Palette)
+- A click on a port that can start a link does not change the selection and opens the type picker (Palette). With `Tool` `Connect`, it starts a link instead
 - Shift+click and Ctrl+click (Cmd on Mac) add to or remove from the selection
 - Box selection, a left drag on the background, selects the elements entirely inside the rectangle. A link that is not drawn (outside the drawn area) is selected when the boxes at both its ends are inside. With Shift, it adds to the current selection. Selecting the elements that only touch the rectangle is added later, when needed
 - `BackgroundDragMode` decides what a left drag on the background does with a mouse or a pen: `BoxSelect` (the default), `Pan` or `None`. A click on the background clears the selection in every mode. Touch keeps its gestures (a one-finger drag pans, and a drag after a long press selects)
 - With `Tool` `Pan` (the default is `Select`), a left drag with a mouse or a pen and a one-finger drag pan from anywhere, nodes, links and ports included, and `BackgroundDragMode` is not used. Clicks, double-clicks and long presses neither change the selection or the text nor open the type picker, but the click events are still raised. The selection stays without handles, and the keys and dropping from the palette work as usual
-- With `Tool` `Connect`, a drag on a node or a group draws a link from it instead of moving it. A type that connects as a whole starts from the whole element, and a type with ports only from the nearest port that can start a link (not `In`, and below its `MaxLinks`). On an element that cannot start a link, the drag does nothing. The background, clicks, double-clicks, links and their labels work as with `Select`. The tool stays until the app changes `Tool`
+- With `Tool` `Connect`, a drag on a node or a group draws a link from it instead of moving it, and a click starts a link that the next press ends (Connecting) instead of selecting it. A type that connects as a whole starts from the whole element, and a type with ports only from the nearest port that is not `In` and is below its `MaxLinks`. On an element that cannot start a link, neither the drag nor the click does anything. The background, double-clicks, links and their labels work as with `Select`, and so do clicks on elements while `ConnectEnabled` is off or the view is read-only. The tool stays until the app changes `Tool`
 - A click on the background, Esc outside an operation, and passing another diagram to the view clear the selection. Elements that no longer exist leave the selection
 - Selected nodes and groups show a frame, selected links a highlight and a handle at each end (reconnecting is in Connecting), and resizable elements show resize handles. All of them keep the same width and size on screen
 - Commands and commits that JS sends to C# carry the selection of that moment, unless it is the selection JS sent last; then C# uses the selection it received last. Even when the selection known to C# is behind, they act on the selection the user saw. When a call that carries the selection fails or gets no answer, the next one carries the whole selection again
@@ -529,7 +531,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - Moving an element also moves the elements its tree links reach (Model), and on from each of them, each element once even in a cycle, with the descendants of the tree groups among them. Nodes on a frame neither follow nor carry along tree links. The followers move whatever their locks, permissions, `MoveAxis` and staying inside their parents say, keep their parents, and are checked at commit with the moved elements (Commit and validation). `Move` of the API, align and distribute do the same; duplicates (Ctrl), copies, deletion and layouts do not follow tree links. `Moving`, `Moved` and the selection after undo hold only the moved elements, and while followers move, a node does not snap onto a frame
 - In a tree arranged by its root (Layout), a dragged node does not keep its position: the release decides the side of the root (horizontally) and the order among its siblings (vertically), and the node goes into its arranged place
 - When all the dragged outermost nodes have an incoming tree link, releasing over a node of an arranged tree reconnects the source of those links to that node and makes them its last children (on the lighter side of a root), as one change. It does not happen over the dragged nodes, their descendants or their current parent. While dragging, that node shows the drop target look and preview lines go from it to the dragged nodes. JS checks the connection rules while dragging and C# at commit. `Moving` and `Moved` have the new parent in `TargetId` (otherwise `null`), and `Reconnecting` and `Reconnected` are not raised
-- Dragging a label of a link moves it along and away from the line and selects the link; the labels at the same place move together. The link keeps the place, and the label follows the route when it changes. Esc cancels. Released over a node, which would hide it, the label goes back (`Nesting`). It needs the move permission of the link (a lock stops it) and `MoveEnabled`, and `ResetLabels` puts the labels of the selected links back
+- Dragging a label of a link moves it along and away from the line and selects the link; the labels at the same place move together. The link keeps the place, and the label follows the route when it changes. When the route changes during the drag, the place is taken on the route at the release. Esc cancels. Released over a node, which would hide it, the label goes back (`Nesting`). It needs the move permission of the link (a lock stops it) and `MoveEnabled`, and `ResetLabels` puts the labels of the selected links back
 - Elements that cannot move (lock, permissions) stay even when selected. An element that stays inside its parent moves only inside a manually sized parent, within its frame minus the padding of the type (Types and rules)
 - With Shift held, a move goes only along the axis of the larger movement from the press, which can switch while dragging. With an element of a type with `MoveAxis` (`Horizontal` or `Vertical`) in the selection, the whole selection moves only along that axis, by the same offset. Duplicates (Ctrl), pastes, elements moving with their parent group or along tree links, and `Move` and `ArrangeAsync` of the API are not limited. The fixed axis neither snaps nor shows guides, and the group and the link to splice into are looked for where the elements go, not under the pointer (a node with `Attachable` does not snap onto a frame meanwhile). The commit refuses a move off the axis of a type (`Permission`). Align and distribute move such an element only along its axis
 - Snapping and guides work while moving (Snapping and guides). On release, the parent is decided again (Model) and the move is committed as one change (Commit and validation)
@@ -546,6 +548,20 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - Groups sized to their contents, groups collapsed to their band, overlay groups and elements on a frame show no handles
 - Ports follow by ratio. While resizing, the edges snap to the grid and the guides
 - With Shift held, a resize keeps the aspect ratio of the element at the press. A corner handle keeps the opposite corner and follows the pointer on the axis that grows more. A side handle sets the size along its axis, and the other axis grows from the top or the left edge, as in draw.io. Only the edges of that axis snap, and the minimum size and the children of a tree group are kept with the ratio
+
+### Editing a route
+
+When a link is the only selected element, handles on its route change it by hand. What becomes of a hand-made route is in Link routes.
+
+- An orthogonal link has a bar on each segment, which moves the segment in parallel. A straight link has a square at each bend, which moves the bend, and a smaller one on each segment, which adds a bend. A curved link has none
+- A handle is in the middle of its segment, or in the nearest place clear of the labels and badges of the link. A segment shorter than 30 px on screen has none
+- They need the move permission of the link (a lock stops it) and `MoveEnabled`. A link with an end drawn to the band of a collapsed group, or with more than 200 points, has none
+- At an end attached to a whole element, the segment slides along the side. Beyond the side, and at a port, the end stays, and a step leads from it to the segment
+- A segment within 5 px on screen of the next parallel one joins it. A bend as near to the straight line between its neighbours is removed, and so is a bend that is double-clicked. A straight link without bends is automatic again
+- Otherwise segments snap to the centers and ports of the two elements, and bends to the points next to them (`SnapToElements` and `SnapTolerance`), and then to the grid. With Alt held, nothing snaps
+- JS draws the route while dragging, and the release commits it as one change. Esc cancels it, and so does a change from elsewhere to the link or its end elements
+- A press without a drag acts on the link: a click, a double-click (except on a bend), a right-click and a long press
+- `ResetRoutes` makes the routes of the selected links automatic again
 
 ### Align, distribute, order and lock
 
@@ -597,7 +613,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 - `DiagramContextMenuEventArgs` has `ElementId` (null for the background and the keys), `SelectedIds`, `Position` (in the diagram; the middle of the selection for the keys), `Anchor` (`DiagramAnchor`, the rectangle in the viewport for a popup), `Input` (`Mouse`, `Pen`, `Touch`, `Keyboard`) and `Version` (of the snapshot at that moment). Commands act on the selection and the diagram of the moment they run, and the app compares `SelectedIds` and `Version` to tell an old menu
 - Over the view the menu of the browser does not open, except over inputs (the text editor, the type picker and inputs in templates) and the selection template. A long press on an element still adds to or removes from the selection, and with `Tool` `Pan` a long press opens no menu
 - `DiagramSelectionTemplate` renders the buttons of the app for the selection (`DiagramSelectionContext`: `SelectedIds`, `Elements`, `Bounds`). JS places one 32 px above the middle of the bounds of the selection, outside the handles and the connect arrows, below when there is no room above, and inside the view from the sides. Its size does not change with the zoom, and it follows panning and zooming
-- It is hidden while dragging, editing text and choosing a type, and while the selection is outside the view. It renders again when the selection, the diagram or the states of the commands change, and shows only once it has rendered for the current selection
+- It is hidden while dragging, waiting for the second press of a link (Connecting), editing text and choosing a type, and while the selection is outside the view. It renders again when the selection, the diagram or the states of the commands change, and shows only once it has rendered for the current selection
 - Pressing the selection template starts no selection, drag or pan, and keys pressed there are not commands
 
 ### Keys
@@ -645,7 +661,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 
 ## 🧲 Snapping and guides
 
-JS computes snapping and guides while dragging. They work for moving, resizing and dragging from the palette.
+JS computes snapping and guides while dragging. They work for moving, resizing and dragging from the palette. What the handles of a route snap to is in Selection and moving.
 
 | Setting | Default | Content |
 |---|---|---|
@@ -682,10 +698,10 @@ Creating links and reconnecting their ends. The connection rules in Types and ru
 
 ### Starting
 
-- Dragging an out or both port draws a link from it. A click on it is in Palette (adding a connected element). Links are not drawn from in ports (planned for the next version)
-- For a type that connects as a whole, resting the pointer on the element for 140 ms (on touch, selecting only that element) shows "connect arrows" above, below, left and right of it. Dragging an arrow draws a link from the whole element. A click on an arrow is in Palette (adding a connected element)
+- Dragging an out or both port draws a link from it. Dragging an in port draws the link backwards: the port is the target, and the link starts where the drag is released. A click on a port is in Palette (adding a connected element)
+- For a type that connects as a whole, resting the pointer on the element for 140 ms (on touch, selecting only that element) shows "connect arrows" above, below, left and right of it. While a group shows them, resting the pointer for 500 ms on an element inside it or on its frame moves them to that element. Dragging an arrow draws a link from the whole element. A click on an arrow is in Palette (adding a connected element)
 - Ports are always shown. A type can declare ports that show only while a connection is dragged, or on hover (Rendering)
-- The type of the new link is in Types and rules: the declaration of the port, then the `LinkType` of the view, then the default of the schema, then the first link type
+- The type of the new link is in Types and rules: the declaration of the port at its source, then the `LinkType` of the view, then the default of the schema, then the first link type
 
 ### Targets
 
@@ -701,10 +717,10 @@ While dragging, the target is searched in this order. Targets the rules reject a
 
 ### While drawing
 
-- A preview line runs from the start to the current target (or the pointer), with the look of the new link type. Its route is the simple route used while dragging (Link routes)
+- A preview line joins the start and the current target (or the pointer), with the look of the new link type. From an in port, the type follows the port it reaches. Its route is the simple route used while dragging (Link routes)
 - The elements and ports that can be targets are highlighted. Ports shown only while connecting or on hover appear on the elements that can be targets, and never show the "not allowed" look
 - A target under the pointer that cannot be connected shows the "not allowed" look and the reason (the texts are in Languages)
-- Auto-scrolling at the edges and Esc work as for moving (Selection and moving)
+- Auto-scrolling at the edges and Esc work as for moving (Selection and moving). When the view pans or zooms, the targets and their highlights follow it
 
 ### Releasing
 
@@ -712,10 +728,21 @@ While dragging, the target is searched in this order. Targets the rules reject a
 |---|---|
 | A target that can be connected | Creates the link and commits it (Commit and validation) |
 | A target that cannot | Creates nothing and shows the reason |
-| Empty space | Opens the type picker (Palette) at the release point, with the types that can connect to the start. Choosing a type places the element with its center at the release point (snapped to the grid) and connects it at its first declared connection point that can connect. Adding the element and connecting are one change. Closing the list creates nothing |
-| The connection point it started from | Creates nothing |
+| Empty space | Opens the type picker (Palette) at the release point, with the types that can connect to the start. Choosing a type places the element with its center at the release point (snapped to the grid) and connects it at its first declared connection point that can connect. From an in port, the element becomes the source. Adding the element and connecting are one change. Closing the list creates nothing |
+| The element it started from | When the link type allows self links, creates a link from the element to itself. Within 16 screen pixels of the press, and on the port it started from, creates nothing |
 
 When the rules of C# reject the commit, the preview line goes away and the reason shows (Commit and validation).
+
+### Connecting with two presses
+
+With `Tool` `Connect`, a link can also be drawn without dragging, by pressing its start and then its end (two taps on touch).
+
+- Pressing a node, a group or a port and releasing it without moving starts a link where a drag would start it (Selection and moving), and the view waits for the next press. The start is highlighted. Nothing is selected, and the selection stays
+- While waiting, the mouse and the pen draw the preview line, with the targets, the highlights and the reasons of a drag. The line is hidden while the pointer is outside the view. Touch draws no line, and the point tapped decides: on an element with ports only, its nearest port that can be connected
+- The next press does what a release there does, and a target or the type picker ends the waiting. On a target that cannot be connected, the reason shows for 3 seconds and the waiting goes on. Links are drawn one at a time
+- A press anywhere on the start element, its ports and its labels outside the shape included, cancels
+- The wheel, a pinch, Space+drag, the middle button and a drag on the background pan and zoom while waiting. The drag on the background does so with `BackgroundDragMode` `BoxSelect` too, and does nothing with `None`
+- Esc, changing `Tool`, any other drag, editing text and opening the type picker end the waiting, and so do the removal of the start element and passing another diagram to the view. That Esc keeps the selection
 
 ### Reconnecting
 
@@ -752,40 +779,77 @@ The link type declares the form, and the `Look` of a link can change it for that
   - Orthogonal: where the facing sides of the two elements overlap, both ends lie on one line through the middle of the overlap, and the link is straight. A port counts as its point, and the 5 px next to a corner are not used. When the overlap is only a part of both sides, the line is on the grid line nearest its middle, if there is one. Without an overlap, the end leaves from the middle of the side facing the other end
   - Straight and curved: where the line from the center to the other center (or port) crosses the outline
 - In a tree arranged by its root (Layout), an end of a parent link without a port leaves from the middle of the side along the flow instead: the right of the parent and the left of the child in a tree to the right (likewise in the other directions), and in a mind map the right of the parent and the left of the child when the child is on the right, the reverse on the left. Links whose tree changed are routed again at the end of the change, and the lines JS draws while dragging follow the same rule
+- Links between the same two elements, and links from an element to itself, are in Parallel links and self links
 - A corner radius (`CornerRadius`, 0 by default) rounds the bends of a polyline with quadratic Bézier curves. The rounding shrinks to half of the shorter segment beside the bend. It does not apply to curves. The `Look` of a link can change it for that link. Labels and badges are placed along the polyline before rounding
-- Editing waypoints and jumps over crossing lines are planned for the next version
 
 ### Orthogonal routes
 
-- A route leaves each end straight out before it turns, for the stub length of the link type (default 20) from the bounds of the element, or from outside the label that the end stops in front of (Ends)
+- A route leaves each end straight out before it turns, for the stub length of the link type (default 20) from the bounds of the element, or from outside the label that the end stops in front of (Ends). Where another element leaves no room for that turn, the route turns closer to the element, just outside the margin
 - It avoids the nodes as rectangles with a margin (default 10). The two end elements are avoided too, beyond the stubs, with half the stub length as the margin when that is smaller. Groups, collapsed ones included, and the labels of other elements are not avoided, and routes may cross group frames
 - It takes the route with the lowest length plus a penalty per bend. The same layout always gives the same route
-- Bends lie on the grid of the schema (`GridSize`). The bend between the stubs is on the grid line nearest the middle, or in the middle when no grid line is between the stubs. Turns around nodes are on the grid lines just outside the margin. The stubs are not rounded, and where the ends lie is in Line forms. `GridSize` 0 turns this off
+- Bends lie on the grid of the schema (`GridSize`). The bend between the stubs is on the grid line nearest the middle, in the middle when no grid line is between the stubs, or halfway between the elements when they are so close that the grid line would touch one of them. Between ends on the same side, the bend is at the end of the outer stub. Turns around nodes are on the grid lines just outside the margin. The stubs are not rounded, and where the ends lie is in Line forms. `GridSize` 0 turns this off
 - Points on one straight line are removed
 - When no route avoids the nodes (for example, the end of a stub is inside another node), the simple orthogonal route that does not avoid them is used
+
+### Parallel links and self links
+
+Links between the same two elements run side by side, and a link from an element to itself is a loop.
+
+- All links between the same two elements form one set, whatever their directions and types. A link drawn to the band of a collapsed group counts by the end it is drawn to. Hidden links and hand-made routes do not count
+- The links of a set follow one route in parallel, evenly on both sides of its middle and in their order in the diagram. Where they use ports, the order of the ports comes first, so that they do not cross
+- The spacing is 10. It is wider where labels at the middle would overlap (their size is estimated from the text, and labels the user moved do not count), and narrower where the side is too short
+- An end attached to a whole element moves along its side, or along the outline when the link is straight or curved, and keeps away from the ports there that other links of the set use. An end at a port stays
+- Links between the same two ports part beyond the stub when orthogonal, bend in the middle when straight, and bulge when curved. Other curved links with an end at a port stay as they are
+- When a set of orthogonal links turns, the stubs are longer by half of its width
+- A link from an element to itself loops around a corner: the first link at the top right, the next ones at the bottom right, the bottom left and the top left, and the fifth at the top right again, one lap further out. A free corner comes before one where the loop would hit a node
+- A loop leaves its side a quarter of the shorter side of the element away from the middle, runs around the corner at the stub length from the element and its outside labels, and comes back to the next side. It has right angles when the link is orthogonal or straight, and is round when curved. With one end at a port, it takes one of the two corners beside the port. With both ends at ports, the link is routed like any other
+
+### Hand-made routes
+
+A route is hand-made when the user edited it (Selection and moving) or the app gave it. It keeps its bends: the router is not asked for it, and elements that move do not compute it again.
+
+- When the element at an end moves or changes size, only the segment at that end changes. An orthogonal link stays orthogonal, and the end keeps its place along the side (its ratio when the size changes) or stays at its port. When both ends move by the same offset, the whole route moves
+- Bends that an end element covers, or comes nearer to than 10 px, are removed, and the link enters the element from the side where the rest comes from. At a port, the next bend moves away instead
+- Reconnecting an end changes only the segment at that end, and loading does the same to an end that is off its element
+- Splicing a node into the link divides its route at the node. Copies keep the route
+- It becomes automatic again when a straight link has no bends left, when it cannot be fitted to its ends, when the line form of the link changes, when `ArrangeAsync` moves or resizes an end element, and with `ResetRoutes`. The links that delete and reconnect makes are automatic
+- While an end is drawn to the band of a collapsed group, the route is fitted to the band, and expanding brings the former one back
+- It does not avoid nodes, and the link is not one of the parallel links. Curved links have none
+
+### Jumps over crossing lines
+
+A link can jump over the other links it crosses. `Jump` of the link type, or of the `Look` of the link, chooses the form: `None` (default), `Arc` (a half circle that bulges up) or `Gap` (the line is cut).
+
+- Where a segment of a link with jumps crosses a segment of another link, it jumps if it is the more horizontal of the two. If both are equally steep, the link in front jumps. The setting of the other link does not matter, and a link without jumps keeps its shape
+- A jump is 10 px wide. Crossings closer than that share one jump, and an arc then becomes a flat bridge
+- A crossing is jumped only where both links run straight for 5 px on each side of it, outside the end markers and the rounding of the bends. Curved links neither jump nor are jumped. A link does not jump over itself, over a link that runs on the same line, or over a link hidden by a collapsed group
+- Jumps are only drawn. The points of the route, hit testing, labels and badges follow the line without them. `GetLinkGeometry` has them in `Path`, and an export draws them
+- After a change, only the links whose jumps changed are drawn again. The lines JS draws while dragging have no jumps, and the jumps of the other links follow on release
 
 ### When routes are computed again
 
 - When an element is added, deleted, moved or resized, the links attached to it, and the links whose routes pass within the margin of its rectangle before or after, are computed again. The routes of the other links do not change
 - When the ports of an element or the sizes of the labels outside it change, the links attached to it are computed again. When an element collapses or expands, the links whose drawn ends change are, and those passing the nodes that were hidden or show again
+- When a link joins or leaves a set of parallel links, or their labels at the middle or their ports change, the whole set is computed again
 - The new routes are in the same change as the operation, for up to 20 ms of computing per change. Beyond that, a link whose simple route avoids the nodes gets it at once, and the others get a provisional simple route and are computed afterwards, 4 ms at a time with the browser drawing in between. Loading works the same way
 - The later results join the change without a new undo step. They are written together when all are done, or when the oldest has waited a second. A result that crosses a node added or moved in the meantime is computed again, and so are such links after undoing a step that moved nodes
 - Computing afterwards needs the browser (WebAssembly) or a `SynchronizationContext` (Blazor Server). Elsewhere, such as in a console or on a server without a view, every route is computed in the change, and the change waits for asynchronous routers
-- While dragging, JS draws a simple route that does not avoid nodes (the same form, with 1 or 2 bends), and the route of C# replaces it after the commit
-- Computed routes are saved, and loading computes again only the links without a route, with a point beyond ±2e12, or whose ends no longer match (Saving and export)
+- While dragging, JS draws a simple route that does not avoid nodes (the same form, with 1 or 2 bends, and parallel links side by side), and the route of C# replaces it after the commit. Hand-made routes are drawn as C# will fit them. A link being drawn or reconnected runs alone until then, and a loop being drawn takes its corner without looking at the nodes
+- Computed routes are saved, and loading computes again only the links without a route, with a point beyond ±2e12, or whose ends no longer match, and parallel links that lie on each other (Saving and export)
 
 ### Replacing the router and reading routes
 
 - The app can replace the router by registering one in the schema, also per link type. It receives the positions and directions of both ends, the rectangles of the nodes to avoid, the link type, the line form and the grid size, and returns a list of points from the position of the source end to that of the target end, or the reason it could not route. An end that stops in front of a label is given outside the label (Ends). Loading and undo or redo compute again the routes that do not start and end there
+- For parallel links, the router gets the ends before the links are shifted, from the source to the target of the first link of the set, and the library shifts the route it returns. It is not asked for loops
 - With an asynchronous router, where routes can be computed afterwards, the commit stores a simple route, and only the route is replaced when the router finishes. The replacement joins the undo step of the operation. When the diagram has changed in the meantime, the result is thrown away and the route is computed again (Commit and validation)
 - The cancellation token of a request is canceled when its result is no longer needed: the route is asked for again, the link is deleted (by undo too), or the diagram is loaded. Links that are provisional without a request after undo and redo, and in a diagram made from a snapshot, are asked for again
-- A link knows whether its route is provisional or a result of the router, or why it could not be made
-- The app can read the points of a route and the drawn geometry (end positions, marker positions and directions, the path)
+- A link knows whether its route is provisional, a result of the router or hand-made, or why it could not be made
+- The app can read the points of a route and the drawn geometry (end positions, marker positions and directions, the path), and give a link a hand-made route
 
 ### Ends
 
 - The end markers are none, arrow, open arrow, circle and diamond, chosen separately for the source and the target (link type, and the `Look` of a link)
-- An end attached to a whole element stops at its outline: the shape, or the bounds for icons (an AWS resource icon stops at its 48 px frame)
+- An end attached to a whole element stops at its outline: the shape with its rounded corners, or the bounds for icons (an AWS resource icon stops at its 48 px frame)
   - A path shape counts as closed, and only inside its bounds. An orthogonal line looks for the outline up to the second diagonal of the bounds, a straight or curved line takes the farthest one from the center, and an end that finds none stops at the bounds
 - An end attached to a port stops at the port
 - At an end with a marker, the line is shortened by the marker so that it does not stick out of it
@@ -816,7 +880,7 @@ The diagram places its elements by a built-in layout or one the app adds (`Arran
 
 ### Built-in layouts
 
-- Layered (the default): layers along the links with few crossings. Links are reversed to break cycles, and link labels widen the gap of their layers. Spacing 30 in a layer and 60 between layers
+- Layered (the default): layers along the links with few crossings. Links are reversed to break cycles, and link labels widen the gap of their layers by their size, estimated from the text. Spacing 30 in a layer and 60 between layers
 - Tree: the roots are the nodes without incoming links, a node with more than one parent goes under the first, and children keep their order. Spacing 20 between siblings and 60 between levels
 - Force: 300 rounds from the current positions, so the same start gives the same result. Spacing 80
 - Stack: a row or a column that wraps after a count, with spacing 20 and the alignment start, center, end or stretch. The order follows the positions (Groups)
@@ -850,7 +914,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 
 - The items come from the schema of the diagram of the view passed as a parameter (`View`), and are built again when the schema changes. Nothing is drawn while `View` is null
 - There is one item per type, for node and tree group types. Which types appear is in Palette filtering (Types and rules). Link types are chosen with the `LinkType` of the view, and shared item types never appear
-- An item shows the icon of the type (otherwise a small version of its shape, with the proportions of the default size of the type in an 18 × 12 box, at least 2 px thick) and the display name. A display name that does not fit is shortened, with the full text in `title`
+- An item shows the icon of the type (otherwise a small version of its shape, with the proportions and the corners of the default size of the type in an 18 × 12 box, at least 2 px thick) and the display name. A display name that does not fit is shortened, with the full text in `title`
 - When the type has a description (`Description`, plain text), `title` has it on the line after the display name. An empty description, or one of only spaces, counts as none
 - Items are grouped under category headers, and a click on a header opens or closes it. The order, the display names and whether a category starts closed are in the category list of the schema. Categories not in the list come after it, and types without a category come first, without a header. Within a category, the order is the order in the schema
 - `Categories` limits the categories shown (for tabs per category in the app, for example)
@@ -919,8 +983,8 @@ A small list that opens over the view to find and choose a type. It has a search
 
 | Opened by | Types | Placed at |
 |---|---|---|
-| Releasing a link on empty space (Connecting) | Types that can connect to the starting connection point | The release point, as the center |
-| A click on a connect arrow, or on a port that can start a link | Types that can connect to that connection point | Away from the arrow or the port, in its direction (Adding a connected element) |
+| Releasing a link, or making its second press, on empty space (Connecting) | Types that can connect to the starting connection point | That point, as the center |
+| A click on a connect arrow, or, except with `Tool` `Connect`, on a port that can start a link | Types that can connect to that connection point | Away from the arrow or the port, in its direction (Adding a connected element) |
 | The command "Quick add" | Types shown in the palette | The pointer position as the center (the center of the visible area when the pointer is outside the view) |
 
 - Every list shows only the types that can be placed at that position (Palette filtering in Types and rules). Without such types, it does not open
@@ -934,7 +998,7 @@ A small list that opens over the view to find and choose a type. It has a search
 
 ### Adding a connected element
 
-- A click on a connect arrow (Connecting), or on a port that can start a link, opens the type picker from that connection point. A click on a port does not change the selection
+- A click on a connect arrow (Connecting), or, except with `Tool` `Connect`, on a port that can start a link, opens the type picker from that connection point. From an in port, the new element becomes the source of the link. A click on a port does not change the selection
 - The element of the chosen type is placed in the direction of the arrow or the port, `QuickAddSpacing` (default 80) away from the bounds of the original element. On the other axis, its center lines up with the center of the original element for an arrow, and with the port for a port
 - The parent is that of the original element. When the nesting rules do not allow it, the position decides (Parent and where an element can be placed)
 - The element stays where it is placed, even over other elements. Looking for free space is added later, when needed
@@ -997,14 +1061,14 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 
 | Order | Step | Reason for rejecting |
 |---|---|---|
-| 1 | For an operation that sends a version, nothing has changed what it writes (the positions and sizes of the moved elements, of the contents of moved overlays and of what tree links carry, parents, ends, text) since that version, except earlier commits of the same view; commands and undo of the same view do count | The diagram changed |
+| 1 | For an operation that sends a version, nothing has changed what it writes (the positions and sizes of the moved elements, of the contents of moved overlays and of what tree links carry, parents, ends, hand-made routes, text) since that version, except earlier commits of the same view; commands and undo of the same view do count | The diagram changed |
 | 2 | The declared rules (Types and rules) are checked again on the current snapshot | The reason of the rule |
 | 3 | The app rules | The reason of the app |
 | 4 | The before event (`…ing`). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
 | 5 | The model is written. Dependent changes (descendants, group sizes, deleting attached links, routes) are in the same change | — |
 | 6 | The after event (`…ed`) and `Diagram.Changed` | — |
 
-- When a commit is rejected, the commits sent before JS received that answer are rejected too, without a reason. The first commit after one that failed or got no answer is the exception: it is made on the display that went back, so JS sends it as knowing every rejection, and its answer gives JS the count again. When it carries the version it started from (a move, a resize, a reconnection, a drop or text), C# rejects it as changed if the diagram changed after that version, by this view too
+- When a commit is rejected, the commits sent before JS received that answer are rejected too, without a reason. The first commit after one that failed or got no answer is the exception: it is made on the display that went back, so JS sends it as knowing every rejection, and its answer gives JS the count again. When it carries the version it started from (a move, a resize, a reconnection, a route, a drop or text), C# rejects it as changed if the diagram changed after that version, by this view too
 - When the diagram changes while step 4 is awaited, steps 1 to 3 run again before writing
 - A built-in command that a handler of the before or after event, or of `CommitRejected`, starts runs at once, inside the operation, whether the handler awaits it or not. A command that is not awaited is inside the operation only until the handler returns
 - App rules are synchronous functions. Checks that wait (asking a server, for example) belong in step 4
@@ -1024,6 +1088,7 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 
 - The before events carry what will be written, and the after events what was written and the snapshot. Elements deleted along with it are included
 - Align, distribute, order, lock, group and ungroup, and changing members raise no before or after events, but still pass the rules. To stop them, disable the command (Commands and keys)
+- Moving the label of a link and editing a route raise none either. To stop them, turn `MoveEnabled` off or take the move permission from the link
 - Undo and redo pass neither the rules nor the before and after events (Undo)
 - An exception from a handler of an event raised from the script, or from app code the script runs (`Execute` and `CanExecute` of a command, `SearchNormalizer`, `CreateContent` of a type), reaches `ErrorBoundary`, as with an ordinary Blazor event, and the script gets a failure. Without an `ErrorBoundary`, it can end the circuit of Interactive Server
 
@@ -1049,7 +1114,7 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 ### Provisional display and late results
 
 - Until the rendering of the snapshot after the commit arrives from C#, JS keeps the provisional display (the moved elements, links with simple routes, the preview of a placed element, the written text). Each rendering carries its snapshot number, which tells JS which one has arrived. When another diagram is passed to the view, the provisional display of the commits that wait is dropped as on a rejection, and the elements are drawn anew from the new diagram. An operation under way (a drag in the view, a drag from a palette or a drag source, text editing, the type picker) is canceled as with Esc and sends nothing
-- A rendering that arrives before the commit is sent does not undo its provisional display. Once the commit is sent, JS shows the renderings as they arrive, because the next one may be the commit's own; a rendering by another writer that arrives within that round trip can show the earlier state for a moment
+- A rendering that arrives before the commit is sent does not undo its provisional display. When a rendering or a change arrives during a drag, JS makes the provisional display (the elements that move, their links, the label, and the line and the candidates of a connection) again on top of what arrived, even while the pointer is still. Once the commit is sent, JS shows the renderings as they arrive, because the next one may be the commit's own; a rendering by another writer that arrives within that round trip can show the earlier state for a moment
 - An element or a link that the commit leaves as it was (a link whose route stays the same, for example) goes back to how it was drawn before the operation
 - When the answer tells the snapshot number of the commit before its rendering arrives, JS writes the provisional display back over the renderings until that one arrives. On Server the answer can come first, since renderings wait while too many are not acknowledged
 - An element that two commits, or a commit and the current drag, wrote follows the later writer: while the later commit waits for its answer, the renderings show as they arrive, even when the earlier one has its answer
@@ -1117,7 +1182,7 @@ A `Skip` change is not undone, and does not touch the steps. Undoing or redoing 
 - The values count one by one: the position, the size, the parent, the type, each text, the look, each end and so on (the data as a whole). What a `Skip` change has written since stays, and the rest goes back
 - An element the step deleted comes back, unless a `Skip` change has added one with its ID. An element the step added goes away with its links, and what a `Skip` change has put into it moves out to its parent
 - A parent, an end or a member that no longer exists is left out, and the rest goes back. A link without an end, and an overlay group without members, do not come back
-- The change then goes on as any write does: arrangements, group sizes and routes follow. A link takes its former route when it still has the same line form, meets its ends and goes around the nodes, and is routed again otherwise
+- The change then goes on as any write does: arrangements, group sizes and routes follow. A link takes its former route when it still has the same line form, meets its ends and goes around the nodes, and is routed again otherwise. A hand-made route is fitted to the ends instead
 - A step that would no longer change anything is dropped
 
 ### Undo and redo
@@ -1180,6 +1245,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Distribute | `DistributeHorizontally`, `DistributeVertically` | — |
 | Toggle lock | `ToggleLock` | Ctrl+L |
 | Reset label positions | `ResetLabels` | — |
+| Reset routes (Selection and moving) | `ResetRoutes` | — |
 | Zoom in, zoom out, 100% | `ZoomIn`, `ZoomOut`, `ResetZoom` | Ctrl+Plus, Ctrl+Minus, Ctrl+0 |
 | Fit all, fit selection | `ZoomToFit`, `ZoomToSelection` | Ctrl+Shift+H; — |
 | Next issue, previous issue (Commit and validation) | `NextIssue`, `PreviousIssue` | F8, Shift+F8 |
@@ -1312,7 +1378,8 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 ### Saving routes
 
 - Computed routes are saved, only when they are results of the router. Provisional routes, and the fact that a route could not be made, are not written
-- Loading computes again only the links without a route, the links with a point beyond ±2e12, and the links whose route end points no longer match the end positions computed from the elements
+- Loading computes again only the links without a route, the links with a point beyond ±2e12, the links whose route end points no longer match the end positions computed from the elements, and parallel links that lie on each other
+- Hand-made routes are saved with `manual`, and loading keeps them (Link routes). One with fewer than 2 points, with a point beyond ±2e12 or on a curved link is computed instead
 - With an asynchronous router, where routes can be computed afterwards, the diagram loads with simple routes, and the results replace them when they arrive. The replacements are not recorded for undo
 
 ### Modified flag
@@ -1494,6 +1561,7 @@ The code of the core, the components and JS knows no language. Texts are in lang
 - The built-in languages are English under the empty name and Japanese under `ja`. Japanese uses only the public API and is a model for other languages. The app adds languages in the same form, and can replace the built-in texts
 - A diagram follows its own `Diagram.Options`, set when it is made, then the options registered with `AddMusselDiagram` once a view shows it, then the built-in languages. The APIs that take no diagram (reading JSON, importing icons, `DiagramSnapshot.Validate`) use the built-in languages
 - Issues have a kind and arguments. Their texts are format strings filled with the arguments (display names of types, counts and so on), and a text that does not fit its arguments falls back to the English text. Rejection reasons have a kind, and their texts are used as they are. Reasons returned by app rules use the text of the app
+- English texts put names (IDs, names of types and so on) in single quotation marks (`' '`), never in double ones. Exception messages do the same. Japanese texts use 「」
 - The view sends the texts of the current language to JS as data (for rejection reasons while dragging)
 - The display names of types and categories, and the default texts of label slots, are passed by the app in the schema. The app makes the values for each language
 

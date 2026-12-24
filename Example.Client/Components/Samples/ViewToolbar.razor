@@ -51,6 +51,7 @@
         <MudIconButton Icon="@Icons.Material.Filled.Deselect" Size="Size.Small" Disabled="@EditDisabled" aria-label="グループ解除" title="グループ解除 (Ctrl+Shift+U)" data-action="ungroup" OnClick="@(() => ExecuteAsync(DiagramCommands.Ungroup))" />
         <MudIconButton Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Disabled="@EditDisabled" aria-label="ロックの切り替え" title="ロックの切り替え (Ctrl+L)" data-action="lock" OnClick="@(() => ExecuteAsync(DiagramCommands.ToggleLock))" />
         <MudIconButton Icon="@Icons.Material.Filled.SettingsBackupRestore" Size="Size.Small" Disabled="@EditDisabled" aria-label="ラベルの位置をリセット" title="ラベルの位置をリセット" data-action="reset-labels" OnClick="@(() => ExecuteAsync(DiagramCommands.ResetLabels))" />
+        <MudIconButton Icon="@Icons.Material.Filled.Route" Size="Size.Small" Disabled="@EditDisabled" aria-label="経路をリセット" title="経路をリセット" data-action="reset-routes" OnClick="@(() => ExecuteAsync(DiagramCommands.ResetRoutes))" />
         <MudMenu Icon="@Icons.Material.Filled.AlignHorizontalLeft" Size="Size.Small" Dense="true" Disabled="@EditDisabled" AriaLabel="整列" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" title="整列" data-action="align-menu">
             <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalLeft" Label="左揃え" data-action="align-left" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignLeft))" />
             <MudMenuItem Icon="@Icons.Material.Filled.AlignHorizontalCenter" Label="左右中央揃え" data-action="align-center" OnClick="@(() => ExecuteAsync(DiagramCommands.AlignCenter))" />

@@ -227,7 +227,7 @@ public sealed partial class MusselDiagramView
         }
         else
         {
-            pendingChanges.Add(e);
+            pendingChanges.Add(e, Diagram.Index);
         }
 
         var trees = e.After.TreesOf(Diagram.Index);

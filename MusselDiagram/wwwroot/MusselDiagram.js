@@ -536,6 +536,7 @@ const WHEEL_ZOOM_RATE = 0.0015;
 const MOUSE_THRESHOLD = 4;
 const TOUCH_THRESHOLD = 8;
 const LONG_PRESS_DELAY = 400;
+const LATE_MOVE_WAIT = 100;
 const REASON_DURATION = 3000;
 const RETURN_DURATION = 200;
 const ANSWER_LIMIT = 60000;
@@ -546,7 +547,18 @@ const PORT_RADIUS = 4;
 const MARKER_LENGTH = 10;
 const CORNER_INSET = MARKER_LENGTH / 2;
 const OUTLINE_SLACK = 0.001;
+const LANE_SPACING = 10;
+const SELF_LINK_DISTANCE = 16;
+const ROUTE_SLACK = 0.01;
+const ROUTE_LEAST = MARKER_LENGTH - ROUTE_SLACK;
+const ROUTE_LIMIT = 200;
+const ROUTE_TOLERANCE = 5;
+const SEGMENT_LENGTH = 14;
+const SEGMENT_WIDTH = 6;
+const SEGMENT_MARGIN = 15;
+const SEGMENT_GAP = 2;
 const ARROW_DELAY = 140;
+const ARROW_SWITCH_DELAY = 500;
 const ARROW_OFFSET = 16;
 const ARROW_SIZE = 7;
 const COLLAPSE_SIZE = 16;
@@ -560,6 +572,7 @@ const GRID_MINIMUM = 8;
 const PAGE_MINIMUM = 4;
 const MIN_SIZE = 10;
 const NO_SNAP = Object.freeze({ delta: 0, line: null });
+const NO_GRASP = JSON.stringify([[], []]);
 const MAX_CURVE_REACH = 1e12;
 const ROUTE_RANGE = 2e12;
 const GUIDE_EPSILON = 0.01;
@@ -791,6 +804,9 @@ export function elementBounds(table, ids) {
     const boxes = [];
     for (const id of ids) {
         const link = table.links.get(id);
+        for (const point of pointsFrom(link?.route)) {
+            boxes.push({ ...point, w: 0, h: 0 });
+        }
         for (const part of link ? [shownSource(link), shownTarget(link)] : [id]) {
             const found = table.boxes.get(part);
             for (const member of found?.kind === 'overlay' ? framedBy(found) : [part]) {
@@ -840,6 +856,15 @@ export function previewBox(width, height) {
         }
     }
     return { x: 12 - (w / 2), y: 12 - (h / 2), w, h };
+}
+
+export function previewRadius(radius, width, height) {
+    const box = previewBox(width, height);
+    return limitRadius((radius ?? 0) * box.w / width, box.w, box.h);
+}
+
+function limitRadius(radius, width, height) {
+    return Math.min(radius ?? 0, Math.min(width, height) / 2);
 }
 
 export function attachmentPoint(frame, side, ratio) {
@@ -925,6 +950,10 @@ function centerOf(box) {
 
 function contains(box, point) {
     return (point.x >= box.x) && (point.x <= box.x + box.w) && (point.y >= box.y) && (point.y <= box.y + box.h);
+}
+
+function covers(area, inner) {
+    return (inner.x >= area.x) && (inner.y >= area.y) && (inner.x + inner.w <= area.x + area.w) && (inner.y + inner.h <= area.y + area.h);
 }
 
 function pointOfPort(box, port) {
@@ -1014,8 +1043,12 @@ function depthOf(box, side, position) {
             return length * (1 - (reachOf(box, stepOut(position, side, -length), position) ?? 1));
         }
         default:
-            return 0;
+            return cornerDepth(limitRadius(box.radius, box.w, box.h), half - Math.min(Math.abs(offset), half));
     }
+}
+
+function cornerDepth(radius, distance) {
+    return distance < radius ? radius - Math.sqrt((radius * radius) - ((radius - distance) * (radius - distance))) : 0;
 }
 
 function anchorAlong(box, port, side, along) {
@@ -1033,14 +1066,63 @@ function anchorAtMiddle(box, port, side) {
 
 function anchorToward(box, port, toward) {
     const side = sideToward(box, toward);
+    return { ...anchorFrom(box, port, centerOf(box), toward, side), side: port?.side ?? side };
+}
+
+function anchorFrom(box, port, from, toward, side) {
+    const reach = port ? 0 : exitReach(box, from, toward);
+    if (!(reach > 0)) {
+        return anchorAtMiddle(box, port, side);
+    }
+    const point = { x: from.x + ((toward.x - from.x) / reach), y: from.y + ((toward.y - from.y) / reach) };
+    return { ...point, side: sideToward(box, point), depth: 0 };
+}
+
+function exitReach(box, from, toward) {
     const center = centerOf(box);
-    const dx = toward.x - center.x;
-    const dy = toward.y - center.y;
-    const x = Math.abs(dx) / (box.w / 2);
-    const y = Math.abs(dy) / (box.h / 2);
-    const distance = box.outline === 'path' ? reachOf(box, center, toward) : null;
-    const reach = box.outline === 'ellipse' ? Math.sqrt((x * x) + (y * y)) : box.outline === 'diamond' ? x + y : Math.max(x, y, distance === null ? 0 : 1 / distance);
-    return !port && (reach > 0) ? { x: center.x + (dx / reach), y: center.y + (dy / reach), side, depth: 0 } : anchorAtMiddle(box, port, side);
+    const dx = (toward.x - from.x) / (box.w / 2);
+    const dy = (toward.y - from.y) / (box.h / 2);
+    const x = (from.x - center.x) / (box.w / 2);
+    const y = (from.y - center.y) / (box.h / 2);
+    const reach = Math.max(Math.abs(dx) / (1 - (Math.sign(dx) * x)), Math.abs(dy) / (1 - (Math.sign(dy) * y)));
+    switch (box.outline) {
+        case 'ellipse': {
+            const inside = 1 - ((x * x) + (y * y));
+            const along = (dx * x) + (dy * y);
+            return (along + Math.sqrt((along * along) + (((dx * dx) + (dy * dy)) * inside))) / inside;
+        }
+        case 'diamond': {
+            const edge = (right, down) => ((dx * right) + (dy * down)) / (1 - ((x * right) + (y * down)));
+            return Math.max(edge(1, 1), edge(1, -1), edge(-1, 1), edge(-1, -1));
+        }
+        case 'path': {
+            const distance = reachOf(box, from, toward);
+            return Math.max(reach, distance === null ? 0 : 1 / distance);
+        }
+        default:
+            return cornerReach(box, from, toward, reach);
+    }
+}
+
+function cornerReach(box, from, toward, reach) {
+    const radius = limitRadius(box.radius, box.w, box.h);
+    const center = centerOf(box);
+    const dx = toward.x - from.x;
+    const dy = toward.y - from.y;
+    const x = from.x - center.x;
+    const y = from.y - center.y;
+    const exitX = dx + (x * reach);
+    const exitY = dy + (y * reach);
+    const insetX = (box.w / 2) - radius;
+    const insetY = (box.h / 2) - radius;
+    if ((radius <= 0) || (Math.abs(exitX) <= insetX * reach) || (Math.abs(exitY) <= insetY * reach)) {
+        return reach;
+    }
+    const cornerX = (Math.sign(exitX) * insetX) - x;
+    const cornerY = (Math.sign(exitY) * insetY) - y;
+    const length = (dx * dx) + (dy * dy);
+    const across = (dx * cornerY) - (dy * cornerX);
+    return length / ((dx * cornerX) + (dy * cornerY) + Math.sqrt(Math.max((length * radius * radius) - (across * across), 0)));
 }
 
 function labelZone(box, label) {
@@ -1086,7 +1168,7 @@ function pastLabel(box, port, anchor) {
     }
     const outer = { ...anchor, [horizontal ? 'x' : 'y']: zone[anchor.side], depth: 0 };
     const depth = port ? ahead(anchor.side, anchor, outer) : 0;
-    return depth < 0 ? anchor : { ...outer, depth };
+    return depth < 0 ? anchor : { ...outer, depth, zone };
 }
 
 function crossing(from, delta, low, high) {
@@ -1117,6 +1199,15 @@ function linkAnchors(source, sourcePort, target, targetPort, form, grid, flow) {
     if (!source.labels && !target.labels) {
         return { start, end };
     }
+    return pastLabels(source, sourcePort, target, targetPort, form, start, end, passesLabels(source, sourcePort, target, targetPort, start, end));
+}
+
+function passesLabels(source, sourcePort, target, targetPort, start, end) {
+    const room = roomBetween(start, end);
+    return (room === null) || (room < 0) || (roomBetween(pastLabel(source, sourcePort, start), pastLabel(target, targetPort, end)) >= MARKER_LENGTH);
+}
+
+function pastLabels(source, sourcePort, target, targetPort, form, start, end, passes) {
     if (form === 'straight') {
         const from = positionOf(start);
         const to = positionOf(end);
@@ -1128,13 +1219,10 @@ function linkAnchors(source, sourcePort, target, targetPort, form, grid, flow) {
             ? { start, end }
             : { start: { ...start, x: from.x + (dx * head), y: from.y + (dy * head), depth: 0 }, end: { ...end, x: to.x - (dx * tail), y: to.y - (dy * tail), depth: 0 } };
     }
-    const first = pastLabel(source, sourcePort, start);
-    const last = pastLabel(target, targetPort, end);
-    const room = roomBetween(start, end);
-    return (room !== null) && (room >= 0) && (roomBetween(first, last) < MARKER_LENGTH) ? { start, end } : { start: first, end: last };
+    return passes ? { start: pastLabel(source, sourcePort, start), end: pastLabel(target, targetPort, end) } : { start, end };
 }
 
-function outlineAnchors(source, sourcePort, target, targetPort, form, grid, flow) {
+function outlineAnchors(source, sourcePort, target, targetPort, form, grid, flow, spread = 0) {
     const tree = treeSides(flow, source, target);
     if (tree) {
         return { start: anchorAtMiddle(source, sourcePort, tree[0]), end: anchorAtMiddle(target, targetPort, tree[1]) };
@@ -1146,9 +1234,49 @@ function outlineAnchors(source, sourcePort, target, targetPort, form, grid, flow
     }
     const facing = facingSides(frameOf(source, sourcePort), frameOf(target, targetPort), grid);
     if (facing && (!sourcePort || (sourcePort.side === facing.sides[0])) && (!targetPort || (targetPort.side === facing.sides[1]))) {
-        return { start: anchorAlong(source, sourcePort, facing.sides[0], facing.along), end: anchorAlong(target, targetPort, facing.sides[1], facing.along) };
+        const start = anchorAlong(source, sourcePort, facing.sides[0], facing.along);
+        const end = anchorAlong(target, targetPort, facing.sides[1], facing.along);
+        if ((spread <= 0) || (hasRoom(source, sourcePort, start, spread) && hasRoom(target, targetPort, end, spread))) {
+            return { start, end };
+        }
     }
     return { start: anchorAtMiddle(source, sourcePort, sideToward(source, sourceToward)), end: anchorAtMiddle(target, targetPort, sideToward(target, targetToward)) };
+}
+
+function areLevel(start, end) {
+    return (OPPOSITE_SIDES[start.side] === end.side) && (ahead(start.side, start, end) >= 0) && (ahead(turn(start.side, 1), start, end) === 0);
+}
+
+function hasRoom(box, port, anchor, spread) {
+    return Boolean(port) || (roomAlong(box, anchor) >= Math.min(spread, roomAlong(box, anchorAtMiddle(box, port, anchor.side))));
+}
+
+function sideSpan(box, side) {
+    return isHorizontal(side) ? spanOf(box.y, box.h) : spanOf(box.x, box.w);
+}
+
+function roomAlong(box, anchor) {
+    const along = isHorizontal(anchor.side) ? anchor.y : anchor.x;
+    const { from, to } = sideSpan(box, anchor.side);
+    return Math.min(along - from, to - along);
+}
+
+function rangeAlong(box, anchor, toward) {
+    const along = isHorizontal(anchor.side) ? anchor.y : anchor.x;
+    const { from, to } = sideSpan(box, anchor.side);
+    const before = Math.min(from - along, 0);
+    const after = Math.max(to - along, 0);
+    return (toward === 'right') || (toward === 'bottom') ? { low: before, high: after } : { low: -after, high: -before };
+}
+
+function roomAcross(box, normal) {
+    const center = centerOf(box);
+    return Math.min(1 / exitReach(box, center, movedBy(center, normal, 1)), 1 / exitReach(box, center, movedBy(center, normal, -1))) - CORNER_INSET;
+}
+
+function slide(box, port, anchor, toward, distance) {
+    const point = stepOut(anchor, toward, distance);
+    return anchorAlong(box, port, anchor.side, isHorizontal(anchor.side) ? point.y : point.x);
 }
 
 function treeSides(flow, source, target) {
@@ -1170,6 +1298,32 @@ function treeSides(flow, source, target) {
 
 function isHorizontal(side) {
     return (side === 'left') || (side === 'right');
+}
+
+function turn(side, quarters) {
+    return SIDES[(SIDES.indexOf(side) + quarters) & 3];
+}
+
+function clamp(value, low, high) {
+    return Math.min(Math.max(value, low), high);
+}
+
+function movedBy(point, direction, distance) {
+    return { x: point.x + (direction.x * distance), y: point.y + (direction.y * distance) };
+}
+
+function normalOf(from, to) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.sqrt((dx * dx) + (dy * dy));
+    return length > 0 ? { x: dy / length, y: -dx / length } : { x: 0, y: -1 };
+}
+
+function headingOf(from, to) {
+    if (from.x === to.x) {
+        return to.y >= from.y ? 'bottom' : 'top';
+    }
+    return to.x > from.x ? 'right' : 'left';
 }
 
 function stepOut(point, side, length) {
@@ -1214,23 +1368,39 @@ export function gridMiddle(a, b, grid) {
     return first > last ? middle : Math.min(Math.max(Math.round(middle / grid) * grid, first), last);
 }
 
-function orthogonalRoute(start, end, stub, grid = 0) {
+function bendBetween(start, startOut, end, endOut, axis, grid) {
+    if (start.side === end.side) {
+        return (ahead(start.side, startOut, endOut) > 0 ? endOut : startOut)[axis];
+    }
+    const middle = gridMiddle(startOut[axis], endOut[axis], grid);
+    return (middle - start[axis]) * (end[axis] - middle) > 0 ? middle : (start[axis] + end[axis]) / 2;
+}
+
+function orthogonalLine(start, end, stub, grid) {
     const startOut = stepOut(start, start.side, stub);
     const endOut = stepOut(end, end.side, stub);
     const points = [{ x: start.x, y: start.y }, startOut];
     if (isHorizontal(start.side) && isHorizontal(end.side)) {
-        const middle = gridMiddle(startOut.x, endOut.x, grid);
-        points.push({ x: middle, y: startOut.y }, { x: middle, y: endOut.y });
+        const bend = bendBetween(start, startOut, end, endOut, 'x', grid);
+        points.push({ x: bend, y: startOut.y }, { x: bend, y: endOut.y });
     } else if (!isHorizontal(start.side) && !isHorizontal(end.side)) {
-        const middle = gridMiddle(startOut.y, endOut.y, grid);
-        points.push({ x: startOut.x, y: middle }, { x: endOut.x, y: middle });
+        const bend = bendBetween(start, startOut, end, endOut, 'y', grid);
+        points.push({ x: startOut.x, y: bend }, { x: endOut.x, y: bend });
     } else if (isHorizontal(start.side)) {
         points.push({ x: endOut.x, y: startOut.y });
     } else {
         points.push({ x: startOut.x, y: endOut.y });
     }
     points.push(endOut, { x: end.x, y: end.y });
-    return simplify([positionOf(start), ...points, positionOf(end)]);
+    return simplify(points);
+}
+
+function orthogonalRoute(start, end, stub, grid = 0) {
+    return extendRoute(orthogonalLine(start, end, stub, grid), start, end);
+}
+
+function extendRoute(route, start, end) {
+    return (start.depth > 0) || (end.depth > 0) ? simplify([positionOf(start), ...route, positionOf(end)]) : route;
 }
 
 function positionOf(anchor) {
@@ -1262,11 +1432,741 @@ function findPort(box, id) {
     return id ? (box?.ports ?? []).find((p) => p.id === id) : undefined;
 }
 
+function narrowSpacing(rail, spacing, steps) {
+    let narrow = Math.min(spacing, (rail.high - rail.low) / steps);
+    for (const { index, place } of rail.places) {
+        if ((place > rail.low) && (place < rail.high)) {
+            narrow = Math.min(narrow, index > 0 ? (rail.high - place) / index : narrow, index < steps ? (place - rail.low) / (steps - index) : narrow);
+        }
+    }
+    return narrow;
+}
+
+function settle(rail, index, wanted, spacing) {
+    if (rail.places.length === 0) {
+        return wanted;
+    }
+    let least = Number.NEGATIVE_INFINITY;
+    let most = Number.POSITIVE_INFINITY;
+    for (const { index: other, place } of rail.places) {
+        if (other > index) {
+            least = Math.max(least, place + (spacing * (other - index)));
+        } else if (other < index) {
+            most = Math.min(most, place - (spacing * (index - other)));
+        }
+    }
+    return clamp(least > most ? (least + most) / 2 : clamp(wanted, least, most), rail.low, rail.high);
+}
+
+function hasPort(ends) {
+    return Boolean(ends.from || ends.to);
+}
+
+function isHalf(ends) {
+    return Boolean(ends.from) !== Boolean(ends.to);
+}
+
+function sameEnds(a, b) {
+    return (a.from === b.from) && (a.to === b.to);
+}
+
+function sharesPorts(ends, index) {
+    return hasPort(ends[index]) && (ends.filter((x) => sameEnds(x, ends[index])).length > 1);
+}
+
+function placeOn(box, anchor, toward, port) {
+    return port.side === anchor.side ? ahead(toward, anchor, pointOfPort(box, port)) : null;
+}
+
+function placeAcross(box, normal, port) {
+    const center = centerOf(box);
+    const position = pointOfPort(box, port);
+    return ((position.x - center.x) * normal.x) + ((position.y - center.y) * normal.y);
+}
+
+function resolveLane(lane, source, target) {
+    const [from, to] = lane.reversed ? [target, source] : [source, target];
+    return { ...lane, ends: lane.ends.map(([start, end]) => ({ from: findPort(from, start), to: findPort(to, end) })) };
+}
+
+class LaneShift {
+    constructor(lane, source, target, form, stub, grid, flow) {
+        const { ends, index, reversed } = lane;
+        const joinOf = ({ port }) => (port ? (sharesPorts(ends, index) ? 'branch' : 'fixed') : 'slide');
+        const [fromJoin, toJoin] = (reversed ? [target, source] : [source, target]).map(joinOf);
+        const free = (fromJoin !== 'fixed') && (toJoin !== 'fixed');
+        const spread = (LANE_SPACING * (ends.length - 1)) / 2;
+        let { start, end } = outlineAnchors(source.box, source.port, target.box, target.port, form, grid, flow, free ? spread : 0);
+        if (reversed) {
+            [source, target, start, end] = [target, source, end, start];
+        }
+        Object.assign(this, { lane, source, target, form, stub, grid, fromJoin, toJoin, spacing: 0, spread: 0, offset: 0, bend: null });
+        const plain = ends.findIndex((x) => !hasPort(x));
+        const whole = (form === 'orthogonal') && isHalf(ends[index]) && !areLevel(start, end) && (plain >= 0)
+            ? new LaneShift({ ...lane, index: plain, reversed: false }, { box: source.box }, { box: target.box }, form, stub, grid, null)
+            : null;
+        this.start = (fromJoin === 'slide') && (whole?.start.side === start.side) ? whole.start : start;
+        this.end = (toJoin === 'slide') && (whole?.end.side === end.side) ? whole.end : end;
+        const passes = passesLabels(source.box, source.port, target.box, target.port, this.start, this.end);
+        const past = (from, to) => pastLabels(source.box, source.port, target.box, target.port, form, from, to, passes);
+        ({ start: this.from, end: this.to } = past(this.start, this.end));
+        const shifted = (form === 'orthogonal') || flow ? this.slideAlong(free, spread, whole?.spacing ?? Number.POSITIVE_INFINITY) : this.slideAcross();
+        ({ start: this.first, end: this.last } = past(shifted.start, shifted.end));
+    }
+
+    slideAlong(free, spread, most) {
+        const { source, target, start, end } = this;
+        const { ends, index } = this.lane;
+        const horizontal = isHorizontal(start.side);
+        const straight = (this.form !== 'orthogonal') || (orthogonalLine(this.from, this.to, this.stub, this.grid).length === 2);
+        const turns = !straight && (start.side !== end.side);
+        const startSide = turn(start.side, -1);
+        const endSide = turn(end.side, 1);
+        const room = this.roomOf(() => roomAlong(source.box, start), () => roomAlong(target.box, end));
+        const places = this.placesOf((port) => placeOn(source.box, start, startSide, port), (port) => placeOn(target.box, end, endSide, port));
+        if (!straight || !hasPort(ends[index])) {
+            this.addLevels(places, spread);
+        }
+        const rail = { low: -room, high: room, places };
+        this.spacing = Math.min(this.spacingOf(turns || (straight !== horizontal) ? 1 : 0, turns || (straight === horizontal) ? 1 : 0, rail), most);
+        this.spread = this.spreadOf(rail);
+        const nominal = this.nominal(index);
+        const held = straight && !free && (settle(rail, index, 0, this.spacing) === 0);
+        this.offset = held ? nominal : settle(rail, index, straight && !free ? 0 : nominal, this.spacing);
+        if (held) {
+            this.fromJoin = 'fixed';
+            this.toJoin = 'fixed';
+        }
+        this.setBend(normalOf(positionOf(this.from), positionOf(this.to)));
+        return {
+            start: this.fromJoin === 'slide' ? slide(source.box, source.port, start, startSide, this.offset) : start,
+            end: this.toJoin === 'slide' ? slide(target.box, target.port, end, endSide, this.offset) : end,
+        };
+    }
+
+    slideAcross() {
+        const { source, target, fromJoin, toJoin } = this;
+        const { index } = this.lane;
+        const head = referenceOf(source.box, source.port);
+        const tail = referenceOf(target.box, target.port);
+        const normal = normalOf(head, tail);
+        const room = this.roomOf(() => roomAcross(source.box, normal), () => roomAcross(target.box, normal));
+        if ((fromJoin !== 'fixed') || (toJoin !== 'fixed')) {
+            const weight = fromJoin === toJoin ? 1 : 0.5;
+            const rail = { low: -room, high: room, places: this.placesOf((port) => placeAcross(source.box, normal, port), (port) => placeAcross(target.box, normal, port)) };
+            this.spacing = this.spacingOf(Math.abs(normal.x) * weight, Math.abs(normal.y) * weight, rail);
+            this.spread = this.spreadOf(rail);
+            this.offset = settle(rail, index, this.nominal(index), this.spacing);
+        }
+        this.setBend(normal);
+        const from = fromJoin === 'slide' ? movedBy(head, normal, this.offset) : head;
+        const to = toJoin === 'slide' ? movedBy(tail, normal, this.offset) : tail;
+        let { start, end } = this;
+        if (fromJoin === 'slide') {
+            start = anchorFrom(source.box, source.port, from, to, start.side);
+            start = this.form === 'curved' ? this.besidePorts(source, start, turn(start.side, -1), 'from') : start;
+        }
+        if (toJoin === 'slide') {
+            end = anchorFrom(target.box, target.port, to, from, end.side);
+            end = this.form === 'curved' ? this.besidePorts(target, end, turn(end.side, 1), 'to') : end;
+        }
+        return { start, end };
+    }
+
+    roomOf(fromRoom, toRoom) {
+        return Math.max(0, Math.min(this.fromJoin === 'slide' ? fromRoom() : Number.POSITIVE_INFINITY, this.toJoin === 'slide' ? toRoom() : Number.POSITIVE_INFINITY));
+    }
+
+    placesOf(fromPlace, toPlace) {
+        const places = [];
+        for (const [index, { from, to }] of this.lane.ends.entries()) {
+            places.push({ index, place: (this.fromJoin === 'slide') && from ? fromPlace(from) : null }, { index, place: (this.toJoin === 'slide') && to ? toPlace(to) : null });
+        }
+        return places.filter(({ place }) => place !== null);
+    }
+
+    addLevels(places, spread) {
+        const { ends } = this.lane;
+        for (const [index, { from, to }] of ends.entries()) {
+            if ((index === this.lane.index) || !isHalf(ends[index])) {
+                continue;
+            }
+            const level = outlineAnchors(this.source.box, from, this.target.box, to, 'orthogonal', this.grid, null, sharesPorts(ends, index) ? spread : 0);
+            if (!areLevel(level.start, level.end)) {
+                continue;
+            }
+            const other = new LaneShift({ ...this.lane, index, reversed: false }, { box: this.source.box, port: from }, { box: this.target.box, port: to }, 'orthogonal', DEFAULT_LINK_TYPE.stub, this.grid, null);
+            if ((this.fromJoin === 'slide') && !from && (other.first.side === this.start.side)) {
+                places.push({ index, place: ahead(turn(this.start.side, -1), this.start, other.first) });
+            }
+            if ((this.toJoin === 'slide') && !to && (other.last.side === this.end.side)) {
+                places.push({ index, place: ahead(turn(this.end.side, 1), this.end, other.last) });
+            }
+        }
+    }
+
+    besidePorts({ box, port }, anchor, toward, name) {
+        const { ends, index } = this.lane;
+        const places = ends.map((x, i) => ({ index: i, place: x[name] ? placeOn(box, anchor, toward, x[name]) : null })).filter(({ place }) => place !== null);
+        const rail = { ...rangeAlong(box, anchor, toward), places };
+        return slide(box, port, anchor, toward, settle(rail, index, 0, narrowSpacing(rail, LANE_SPACING, ends.length - 1)));
+    }
+
+    spacingOf(x, y, rail) {
+        const { ends, width, height } = this.lane;
+        const wide = Math.min(x > 0 ? width / x : Number.POSITIVE_INFINITY, y > 0 ? height / y : Number.POSITIVE_INFINITY);
+        return narrowSpacing(rail, Math.max(LANE_SPACING, wide), ends.length - 1);
+    }
+
+    spreadOf(rail) {
+        const { ends, index } = this.lane;
+        const settled = rail.places.length > 0 ? ends.map((x, i) => (sameEnds(x, ends[index]) ? Math.abs(settle(rail, i, this.nominal(i), this.spacing)) : 0)) : [];
+        return Math.max(this.nominal(0), ...settled);
+    }
+
+    nominal(index) {
+        return (this.spacing * (this.lane.ends.length - 1 - (2 * index))) / 2;
+    }
+
+    setBend(normal) {
+        const bends = (this.fromJoin === 'branch') && (this.toJoin === 'branch') && (this.offset !== 0);
+        this.bend = bends ? { x: normal.x * this.offset, y: normal.y * this.offset } : null;
+    }
+
+    route() {
+        const points = this.points();
+        return this.lane.reversed ? points.reverse() : points;
+    }
+
+    points() {
+        const { first, last, stub, grid, bend } = this;
+        if (this.form === 'orthogonal') {
+            return extendRoute(this.displace(orthogonalLine(this.from, this.to, stub + this.spread, grid)), first, last);
+        }
+        const start = positionOf(first);
+        const end = positionOf(last);
+        if (this.form === 'straight') {
+            return bend ? [start, { x: ((start.x + end.x) / 2) + bend.x, y: ((start.y + end.y) / 2) + bend.y }, end] : [start, end];
+        }
+        return this.bulge(curveRoute(first, last, stub));
+    }
+
+    displace(route) {
+        const { from, to, fromJoin, toJoin, stub, spread, offset } = this;
+        const start = { x: this.first.x, y: this.first.y };
+        const end = { x: this.last.x, y: this.last.y };
+        const count = route.length - 1;
+        if (count === 0) {
+            return simplify([start, end]);
+        }
+        const head = ahead(from.side, route[0], route[1]);
+        const tail = ahead(to.side, route[count], route[count - 1]);
+        const aside = (point, heading, distance) => stepOut(point, turn(heading, -1), distance);
+        const step = ahead(turn(from.side, -1), start, end);
+        if ((count === 1) && (step !== 0) && (fromJoin !== 'branch') && (toJoin !== 'branch')) {
+            const across = turn(from.side, step > 0 ? -1 : 1);
+            const middle = aside(stepOut(start, from.side, head / 2), across, offset);
+            return simplify([start, middle, stepOut(middle, across, Math.abs(step)), end]);
+        }
+        const ratio = this.ratioOf(route, head, tail);
+        const inner = offset * ratio;
+        const shifts = { slide: offset, branch: inner, fixed: 0 };
+        const branchAt = (length) => Math.max(Math.min(stub, count === 1 ? length / 3 : (length - (spread * ratio)) / 2), 0);
+        const points = [start];
+        if (fromJoin === 'branch') {
+            const branch = stepOut(start, from.side, branchAt(head));
+            points.push(branch, aside(branch, from.side, inner));
+        }
+        let heading = from.side;
+        let shift = shifts[fromJoin];
+        for (let i = 1; i < count; i++) {
+            const ending = i === count - 1;
+            const next = ending ? turn(to.side, 2) : headingOf(route[i], route[i + 1]);
+            const nextShift = ending ? shifts[toJoin] : inner;
+            points.push(aside(aside(route[i], heading, shift), next, nextShift));
+            heading = next;
+            shift = nextShift;
+        }
+        if (toJoin === 'branch') {
+            const branch = stepOut(end, to.side, branchAt(tail));
+            points.push(aside(branch, turn(to.side, 2), inner), branch);
+        }
+        points.push(end);
+        return simplify(points);
+    }
+
+    ratioOf(route, head, tail) {
+        if ((this.spread <= 0) || (route.length < 3)) {
+            return 1;
+        }
+        const spare = (length) => length - Math.min(LANE_SPACING, length / 2);
+        let room = Math.min(spare(head), spare(tail));
+        for (let i = 2; i < route.length - 1; i++) {
+            if (headingOf(route[i - 2], route[i - 1]) === turn(headingOf(route[i], route[i + 1]), 2)) {
+                room = Math.min(room, (Math.abs(route[i].x - route[i - 1].x) + Math.abs(route[i].y - route[i - 1].y)) / 4);
+            }
+        }
+        return clamp(room / this.spread, 0, 1);
+    }
+
+    bulge(curve) {
+        const { first, last, offset, bend } = this;
+        if (bend) {
+            return [curve[0], movedBy(curve[1], bend, 4 / 3), movedBy(curve[2], bend, 4 / 3), curve[3]];
+        }
+        const normal = normalOf({ x: curve[0].x + curve[1].x, y: curve[0].y + curve[1].y }, { x: curve[2].x + curve[3].x, y: curve[2].y + curve[3].y });
+        const head = stepOut({ x: 0, y: 0 }, first.side, 1);
+        const tail = stepOut({ x: 0, y: 0 }, last.side, 1);
+        const headAcross = (head.x * normal.x) + (head.y * normal.y);
+        const tailAcross = (tail.x * normal.x) + (tail.y * normal.y);
+        const onward = ((head.y - tail.y) * normal.x) - ((head.x - tail.x) * normal.y);
+        const across = (headAcross * headAcross) + (tailAcross * tailAcross);
+        const distance = across > 1e-9 ? offset * (2 - onward) * 4 / 3 / across : 0;
+        const further = (anchor, point, length) => {
+            const position = positionOf(anchor);
+            const reach = ahead(anchor.side, position, point);
+            return curveReach(position, anchor.side, reach + clamp(length, -reach / 2, Math.abs(offset) * 2));
+        };
+        return [curve[0], further(first, curve[1], distance * headAcross), further(last, curve[2], distance * tailAcross), curve[3]];
+    }
+}
+
+function loopRoute(loop, box, sourcePort, targetPort, form, stub) {
+    const next = turn(loop.side, 1);
+    const reversed = sourcePort ? sourcePort.side !== loop.side : targetPort?.side === loop.side;
+    const [firstPort, secondPort] = reversed ? [targetPort, sourcePort] : [sourcePort, targetPort];
+    const quarter = Math.min(box.w, box.h) / 4;
+    const shift = Math.max(quarter - (LANE_SPACING * loop.lap), quarter / (1 + loop.lap));
+    const start = pastLabel(box, firstPort, slide(box, firstPort, anchorAtMiddle(box, firstPort, loop.side), next, shift));
+    const end = pastLabel(box, secondPort, slide(box, secondPort, anchorAtMiddle(box, secondPort, next), loop.side, shift));
+    const around = [start.zone, end.zone].filter(Boolean).reduce(withZone, box);
+    const reach = stub + (loop.lap * loop.step);
+    const reachOut = (anchor) => Math.max(ahead(anchor.side, anchor, portPosition(around, anchor.side, 0, 0)), 0) + reach;
+    const points = form === 'curved' ? roundLoop(start, end, reachOut(start), reachOut(end)) : squareLoop(start, end, reachOut(start), reachOut(end));
+    return reversed ? points.reverse() : points;
+}
+
+function withZone(box, zone) {
+    const x = Math.min(box.x, zone.left);
+    const y = Math.min(box.y, zone.top);
+    return { x, y, w: Math.max(box.x + box.w, zone.right) - x, h: Math.max(box.y + box.h, zone.bottom) - y };
+}
+
+function squareLoop(start, end, startReach, endReach) {
+    const startOut = stepOut(start, start.side, startReach);
+    const endOut = stepOut(end, end.side, endReach);
+    const corner = isHorizontal(start.side) ? { x: startOut.x, y: endOut.y } : { x: endOut.x, y: startOut.y };
+    return simplify([positionOf(start), { x: start.x, y: start.y }, startOut, corner, endOut, { x: end.x, y: end.y }, positionOf(end)]);
+}
+
+function roundLoop(start, end, startReach, endReach) {
+    const control = (anchor, other, reach) => {
+        const across = Math.max(ahead(anchor.side, positionOf(other), positionOf(anchor)), 0);
+        return curveReach(positionOf(anchor), anchor.side, ((reach + anchor.depth) * 9 / 4) + (across * 7 / 12));
+    };
+    return [positionOf(start), control(start, end, startReach), control(end, start, endReach), positionOf(end)];
+}
+
+function loopDistance(box, port, side) {
+    const position = pointOfPort(box, port);
+    return isHorizontal(port.side)
+        ? Math.abs(position.y - ((side === 'top') || (side === 'left') ? box.y : box.y + box.h))
+        : Math.abs(position.x - ((side === 'top') || (side === 'right') ? box.x + box.w : box.x));
+}
+
+export function nextLoop(links, box, port) {
+    const loops = [...links].filter((link) => link.loop && (shownSource(link) === box.id)).map((link) => link.loop);
+    const step = Math.max(LANE_SPACING, ...loops.map((loop) => loop.step));
+    const { side, lap } = SIDES
+        .filter((corner) => !port || (port.side === corner) || (port.side === turn(corner, 1)))
+        .map((corner) => ({ side: corner, lap: loops.filter((loop) => loop.side === corner).length, distance: port ? loopDistance(box, port, corner) : 0 }))
+        .sort((a, b) => (a.lap - b.lap) || (a.distance - b.distance))[0];
+    return { side, lap, step };
+}
+
+function shownPorts(link, source, target) {
+    return [link.sourceBand ? undefined : findPort(source, link.sourcePort), link.targetBand ? undefined : findPort(target, link.targetPort)];
+}
+
 export function routeLink(link, source, target, grid = 0, flow = null) {
-    const sourcePort = link.sourceBand ? undefined : findPort(source, link.sourcePort);
-    const targetPort = link.targetBand ? undefined : findPort(target, link.targetPort);
-    const { start, end } = linkAnchors(source, sourcePort, target, targetPort, link.form, grid, flow);
-    return routeBetween(start, end, link.form ?? 'orthogonal', link.stub ?? DEFAULT_LINK_TYPE.stub, grid);
+    const [sourcePort, targetPort] = shownPorts(link, source, target);
+    const form = link.form ?? 'orthogonal';
+    const stub = link.stub ?? DEFAULT_LINK_TYPE.stub;
+    if (link.loop) {
+        return loopRoute(link.loop, source, sourcePort, targetPort, form, stub);
+    }
+    if (link.lane) {
+        return new LaneShift(resolveLane(link.lane, source, target), { box: source, port: sourcePort }, { box: target, port: targetPort }, form, stub, grid, flow).route();
+    }
+    const { start, end } = linkAnchors(source, sourcePort, target, targetPort, form, grid, flow);
+    return routeBetween(start, end, form, stub, grid);
+}
+
+export function fitRoute(points, source, target, form) {
+    const from = movedOf(source);
+    const to = movedOf(target);
+    const shift = from && to && (distanceBetween(from, to) <= ROUTE_SLACK) ? from : { x: 0, y: 0 };
+    switch (form) {
+        case 'orthogonal':
+            return fitLines(points, source, target, shift);
+        case 'straight':
+            return fitBends(points, source, target, shift);
+        default:
+            return null;
+    }
+}
+
+function movedOf({ box, former }) {
+    return former && (former.w === box.w) && (former.h === box.h) ? { x: box.x - former.x, y: box.y - former.y } : null;
+}
+
+function pointsFrom(route) {
+    const points = [];
+    for (let i = 1; i < (route?.length ?? 0); i += 2) {
+        points.push({ x: route[i - 1], y: route[i] });
+    }
+    return points;
+}
+
+function flatten(points) {
+    return points.flatMap(({ x, y }) => [x, y]);
+}
+
+function checkedRoute(points) {
+    return points.every(({ x, y }) => (Math.abs(x) <= ROUTE_RANGE) && (Math.abs(y) <= ROUTE_RANGE)) ? points : null;
+}
+
+function fitLines(points, source, target, shift) {
+    const lines = linesOf(points);
+    if (lines.length === 0) {
+        return null;
+    }
+    const last = lines.length - 1;
+    const moved = lines.map((line) => ({ ...line, at: line.at + (line.horizontal ? shift.y : shift.x) }));
+    if (last > 0) {
+        moved[0] = followSide(lines[0], source);
+        moved[last] = followSide(lines[last], target);
+    }
+    return settleLines(moved, source, target);
+}
+
+function linesOf(points) {
+    const lines = [];
+    const add = (horizontal, at) => {
+        if (lines[lines.length - 1]?.horizontal !== horizontal) {
+            lines.push({ horizontal, at: horizontal ? at.y : at.x });
+        }
+    };
+    for (let i = 1; i < points.length; i++) {
+        const from = points[i - 1];
+        const to = points[i];
+        const level = Math.abs(to.y - from.y) <= ROUTE_SLACK;
+        const upright = Math.abs(to.x - from.x) <= ROUTE_SLACK;
+        if (level !== upright) {
+            add(level, from);
+        } else if (lines.length > 0) {
+            add(!lines[lines.length - 1].horizontal, level ? from : to);
+        } else if (!level) {
+            const wide = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
+            add(wide, from);
+            add(!wide, to);
+        }
+    }
+    return lines;
+}
+
+function mergeLines(lines) {
+    const merged = [];
+    for (const line of lines) {
+        const before = merged[merged.length - 2];
+        if (before && (Math.abs(before.at - line.at) <= ROUTE_SLACK)) {
+            merged.pop();
+        } else {
+            merged.push(line);
+        }
+    }
+    return merged;
+}
+
+function followSide(line, { box, former }) {
+    const [start, size] = acrossOf(line, box);
+    if (!former) {
+        return { ...line, at: start + (size / 2) };
+    }
+    const [formerStart, formerSize] = acrossOf(line, former);
+    return { ...line, at: formerSize === size ? line.at + (start - formerStart) : start + ((line.at - formerStart) * size / formerSize) };
+}
+
+function acrossOf(line, box) {
+    return line.horizontal ? [box.y, box.h] : [box.x, box.w];
+}
+
+function settleLines(lines, source, target) {
+    for (let rounds = lines.length + 3; rounds > 0; rounds--) {
+        const before = [...lines];
+        if (!attachLines(lines, source, target)) {
+            return null;
+        }
+        const kept = sameLines(lines, before);
+        lines.reverse();
+        const attached = attachLines(lines, target, source);
+        lines.reverse();
+        if (!attached) {
+            return null;
+        }
+        if (kept && sameLines(lines, before)) {
+            return pointsOfLines(lines, source, target);
+        }
+    }
+    return null;
+}
+
+function sameLines(a, b) {
+    return (a.length === b.length) && a.every((line, i) => (line.horizontal === b[i].horizontal) && (line.at === b[i].at));
+}
+
+function attachLines(lines, end, other) {
+    lines.splice(0, lastLineThrough(lines, end, other));
+    if (end.port) {
+        return attachToPort(lines, end, other);
+    }
+    lines[0] = withinSide(lines[0], end.box);
+    while ((lines.length > 1) && !sideBefore(end.box, lines[0].horizontal, lines[1].at)) {
+        lines.shift();
+        lines[0] = withinSide(lines[0], end.box);
+    }
+    return true;
+}
+
+function lastLineThrough(lines, { box }, other) {
+    if ((lines.length === 1) || covers(box, other.box)) {
+        return 0;
+    }
+    const last = lines.length - 1;
+    let end = endOfLine(lines[last], other, lines[last - 1].at) ?? cornerOf(lines[last - 1], lines[last]);
+    for (let i = last; i > 0; i--) {
+        const start = cornerOf(lines[i - 1], lines[i]);
+        if (runsThrough(box, start, end)) {
+            return i;
+        }
+        end = start;
+    }
+    return 0;
+}
+
+function endOfLine(line, { box, port }, next) {
+    const side = port ? null : sideBefore(box, line.horizontal, next);
+    if (!port && !side) {
+        return null;
+    }
+    const at = port ? pointOfPort(box, port) : anchorAtMiddle(box, port, side);
+    return line.horizontal ? { x: at.x, y: line.at } : { x: line.at, y: at.y };
+}
+
+function cornerOf(line, next) {
+    return next.horizontal ? { x: line.at, y: next.at } : { x: next.at, y: line.at };
+}
+
+function runsThrough(box, from, to) {
+    const [enterX, leaveX] = crossing(from.x, to.x - from.x, box.x, box.x + box.w);
+    const [enterY, leaveY] = crossing(from.y, to.y - from.y, box.y, box.y + box.h);
+    return Math.max(enterX, enterY, 0) < Math.min(leaveX, leaveY, 1);
+}
+
+function attachToPort(lines, { box, port }, other) {
+    const anchor = anchorAtMiddle(box, port, port.side);
+    const horizontal = isHorizontal(port.side);
+    const line = { horizontal, at: horizontal ? anchor.y : anchor.x };
+    if (lines[0].horizontal === horizontal) {
+        lines[0] = line;
+    } else {
+        lines.unshift(line);
+    }
+    if ((lines.length === 1) || (roomTo(anchor, lines[1].at) >= ROUTE_LEAST)) {
+        return true;
+    }
+    const outer = stepOut(pastLabel(box, port, anchor), port.side, MARKER_LENGTH);
+    lines[1] = { ...lines[1], at: horizontal ? outer.x : outer.y };
+    return (lines.length > 2) || (!other.port && (withinSide(lines[1], other.box).at === lines[1].at));
+}
+
+function withinSide(line, box) {
+    const { from, to } = spanOf(...acrossOf(line, box));
+    return { ...line, at: clamp(line.at, from, to) };
+}
+
+function sideBefore(box, horizontal, next) {
+    const [low, high] = horizontal ? [box.x, box.x + box.w] : [box.y, box.y + box.h];
+    if (next >= high + ROUTE_LEAST) {
+        return horizontal ? 'right' : 'bottom';
+    }
+    if (next <= low - ROUTE_LEAST) {
+        return horizontal ? 'left' : 'top';
+    }
+    return null;
+}
+
+function roomTo(anchor, next) {
+    return ahead(anchor.side, anchor, isHorizontal(anchor.side) ? { x: next, y: anchor.y } : { x: anchor.x, y: next });
+}
+
+function pointsOfLines(lines, source, target) {
+    const last = lines.length - 1;
+    const ends = last === 0
+        ? facingEnds(lines[0], source, target)
+        : { start: endOnLine(source, lines[0], lines[1].at), end: endOnLine(target, lines[last], lines[last - 1].at) };
+    return ends ? checkedRoute([positionOf(ends.start), ...lines.slice(1).map((line, i) => cornerOf(lines[i], line)), positionOf(ends.end)]) : null;
+}
+
+function facingEnds(line, source, target) {
+    const from = frameOf(source.box, source.port);
+    const to = frameOf(target.box, target.port);
+    const [after, before] = line.horizontal
+        ? [to.x - (from.x + from.w) > ROUTE_SLACK, from.x - (to.x + to.w) > ROUTE_SLACK]
+        : [to.y - (from.y + from.h) > ROUTE_SLACK, from.y - (to.y + to.h) > ROUTE_SLACK];
+    const side = line.horizontal ? (after ? 'right' : 'left') : (after ? 'bottom' : 'top');
+    const opposite = OPPOSITE_SIDES[side];
+    if ((after === before) || (source.port && (source.port.side !== side)) || (target.port && (target.port.side !== opposite))) {
+        return null;
+    }
+    const start = anchorAlong(source.box, source.port, side, line.at);
+    const end = anchorAlong(target.box, target.port, opposite, line.at);
+    return pastLabels(source.box, source.port, target.box, target.port, 'orthogonal', start, end, passesLabels(source.box, source.port, target.box, target.port, start, end));
+}
+
+function endOnLine({ box, port }, line, next) {
+    const anchor = anchorAlong(box, port, port?.side ?? sideBefore(box, line.horizontal, next), line.at);
+    const past = pastLabel(box, port, anchor);
+    return roomTo(past, next) >= ROUTE_LEAST ? past : anchor;
+}
+
+function fitBends(points, source, target, shift) {
+    const bends = points.slice(1, -1).map(({ x, y }) => ({ x: x + shift.x, y: y + shift.y }));
+    let count;
+    do {
+        count = bends.length;
+        uncoverBends(bends, source, target);
+        bends.reverse();
+        uncoverBends(bends, target, source);
+        bends.reverse();
+    } while (count !== bends.length);
+    return count === 0 ? null : checkedRoute([aimAt(source, bends[0]), ...bends, aimAt(target, bends[count - 1])]);
+}
+
+function uncoverBends(bends, end, other) {
+    if ((bends.length > 0) && !covers(end.box, other.box)) {
+        bends.splice(0, lastBendThrough(bends, end.box, aimAt(other, bends[bends.length - 1])));
+    }
+    while ((bends.length > 0) && (distanceBetween(aimAt(end, bends[0]), bends[0]) < ROUTE_LEAST)) {
+        bends.shift();
+    }
+}
+
+function lastBendThrough(bends, box, last) {
+    let end = last;
+    for (let i = bends.length; i > 0; i--) {
+        const start = bends[i - 1];
+        if (runsThrough(box, start, end)) {
+            return i;
+        }
+        end = start;
+    }
+    return 0;
+}
+
+function aimAt({ box, port }, toward) {
+    const from = positionOf(anchorToward(box, port, toward));
+    const dx = toward.x - from.x;
+    const dy = toward.y - from.y;
+    const exit = exitOf(box, port, from, dx, dy);
+    return (1 - exit) * Math.sqrt((dx * dx) + (dy * dy)) < MARKER_LENGTH ? from : { x: from.x + (dx * exit), y: from.y + (dy * exit) };
+}
+
+export function segmentsOfRoute(points) {
+    const lines = mergeLines(linesOf(points));
+    const corners = [points[0], ...lines.slice(1).map((line, i) => cornerOf(lines[i], line)), points[points.length - 1]];
+    return lines.map((line, i) => ({ ...line, from: corners[i], to: corners[i + 1] }));
+}
+
+export function moveSegment(points, index, at, source, target, stub) {
+    const lines = mergeLines(linesOf(points));
+    const last = lines.length - 1;
+    const moved = { ...lines[index], at };
+    const leavesSource = (index === 0) && !slidesTo(source, moved);
+    const leavesTarget = (index === last) && !slidesTo(target, moved);
+    if (!leavesSource && !leavesTarget) {
+        return settleLines(mergeLines(lines.map((line, i) => (i === index ? moved : line))), source, target);
+    }
+    const facing = last === 0 ? facingEnds(lines[0], source, target) : null;
+    if ((last === 0) && !facing) {
+        return null;
+    }
+    const share = leavesSource && leavesTarget ? 3 : 2;
+    const step = (anchor, room) => {
+        const out = stepOut(anchor, anchor.side, Math.max(Math.min(stub, room / share), MARKER_LENGTH));
+        return [lines[index], { horizontal: !moved.horizontal, at: moved.horizontal ? out.x : out.y }];
+    };
+    const reach = (end, side, next) => {
+        const anchor = facing ? facing[side] : endOnLine(end, lines[index], lines[next].at);
+        return step(anchor, facing ? ahead(facing.start.side, facing.start, facing.end) : roomTo(anchor, lines[next].at));
+    };
+    const head = leavesSource ? reach(source, 'start', 1) : lines.slice(0, index);
+    const tail = leavesTarget ? reach(target, 'end', last - 1).reverse() : lines.slice(index + 1);
+    return settleLines(mergeLines([...head, moved, ...tail]), source, target);
+}
+
+function slidesTo({ box, port }, line) {
+    return port ? Math.abs(line.at - acrossOf(line, pointOfPort(box, port))[0]) <= ROUTE_SLACK : withinSide(line, box).at === line.at;
+}
+
+export function moveBend(points, index, added, at, source, target) {
+    const next = [...points.slice(0, added ? index + 1 : index), ...(at ? [at] : []), ...points.slice(index + 1)];
+    return fitRoute(next, source, target, 'straight');
+}
+
+export function besideBend(points, index, added, source, target) {
+    const last = points.length - 1;
+    const pointAt = (i) => (i === 0 ? referenceOf(source.box, source.port) : (i === last ? referenceOf(target.box, target.port) : points[i]));
+    return [pointAt(added ? index : index - 1), pointAt(index + 1)];
+}
+
+function snapValue(values, value, tolerance) {
+    const near = values.filter((x) => Math.abs((x ?? NaN) - value) <= tolerance).sort((a, b) => Math.abs(a - value) - Math.abs(b - value));
+    return near.length > 0 ? near[0] : null;
+}
+
+function roundPlace(value) {
+    return Math.round(value * 100) / 100;
+}
+
+function sameRoute(a, b) {
+    return (a.length === b.length) && a.every((point, i) => distanceBetween(point, b[i]) <= ROUTE_SLACK);
+}
+
+export function cornersOf(path) {
+    const points = [];
+    for (const part of (path ?? '').match(/[MLQ][^MLQ]*/g) ?? []) {
+        if (part.startsWith('Q')) {
+            points.pop();
+        }
+        points.push(routePoints(part)[0]);
+    }
+    return points;
+}
+
+export function handlePlace(from, to, margin, zones) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const least = margin / Math.sqrt((dx * dx) + (dy * dy));
+    const covered = zones.map((zone) => {
+        const [enterX, leaveX] = crossing(from.x, dx, zone.left, zone.right);
+        const [enterY, leaveY] = crossing(from.y, dy, zone.top, zone.bottom);
+        return [Math.max(enterX, enterY), Math.min(leaveX, leaveY)];
+    }).filter(([enter, leave]) => enter < leave);
+    const place = [0.5, ...covered.flat()]
+        .filter((t) => (t >= least) && (t <= 1 - least) && !covered.some(([enter, leave]) => (t > enter) && (t < leave)))
+        .sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))[0];
+    return place === undefined ? null : { x: from.x + (dx * place), y: from.y + (dy * place) };
 }
 
 export function formatNumber(value) {
@@ -1521,6 +2421,12 @@ function panAims() {
     return { x: { ready: false, from: null }, y: { ready: false, from: null } };
 }
 
+export function startLongPress(press, run) {
+    press.timer = setTimeout(() => {
+        press.timer = setTimeout(run, LATE_MOVE_WAIT);
+    }, LONG_PRESS_DELAY - LATE_MOVE_WAIT);
+}
+
 export function gridTile(style, spacing, zoom, interval, majorWidth) {
     const count = interval > 0 ? interval : 1;
     const size = spacing * count;
@@ -1772,6 +2678,13 @@ export function checkConnection(table, schema, sourceEnd, targetEnd, linkTypeNam
         return 'cycle';
     }
     return null;
+}
+
+export function linkBetween(table, from, end, linkType) {
+    if (findPort(table.boxes.get(from.element), from.port)?.direction !== 'in') {
+        return { source: from, target: end, linkType };
+    }
+    return { source: end, target: from, linkType: findPort(table.boxes.get(end.element), end.port)?.linkType ?? linkType };
 }
 
 export function canNest(schema, typeName, parent) {
@@ -2225,7 +3138,8 @@ function shapeElement(type, bounds, attributes) {
         default:
             break;
     }
-    return svg('rect', { ...attributes, x, y, width: w, height: h });
+    const radius = limitRadius(type?.radius, w, h);
+    return svg('rect', { ...attributes, x, y, width: w, height: h, ...(radius > 0 ? { rx: radius } : {}) });
 }
 
 export function linePoints(points, form) {
@@ -3331,16 +4245,21 @@ class DiagramController {
         this.pan = null;
         this.press = null;
         this.drag = null;
+        this.linking = null;
         this.nudge = null;
         this.hover = null;
         this.picker = null;
         this.marks = [];
         this.selection = new Set();
         this.marked = new Map();
-        this.drawnObserver = new MutationObserver(() => this.markSelection());
+        this.drawnObserver = new MutationObserver(() => {
+            this.markSelection();
+            this.refreshRouteHandles();
+        });
         this.watchingDrawn = false;
         this.commits = Promise.resolve();
         this.pending = [];
+        this.grasp = NO_GRASP;
         this.rejections = 0;
         this.sentSelection = null;
         this.selectionSends = 0;
@@ -3415,6 +4334,7 @@ class DiagramController {
             if (e.pointerType !== 'touch') {
                 this.lastPointer = null;
                 this.clearHover();
+                this.aimLinking(e);
             }
         });
         this.listen(root, 'keydown', (e) => this.onKeyDown(e));
@@ -3437,8 +4357,12 @@ class DiagramController {
             if (this.nudge?.live) {
                 this.placeMoved(this.nudge);
             }
+            if (this.drag) {
+                this.requestFrame();
+            }
             this.barBounds = undefined;
             this.markSelection();
+            this.refreshRouteHandles();
             this.placeSelectionBar();
         });
         this.versionObserver.observe(root, { attributes: true, attributeFilter: ['data-version'] });
@@ -3530,6 +4454,10 @@ class DiagramController {
         if (this.panTool()) {
             this.clearHover();
         }
+        if (!this.connectTool()) {
+            this.endLinking();
+        }
+        this.refreshDrag();
         this.applyOptionClasses();
         this.gridKey = '';
         this.updateGrid();
@@ -3584,6 +4512,7 @@ class DiagramController {
         };
         this.wantedIcons = new Set();
         this.findEdges();
+        this.refreshDrag();
         this.refreshMinimaps();
         this.labels?.checkAll();
     }
@@ -3650,6 +4579,7 @@ class DiagramController {
     setTable(table, replaced) {
         if (replaced) {
             this.cancelDrag(true);
+            this.endLinking();
             this.cancelNudge();
             this.loseExternal();
             this.closePicker();
@@ -3690,6 +4620,7 @@ class DiagramController {
                 this.rebaseDrag(drag);
             }
         }
+        this.refreshDrag();
         const nudge = this.nudge;
         if (nudge) {
             if (this.dragLost(nudge)) {
@@ -3769,7 +4700,7 @@ class DiagramController {
         this.placeEditor();
         this.placeSelectionBar();
         this.refreshMinimaps();
-        if (this.drag) {
+        if (this.drag || this.linking) {
             this.requestFrame();
         }
     }
@@ -3843,7 +4774,25 @@ class DiagramController {
         path.setAttribute('d', pagePath(this.pageExtent, page, this.visibleArea(), this.view.zoom, period));
     }
 
-    notifyViewport() {
+    tellGrasp(released) {
+        const holders = [...this.pending, this.nudge, this.editor, this.drag, released];
+        const moved = holders.flatMap((holder) => holder?.moved ?? []);
+        const held = holders.flatMap((holder) => holder?.held ?? []);
+        const grasp = JSON.stringify([moved, held]);
+        if (grasp !== this.grasp) {
+            this.grasp = grasp;
+            this.dotnet?.invokeMethodAsync('OnGraspChanged', moved, held).catch(() => { });
+        }
+    }
+
+    releaseGrasp() {
+        if (this.grasp !== NO_GRASP) {
+            this.tellGrasp();
+        }
+    }
+
+    notifyViewport(released) {
+        this.tellGrasp(released);
         const { x, y, zoom } = this.view;
         this.dotnet?.invokeMethodAsync('OnViewportChanged', zoom, x, y, this.size.width, this.size.height).catch(() => { });
     }
@@ -3897,7 +4846,7 @@ class DiagramController {
         const delta = wheelDelta(event, this.size.height);
         if (action === 'zoom') {
             this.zoomBy(Math.exp(-delta.y * WHEEL_ZOOM_RATE), this.point(event));
-            if (this.drag || this.press || this.pan || this.external) {
+            if (this.drag || this.press || this.pan || this.external || this.linking) {
                 this.foldGesture(false);
             }
         } else {
@@ -3953,10 +4902,17 @@ class DiagramController {
         this.settleTimer = setTimeout(() => this.settle(), SETTLE_DELAY);
     }
 
-    settle() {
+    settle(released) {
         clearTimeout(this.settleTimer);
+        this.settleTimer = 0;
         this.foldGesture();
-        this.notifyViewport();
+        this.notifyViewport(released);
+    }
+
+    flushSettle(released) {
+        if (this.settleTimer !== 0) {
+            this.settle(released);
+        }
     }
 
     hit(event) {
@@ -4005,6 +4961,10 @@ class DiagramController {
             if (end) {
                 return { kind: 'end', id: end.getAttribute('data-id'), side: end.getAttribute('data-end') };
             }
+            const route = target.closest('[data-route]');
+            if (route) {
+                return { kind: 'element', id: route.getAttribute('data-id'), box: false, route: { part: route.getAttribute('data-route'), index: Number(route.getAttribute('data-index')) } };
+            }
             const arrow = target.closest('[data-arrow]');
             if (arrow) {
                 return { kind: 'arrow', id: arrow.getAttribute('data-id'), side: arrow.getAttribute('data-arrow') };
@@ -4016,7 +4976,7 @@ class DiagramController {
             const box = this.table.boxes.get(id);
             const definition = findPort(box, port.getAttribute('data-port'));
             const full = ((definition?.max ?? null) !== null) && (linksAt(this.table, id, definition.id, null) >= definition.max);
-            if (box?.connectable && definition && (definition.direction !== 'in') && !full) {
+            if (box?.connectable && definition && !full) {
                 return { kind: 'port', id, port: definition.id };
             }
         }
@@ -4088,12 +5048,15 @@ class DiagramController {
         };
         if (this.press.touch) {
             const press = this.press;
-            press.timer = setTimeout(() => this.longPress(press), LONG_PRESS_DELAY);
+            startLongPress(press, () => this.longPress(press));
         }
     }
 
     onPointerMove(event) {
         this.lastPointer = this.point(event);
+        if (event.pointerType !== 'touch') {
+            this.aimLinking(event);
+        }
         if (this.touches.has(event.pointerId)) {
             this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
             if (this.pinch) {
@@ -4137,9 +5100,9 @@ class DiagramController {
                 this.startPan(event);
                 return;
             }
-            if (!press.touch && (press.hit.kind === 'background') && (this.options.backgroundDrag !== 'boxSelect')) {
+            if (!press.touch && (press.hit.kind === 'background') && (this.linking || (this.options.backgroundDrag !== 'boxSelect'))) {
                 this.press = null;
-                if ((this.options.backgroundDrag === 'pan') && this.startPan(event, press)) {
+                if ((this.options.backgroundDrag !== 'none') && this.startPan(event, press)) {
                     this.panTo(event);
                 }
                 return;
@@ -4447,7 +5410,7 @@ class DiagramController {
             }
             const known = this.marked.get(id);
             const element = known?.isConnected ? known : this.element(id);
-            const points = routePoints(element?.querySelector('.mussel-diagram-link-line')?.getAttribute('d'));
+            const points = routePoints(element?.querySelector('.mussel-diagram-link-hit')?.getAttribute('d'));
             if (points.length > 0) {
                 for (const point of points) {
                     include(point.x, point.y, 0, 0);
@@ -4505,7 +5468,7 @@ class DiagramController {
             return;
         }
         const ready = (bar.width > 0) && (bar.height > 0) && (Number(bar.element.getAttribute('data-selection')) >= this.selectionMark);
-        const idle = !this.drag && !this.nudge && !this.editor && !this.picker && !this.external;
+        const idle = !this.drag && !this.linking && !this.nudge && !this.editor && !this.picker && !this.external;
         const bounds = ready && idle && (this.selection.size > 0) ? this.selectionBounds() : null;
         const rect = bounds ? screenRect(bounds, this.view, this.gesture) : null;
         const shown = Boolean(rect) && (clipRect(rect, this.size) !== null);
@@ -4541,6 +5504,14 @@ class DiagramController {
             return;
         }
         if (this.panTool()) {
+            return;
+        }
+        if (this.linking) {
+            this.clickLinking(press);
+            return;
+        }
+        if (this.connectTool() && this.options.connectEnabled && ((hit.kind === 'port') || ((hit.kind === 'element') && hit.box))) {
+            this.startLinking(press);
             return;
         }
         if ((hit.kind === 'port') || (hit.kind === 'arrow')) {
@@ -4683,14 +5654,9 @@ class DiagramController {
         }
         const pad = SELECTION_PADDING / zoom;
         const frames = [];
-        const handles = [];
         for (const id of this.selection) {
             const box = this.table.boxes.get(id);
             if (!box) {
-                const link = this.table.links.get(id);
-                if (link && !drag && !nudge && link.connectable && this.options.connectEnabled && !this.panTool()) {
-                    handles.push(...this.endHandles(link));
-                }
                 continue;
             }
             const overlay = box.kind === 'overlay';
@@ -4702,9 +5668,6 @@ class DiagramController {
                 width: box.w + (pad * 2),
                 height: box.h + (pad * 2),
             }));
-            if (!drag && !nudge && box.resizable && this.options.resizeEnabled && !this.panTool()) {
-                handles.push(...this.resizeHandles(box));
-            }
         }
         if (shifted && !shifted.live) {
             const { bounds } = shifted;
@@ -4712,11 +5675,34 @@ class DiagramController {
             frames.push(shifted.frame);
         }
         this.layers.selection.replaceChildren(...frames);
-        this.layers.handles.replaceChildren(...handles);
+        this.drawHandles();
         this.drawArrows();
         this.barBounds = undefined;
         this.placeSelectionBar();
         this.refreshMinimaps();
+    }
+
+    drawHandles() {
+        const handles = [];
+        if (!this.drag && !this.nudge && !this.panTool()) {
+            handles.push(...this.routeHandles());
+            for (const id of this.selection) {
+                const box = this.table.boxes.get(id);
+                const link = this.table.links.get(id);
+                if (box?.resizable && this.options.resizeEnabled) {
+                    handles.push(...this.resizeHandles(box));
+                } else if (link?.connectable && this.options.connectEnabled) {
+                    handles.push(...this.endHandles(link));
+                }
+            }
+        }
+        this.layers.handles.replaceChildren(...handles);
+    }
+
+    refreshRouteHandles() {
+        if ((this.selection.size === 1) && this.table.links.has([...this.selection][0])) {
+            this.drawHandles();
+        }
     }
 
     drawArrows() {
@@ -4746,7 +5732,7 @@ class DiagramController {
         if (!source || !target || (!link.sourceBand && !source.connectable) || (!link.targetBand && !target.connectable)) {
             return [];
         }
-        const points = routeLink(link, source, target, this.options.gridSize, this.treeFlow(link));
+        const points = link.route ? pointsFrom(link.route) : this.automaticRoute(link, source, target);
         const radius = HANDLE_SIZE / 2 / this.view.zoom;
         return [['source', points[0], link.sourceBand], ['target', points[points.length - 1], link.targetBand]].filter(([, , band]) => !band).map(([side, point]) => svg('circle', {
             class: 'mussel-diagram-handle mussel-diagram-end-handle',
@@ -4756,6 +5742,84 @@ class DiagramController {
             cy: point.y,
             r: radius,
         }));
+    }
+
+    editableRoute() {
+        const [id] = this.selection;
+        const link = this.table.links.get(id);
+        if ((this.selection.size !== 1) || !link?.movable || !this.options.moveEnabled || (link.form === 'curved') || link.sourceBand || link.targetBand) {
+            return null;
+        }
+        const [source, target] = [this.table.boxes.get(link.source), this.table.boxes.get(link.target)];
+        const element = this.marked.get(id);
+        if (!source || !target || source.folded || target.folded || !element?.isConnected) {
+            return null;
+        }
+        const points = link.route ? pointsFrom(link.route) : cornersOf(element.querySelector(':scope > .mussel-diagram-link-hit')?.getAttribute('d'));
+        return (points.length >= 2) && (points.length <= ROUTE_LIMIT)
+            ? { link, points, element, source: { box: source, port: findPort(source, link.sourcePort), former: source }, target: { box: target, port: findPort(target, link.targetPort), former: target } }
+            : null;
+    }
+
+    routeHandles() {
+        const route = this.editableRoute();
+        if (!route) {
+            return [];
+        }
+        const { link, points, element, source, target } = route;
+        const zoom = this.view.zoom;
+        const zones = this.labelZones(link.id, element);
+        const handles = [];
+        const add = (part, index, name, at, w, h) => handles.push(svg('rect', {
+            class: `mussel-diagram-handle mussel-diagram-route-${name}`,
+            'data-id': link.id,
+            'data-route': part,
+            'data-index': index,
+            x: at.x - (w / 2),
+            y: at.y - (h / 2),
+            width: w,
+            height: h,
+        }));
+        const addBetween = (part, index, name, from, to, w, h) => {
+            const [padX, padY] = [(w / 2) + (SEGMENT_GAP / zoom), (h / 2) + (SEGMENT_GAP / zoom)];
+            const at = handlePlace(from, to, SEGMENT_MARGIN / zoom, zones.map((zone) => ({ left: zone.left - padX, top: zone.top - padY, right: zone.right + padX, bottom: zone.bottom + padY })));
+            if (at) {
+                add(part, index, name, at, w, h);
+            }
+        };
+        const [length, width, size] = [SEGMENT_LENGTH / zoom, SEGMENT_WIDTH / zoom, HANDLE_SIZE / zoom];
+        if (link.form === 'straight') {
+            points.slice(1).forEach((to, i) => addBetween('add', i, 'add', points[i], to, width, width));
+            points.slice(1, -1).forEach((at, i) => add('bend', i + 1, 'bend', at, size, size));
+        } else {
+            segmentsOfRoute(points).forEach(({ horizontal, at, from, to }, i) => {
+                if (moveSegment(points, i, at, source, target, link.stub)) {
+                    addBetween('segment', i, horizontal ? 'horizontal' : 'vertical', from, to, horizontal ? length : width, horizontal ? width : length);
+                }
+            });
+        }
+        return handles;
+    }
+
+    labelZones(id, element) {
+        const zones = [];
+        const add = (left, top, w, h) => zones.push({ left, top, right: left + w, bottom: top + h });
+        for (const group of element.querySelectorAll(':scope > .mussel-diagram-link-label')) {
+            const box = group.musselBox;
+            if (box) {
+                const at = translateOf(group.getAttribute('transform'));
+                const offset = translateOf(group.querySelector(':scope > .mussel-diagram-link-label-body')?.getAttribute('transform'));
+                add(at.x + offset.x - (box.w / 2), at.y + offset.y - (box.h / 2), box.w, box.h);
+            }
+        }
+        const badges = this.badgeSet(id);
+        for (const badge of badges?.querySelectorAll(':scope > .mussel-diagram-badge') ?? []) {
+            const at = translateOf(badges.getAttribute('transform'));
+            const offset = translateOf(badge.getAttribute('transform'));
+            const width = Number(badge.querySelector(':scope > .mussel-diagram-badge-frame')?.getAttribute('width')) || BADGE_SIZE;
+            add(at.x + offset.x, at.y + offset.y - (BADGE_SIZE / 2), width, BADGE_SIZE);
+        }
+        return zones;
     }
 
     arrowElements() {
@@ -4813,33 +5877,47 @@ class DiagramController {
     }
 
     updateHover(event) {
-        if (!this.options.connectEnabled || this.waiting || this.panTool()) {
+        if (!this.options.connectEnabled || this.waiting || this.linking || this.panTool()) {
             this.clearHover();
             return;
         }
         const world = this.toWorld(this.point(event));
         const current = this.hover ? this.table.boxes.get(this.hover.id) : null;
-        if (current) {
-            const margin = (ARROW_OFFSET + (ARROW_SIZE * 2)) / this.view.zoom;
-            if (contains({ x: current.x - margin, y: current.y - margin, w: current.w + (margin * 2), h: current.h + (margin * 2) }, world)) {
-                return;
+        const margin = (ARROW_OFFSET + (ARROW_SIZE * 2)) / this.view.zoom;
+        const near = current && contains({ x: current.x - margin, y: current.y - margin, w: current.w + (margin * 2), h: current.h + (margin * 2) }, world);
+        const box = near ? this.innerBoxAt(current, event.target, world) : this.hitBoxAt(world, (b) => b.whole && b.connectable);
+        if (near && this.hover.shown) {
+            this.aimHover(box?.id);
+        } else if (box || !near) {
+            this.clearHover();
+            if (box) {
+                this.hover = { id: box.id, shown: false, timer: setTimeout(() => this.showArrows(box.id), ARROW_DELAY) };
             }
-        }
-        const box = this.hitBoxAt(world, (b) => b.whole && b.connectable);
-        if (box?.id === this.hover?.id) {
-            return;
-        }
-        this.clearHover();
-        if (box) {
-            this.hover = { id: box.id, shown: false, timer: setTimeout(() => this.showArrows(), ARROW_DELAY) };
         }
     }
 
-    showArrows() {
-        if (!this.hover || this.drag || this.nudge || this.press) {
+    innerBoxAt(outer, target, world) {
+        if ((outer.kind === 'node') || this.layers.arrows.contains(target)) {
+            return null;
+        }
+        const box = this.hitBoxAt(world, (b) => b.whole && b.connectable);
+        return box && this.table.ancestors(box.id).includes(outer.id) ? box : null;
+    }
+
+    aimHover(id) {
+        if (id !== this.hover.next) {
+            clearTimeout(this.hover.timer);
+            this.hover.next = id;
+            this.hover.timer = id ? setTimeout(() => this.showArrows(id), ARROW_SWITCH_DELAY) : 0;
+        }
+    }
+
+    showArrows(id) {
+        if (this.drag || this.nudge || this.press) {
+            this.clearHover();
             return;
         }
-        this.hover.shown = true;
+        this.hover = { id, shown: true, timer: 0 };
         this.drawArrows();
     }
 
@@ -4892,6 +5970,40 @@ class DiagramController {
         return { x: aimAxis(aims.x, speed.x, point.x, threshold), y: aimAxis(aims.y, speed.y, point.y, threshold) };
     }
 
+    beginDrag(drag) {
+        this.endLinking();
+        this.drag = drag;
+        this.watchDrawn(drag);
+    }
+
+    watchDrawn(state) {
+        state.watcher = new MutationObserver(() => this.followDrawn(state));
+        state.watcher.observe(this.canvas, { childList: true, subtree: true });
+    }
+
+    followDrawn(state) {
+        if (state === this.external) {
+            if (state.inside) {
+                this.updateExternal();
+            }
+            return;
+        }
+        if (state.links) {
+            this.collectMoved(state);
+        }
+        if (state === this.nudge) {
+            this.showNudge(state);
+            return;
+        }
+        if (state.targets) {
+            this.revealPorts(state);
+        }
+        if (state.kind === 'move') {
+            this.markTarget(state);
+        }
+        this.requestFrame();
+    }
+
     startDrag(press) {
         const hit = press.hit;
         const editing = hit.kind !== 'background';
@@ -4904,7 +6016,7 @@ class DiagramController {
                 if (hit.box && this.connectTool()) {
                     started = this.startConnectFrom(press);
                 } else {
-                    started = hit.box ? this.startMove(press) : (Boolean(hit.label) && this.startLabelMove(press));
+                    started = hit.box ? this.startMove(press) : (hit.route ? this.startRoute(press) : (Boolean(hit.label) && this.startLabelMove(press)));
                 }
                 break;
             case 'handle':
@@ -4932,7 +6044,7 @@ class DiagramController {
             this.drag.threshold = press.threshold;
             this.drag.aims = panAims();
             this.aimPan(this.drag.aims, press.point, press.threshold);
-            this.drag.cursor = this.drag.copy ? 'mussel-diagram-copying' : ({ move: 'mussel-diagram-dragging', label: 'mussel-diagram-dragging', resize: `mussel-diagram-resizing-${this.drag.handle}`, select: 'mussel-diagram-selecting' }[this.drag.kind] ?? null);
+            this.drag.cursor = this.drag.copy ? 'mussel-diagram-copying' : ({ move: 'mussel-diagram-dragging', label: 'mussel-diagram-dragging', route: this.drag.segment ? `mussel-diagram-resizing-${this.drag.segment.horizontal ? 'n' : 'e'}` : 'mussel-diagram-dragging', resize: `mussel-diagram-resizing-${this.drag.handle}`, select: 'mussel-diagram-selecting' }[this.drag.kind] ?? null);
             if (this.drag.cursor) {
                 this.root.classList.add(this.drag.cursor);
             }
@@ -4945,14 +6057,15 @@ class DiagramController {
     renderDrag() {
         const drag = this.drag;
         if (!drag) {
+            this.renderLinking();
             return;
         }
         const speed = this.aimPan(drag.aims, drag.point, drag.threshold);
         if ((speed.x !== 0) || (speed.y !== 0)) {
             this.view = { ...this.view, x: this.view.x - speed.x, y: this.view.y - speed.y };
-            drag.panned = true;
             this.applyView();
             this.requestFrame();
+            this.scheduleSettle();
         }
         drag.world = this.toWorld(drag.point);
         switch (drag.kind) {
@@ -4961,6 +6074,9 @@ class DiagramController {
                 break;
             case 'label':
                 this.updateLabelMove(drag);
+                break;
+            case 'route':
+                this.updateRoute(drag);
                 break;
             case 'resize':
                 this.updateResize(drag);
@@ -4989,7 +6105,11 @@ class DiagramController {
                 this.updateMove(drag);
                 break;
             case 'label':
+                drag.points = this.labelLine(drag.link) ?? drag.points;
                 this.updateLabelMove(drag);
+                break;
+            case 'route':
+                this.updateRoute(drag);
                 break;
             case 'resize':
                 this.updateResize(drag);
@@ -5002,6 +6122,7 @@ class DiagramController {
                 break;
         }
         this.endDragState(drag);
+        this.flushSettle(drag);
         this.clearMarks();
         this.layers.guides.replaceChildren();
         this.layers.candidates.replaceChildren();
@@ -5012,6 +6133,9 @@ class DiagramController {
                 break;
             case 'label':
                 this.finishLabelMove(drag);
+                break;
+            case 'route':
+                this.finishRoute(drag);
                 break;
             case 'resize':
                 this.finishResize(drag);
@@ -5045,6 +6169,7 @@ class DiagramController {
             this.restoreDrag(drag);
         }
         this.endDragState(drag);
+        this.flushSettle();
         this.clearMarks();
         this.layers.guides.replaceChildren();
         this.layers.candidates.replaceChildren();
@@ -5059,13 +6184,9 @@ class DiagramController {
             this.root.classList.remove(drag.cursor);
         }
         this.setNotAllowed(false);
-        for (const element of drag.revealed ?? []) {
-            element.removeAttribute('data-revealed');
-        }
+        drag.watcher.disconnect();
+        this.concealPorts(drag);
         drag.reconnecting?.removeAttribute('data-reconnecting');
-        if (drag.panned) {
-            this.notifyViewport();
-        }
     }
 
     save(saved, element, attribute) {
@@ -5172,12 +6293,13 @@ class DiagramController {
         if (!basis) {
             return false;
         }
-        this.drag = {
+        this.beginDrag({
             kind: 'move',
             copy,
             roots,
             moving,
             live,
+            moved: live ? roots : [],
             links,
             pressed: press.hit.id,
             ...basis,
@@ -5191,9 +6313,16 @@ class DiagramController {
             badgeSets: new Map(),
             paths: new Map(),
             target: undefined,
-        };
-        this.collectMoved(this.drag);
+        });
+        this.takeMoved(this.drag);
         return true;
+    }
+
+    takeMoved(state) {
+        this.collectMoved(state);
+        if ((state.elements.size < state.moving.size) || [...state.paths.values()].some((paths) => !paths.hit)) {
+            this.tellGrasp();
+        }
     }
 
     collectMoved(state) {
@@ -5342,8 +6471,7 @@ class DiagramController {
             drag.treeReason = this.treeReason(drag, box);
             drag.target = undefined;
             drag.nestBlocked = false;
-            this.clearMarks();
-            this.mark(this.element(box.id), drag.treeReason ? 'data-not-allowed' : 'data-drop-target');
+            this.markTarget(drag);
             this.setNotAllowed(Boolean(drag.treeReason));
             if (drag.treeReason) {
                 this.showReason(this.reasonText(drag.treeReason), drag.point, true);
@@ -5367,7 +6495,7 @@ class DiagramController {
             if (box) {
                 const moved = { ...box, x: box.x + drag.dx, y: box.y + drag.dy };
                 const port = findPort(target, link.sourcePort) ? link.sourcePort : null;
-                const points = routeLink({ ...link, source: target.id, sourcePort: port }, target, moved, this.options.gridSize, flow);
+                const points = routeLink({ ...link, source: target.id, sourcePort: port, lane: null, loop: null }, target, moved, this.options.gridSize, flow);
                 lines.push(svg('path', { class: 'mussel-diagram-tree-preview', d: toPath(points, link.form, 0, 0, link.radius) }));
             }
         }
@@ -5488,8 +6616,7 @@ class DiagramController {
             }
             if (drag.target !== drag.attach.group) {
                 drag.target = drag.attach.group;
-                this.clearMarks();
-                this.mark(this.element(drag.target), 'data-drop-target');
+                this.markTarget(drag);
             }
             drag.attachMarked = true;
             return;
@@ -5519,9 +6646,14 @@ class DiagramController {
             return;
         }
         drag.target = target;
+        this.markTarget(drag);
+    }
+
+    markTarget(drag) {
         this.clearMarks();
-        if ((target !== null) && (target !== drag.parent)) {
-            this.mark(this.element(target), 'data-drop-target');
+        const target = drag.treeTarget ?? drag.target ?? null;
+        if ((target !== null) && (drag.treeTarget || drag.attach || (target !== drag.parent))) {
+            this.mark(this.element(target), drag.treeTarget && drag.treeReason ? 'data-not-allowed' : 'data-drop-target');
         }
     }
 
@@ -5540,11 +6672,12 @@ class DiagramController {
         return best;
     }
 
+    movedBox(drag, id) {
+        const box = this.table.boxes.get(id);
+        return box && drag.moving.has(id) ? { ...box, x: box.x + drag.dx, y: box.y + drag.dy } : box;
+    }
+
     placeMoved(drag) {
-        const moved = (id) => {
-            const box = this.table.boxes.get(id);
-            return box && drag.moving.has(id) ? { ...box, x: box.x + drag.dx, y: box.y + drag.dy } : box;
-        };
         for (const [id, element] of drag.elements) {
             const box = this.table.boxes.get(id);
             if (box) {
@@ -5558,15 +6691,44 @@ class DiagramController {
             }
         }
         for (const link of drag.links) {
-            this.drawLink(link, moved(shownSource(link)), moved(shownTarget(link)), drag.paths.get(link.id), drag.written, drag.saved);
+            this.drawLink(link, this.movedBox(drag, shownSource(link)), this.movedBox(drag, shownTarget(link)), drag.paths.get(link.id), drag.written, drag.saved);
         }
     }
 
-    drawLink(link, source, target, paths, written, saved) {
+    drawLink(drawn, source, target, paths, written, saved) {
         if (!source || !target || !paths) {
             return;
         }
-        const points = routeLink(link, source, target, this.options.gridSize, this.treeFlow(link));
+        const link = this.table.links.get(drawn.id) ?? drawn;
+        this.drawRoute(link, this.carried(link, source, target) ?? this.automaticRoute(link, source, target), paths, written, saved);
+    }
+
+    automaticRoute(link, source, target) {
+        return routeLink(link, source, target, this.options.gridSize, this.treeFlow(link));
+    }
+
+    carried(link, source, target, [sourcePort, targetPort] = shownPorts(link, source, target)) {
+        const formerOf = (box, id) => (box.id === id ? this.table.boxes.get(id) : null);
+        return link.route
+            ? fitRoute(pointsFrom(link.route), { box: source, port: sourcePort, former: formerOf(source, shownSource(link)) }, { box: target, port: targetPort, former: formerOf(target, shownTarget(link)) }, link.form)
+            : null;
+    }
+
+    carryRoutes(links, boxOf) {
+        const previous = new Map();
+        for (const { id } of links) {
+            const link = this.table.links.get(id);
+            const [source, target] = link?.route ? [boxOf(shownSource(link)), boxOf(shownTarget(link))] : [];
+            if (source && target) {
+                const points = this.carried(link, source, target);
+                previous.set(id, link);
+                this.table.links.set(id, { ...link, route: points && flatten(points) });
+            }
+        }
+        return previous;
+    }
+
+    drawRoute(link, points, paths, written, saved) {
         if (paths.hit) {
             writeAttribute(written, paths.hit, 'd', toPath(points, link.form, 0, 0, link.radius), saved);
         }
@@ -5627,6 +6789,7 @@ class DiagramController {
             return;
         }
         this.placeMoved(drag);
+        const previousLinks = this.carryRoutes(drag.links, (id) => this.movedBox(drag, id));
         const previous = new Map();
         for (const id of drag.moving) {
             const box = this.table.boxes.get(id);
@@ -5638,10 +6801,10 @@ class DiagramController {
                 this.table.boxes.set(id, { ...box, x: box.x + drag.dx, y: box.y + drag.dy, parent, attachment });
             }
         }
-        if (reparent) {
+        if (reparent || (previousLinks.size > 0)) {
             this.table.index();
         }
-        this.commit(drag, { saved: drag.saved, previous }, call);
+        this.commit(drag, { saved: drag.saved, previous, previousLinks, moved: drag.moved }, call);
     }
 
     finishCopy(drag) {
@@ -5706,12 +6869,14 @@ class DiagramController {
             return false;
         }
         this.clearHover();
+        const live = moving.size <= this.options.livePreviewLimit;
         this.nudge = {
             kind: 'move',
             copy: false,
             roots,
             moving,
-            live: moving.size <= this.options.livePreviewLimit,
+            live,
+            moved: live ? roots : [],
             links: this.table.linksOf(moving),
             first,
             ...basis,
@@ -5730,7 +6895,8 @@ class DiagramController {
             timer: 0,
         };
         this.nudge.shown = elementBounds(this.table, [...this.selection].filter((id) => moving.has(id))) ?? { x: basis.bounds.x, y: basis.bounds.y, width: basis.bounds.w, height: basis.bounds.h };
-        this.collectMoved(this.nudge);
+        this.watchDrawn(this.nudge);
+        this.takeMoved(this.nudge);
         return true;
     }
 
@@ -5783,6 +6949,7 @@ class DiagramController {
             return;
         }
         clearTimeout(nudge.timer);
+        nudge.watcher.disconnect();
         this.nudge = null;
         this.layers.guides.replaceChildren();
         if ((nudge.dx === 0) && (nudge.dy === 0)) {
@@ -5792,6 +6959,7 @@ class DiagramController {
             return;
         }
         this.placeMoved(nudge);
+        const previousLinks = this.carryRoutes(nudge.links, (id) => this.movedBox(nudge, id));
         const previous = new Map();
         for (const id of nudge.moving) {
             const box = this.table.boxes.get(id);
@@ -5801,9 +6969,12 @@ class DiagramController {
                 this.table.boxes.set(id, { ...box, x: box.x + nudge.dx, y: box.y + nudge.dy, attachment });
             }
         }
+        if (previousLinks.size > 0) {
+            this.table.index();
+        }
         const { roots, dx, dy, bounds, attach, startVersion } = nudge;
         const point = { x: ((bounds.x + dx + (bounds.w / 2)) * this.view.zoom) + this.view.x, y: ((bounds.y + dy + (bounds.h / 2)) * this.view.zoom) + this.view.y };
-        this.commit({ point }, { saved: nudge.saved, previous }, (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', roots, dx, dy, false, null, null, startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0, null));
+        this.commit({ point }, { saved: nudge.saved, previous, previousLinks, moved: nudge.moved }, (number) => this.dotnet.invokeMethodAsync('CommitMoveAsync', roots, dx, dy, false, null, null, startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0, null));
         this.drawSelection();
     }
 
@@ -5813,6 +6984,7 @@ class DiagramController {
             return;
         }
         clearTimeout(nudge.timer);
+        nudge.watcher.disconnect();
         this.nudge = null;
         restore(nudge.saved, nudge.written);
         this.settlePending();
@@ -5837,36 +7009,26 @@ class DiagramController {
             return false;
         }
         const attached = (this.table.children.get(box.id) ?? []).filter((id) => this.table.boxes.get(id)?.attachment);
-        const links = this.table.linksOf([box.id, ...attached]);
-        const drag = {
+        const held = [box.id, ...attached];
+        this.beginDrag({
             kind: 'resize',
             id: box.id,
             ...this.resizeBasis(box),
             handle: press.hit.handle,
-            links,
-            attached: new Map(),
+            moving: new Set(attached),
+            held,
+            links: this.table.linksOf(held),
             placed: new Map(),
+            elements: new Map(),
+            badgeSets: new Map(),
             paths: new Map(),
             saved: new Map(),
             written: new Map(),
             startWorld: press.world,
             rect: { x: box.x, y: box.y, w: box.w, h: box.h },
             startVersion: this.table.version,
-        };
-        for (const id of attached) {
-            const element = this.element(id);
-            const set = this.badgeSet(id);
-            for (const target of [element, set]) {
-                if (target) {
-                    this.save(drag.saved, target, 'transform');
-                }
-            }
-            drag.attached.set(id, [element, set]);
-        }
-        for (const link of links) {
-            drag.paths.set(link.id, this.linkPaths(drag.saved, this.element(link.id), this.badgeSet(link.id)));
-        }
-        this.drag = drag;
+        });
+        this.takeMoved(this.drag);
         return true;
     }
 
@@ -5915,7 +7077,7 @@ class DiagramController {
         }
         drag.rect = driving ? aspectResize(drag.box, drag.handle, edges, drag.limits, driving) : limitResize(edges, drag.handle, drag.limits);
         const placed = new Map([[drag.id, { ...drag.box, ...drag.rect }]]);
-        for (const [id, targets] of drag.attached) {
+        for (const id of drag.moving) {
             const child = this.table.boxes.get(id);
             if (!child?.attachment) {
                 continue;
@@ -5923,7 +7085,7 @@ class DiagramController {
             const point = attachmentPoint(drag.rect, child.attachment.side, child.attachment.ratio);
             const moved = { ...child, x: point.x - (child.w / 2), y: point.y - (child.h / 2) };
             placed.set(id, moved);
-            for (const target of targets) {
+            for (const target of [drag.elements.get(id), drag.badgeSets.get(id)]) {
                 if (target) {
                     writeAttribute(drag.written, target, 'transform', `translate(${formatNumber(moved.x)},${formatNumber(moved.y)})`, drag.saved);
                 }
@@ -5942,12 +7104,11 @@ class DiagramController {
         const link = this.table.links.get(press.hit.id);
         const group = press.hit.label;
         const body = group.querySelector(':scope > .mussel-diagram-link-label-body');
-        const hit = this.element(press.hit.id)?.querySelector(':scope > .mussel-diagram-link-hit');
-        if (!this.options.moveEnabled || !link?.labelsMovable || !body || !hit) {
+        if (!this.options.moveEnabled || !link?.movable || !body) {
             return false;
         }
-        const points = linePoints(routePoints(hit.getAttribute('d')), link.form);
-        if (points.length < 2) {
+        const points = this.labelLine(link.id);
+        if (!points) {
             return false;
         }
         if (!this.selection.has(link.id) && this.options.selectionEnabled && link.selectable) {
@@ -5955,9 +7116,10 @@ class DiagramController {
         }
         const at = translateOf(group.getAttribute('transform'));
         const offset = translateOf(body.getAttribute('transform'));
-        this.drag = {
+        this.beginDrag({
             kind: 'label',
             link: link.id,
+            held: [link.id],
             group,
             body,
             points,
@@ -5969,10 +7131,16 @@ class DiagramController {
             saved: new Map(),
             written: new Map(),
             startVersion: this.table.version,
-        };
+        });
         this.save(this.drag.saved, group, 'transform');
         this.save(this.drag.saved, body, 'transform');
         return true;
+    }
+
+    labelLine(id) {
+        const hit = this.element(id)?.querySelector(':scope > .mussel-diagram-link-hit');
+        const points = hit ? linePoints(routePoints(hit.getAttribute('d')), this.table.links.get(id)?.form) : [];
+        return points.length < 2 ? null : points;
     }
 
     updateLabelMove(drag) {
@@ -6005,7 +7173,124 @@ class DiagramController {
             return;
         }
         const { along, x, y } = drag.position;
-        this.commit(drag, { saved: drag.saved, previous: new Map() }, (number) => this.dotnet.invokeMethodAsync('CommitLabelMoveAsync', drag.link, drag.slots, along, x, y, drag.startVersion, this.rejections, this.selectionArgument(), number));
+        this.commit(drag, { saved: drag.saved, previous: new Map(), held: drag.held }, (number) => this.dotnet.invokeMethodAsync('CommitLabelMoveAsync', drag.link, drag.slots, along, x, y, drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    startRoute(press) {
+        const { id, route } = press.hit;
+        const drag = this.routeDrag(id, route);
+        if (!drag) {
+            return false;
+        }
+        drag.startWorld = press.world;
+        drag.start = route.part === 'add' ? press.world : drag.points[route.index];
+        this.beginDrag(drag);
+        this.drawHandles();
+        return true;
+    }
+
+    routeDrag(id, { part, index }) {
+        const route = this.editableRoute();
+        const segment = (route?.link.id === id) && (part === 'segment') ? segmentsOfRoute(route.points)[index] : null;
+        if ((route?.link.id !== id) || ((part === 'segment') && !segment)) {
+            return null;
+        }
+        const saved = new Map();
+        return {
+            ...route,
+            kind: 'route',
+            part,
+            index,
+            segment,
+            route: undefined,
+            paths: this.linkPaths(saved, route.element, this.badgeSet(id)),
+            saved,
+            written: new Map(),
+            startVersion: this.table.version,
+        };
+    }
+
+    updateRoute(drag) {
+        const { link, points, index, source, target } = drag;
+        const dx = drag.world.x - drag.startWorld.x;
+        const dy = drag.world.y - drag.startWorld.y;
+        if (drag.segment) {
+            const at = this.snapSegment(drag, drag.segment.at + (drag.segment.horizontal ? dy : dx));
+            drag.route = moveSegment(points, index, at, source, target, link.stub) ?? drag.route;
+        } else {
+            drag.route = moveBend(points, index, drag.part === 'add', this.snapBend(drag, { x: drag.start.x + dx, y: drag.start.y + dy }), source, target);
+        }
+        if (drag.route !== undefined) {
+            this.drawRoute(link, drag.route ?? this.automaticRoute(link, source.box, target.box), drag.paths, drag.written, drag.saved);
+        }
+    }
+
+    snapSegment(drag, value) {
+        if (drag.alt) {
+            return roundPlace(value);
+        }
+        const { points, index, segment, source, target } = drag;
+        const lines = segmentsOfRoute(points);
+        const isTied = ((index === 0) && source.port) || ((index === lines.length - 1) && target.port);
+        const near = snapValue([lines[index - 2]?.at, lines[index + 2]?.at, isTied ? segment.at : undefined], value, ROUTE_TOLERANCE / this.view.zoom);
+        if (near !== null) {
+            return near;
+        }
+        const ends = [source, target].map(({ box, port }) => referenceOf(box, port)).map((at) => (segment.horizontal ? at.y : at.x));
+        return this.snapPlace(ends, value);
+    }
+
+    snapBend(drag, at) {
+        if (drag.alt) {
+            return { x: roundPlace(at.x), y: roundPlace(at.y) };
+        }
+        const beside = besideBend(drag.points, drag.index, drag.part === 'add', drag.source, drag.target);
+        const snapped = { x: this.snapPlace(beside.map((point) => point.x), at.x), y: this.snapPlace(beside.map((point) => point.y), at.y) };
+        return [at, snapped].some((point) => distanceBetween(nearestAlong(beside, point.x, point.y), point) <= ROUTE_TOLERANCE / this.view.zoom) ? null : snapped;
+    }
+
+    snapPlace(values, value) {
+        const near = this.options.snapToElements ? snapValue(values, value, this.options.snapTolerance / this.view.zoom) : null;
+        return near ?? (this.options.snapToGrid ? gridSnap(value, this.options.gridSize) : roundPlace(value));
+    }
+
+    finishRoute(drag) {
+        const { link, points } = drag;
+        const route = drag.route ?? null;
+        if ((drag.route === undefined) || (route ? sameRoute(route, points) : !link.route)) {
+            this.restoreDrag(drag);
+            return;
+        }
+        const previousLinks = applyEntry(this.table.links, link.id, { route: route && flatten(route), lane: null, loop: null });
+        if (previousLinks === null) {
+            this.restoreDrag(drag);
+            return;
+        }
+        this.table.index();
+        this.commit(drag, { saved: drag.saved, previous: new Map(), previousLinks }, (number) => this.dotnet.invokeMethodAsync('CommitRouteAsync', link.id, route ? flatten(route) : [], drag.startVersion, this.rejections, this.selectionArgument(), number));
+    }
+
+    removeBend(hit, point) {
+        const drag = this.waiting ? null : this.routeDrag(hit.id, hit.route);
+        if (!drag) {
+            return;
+        }
+        const { link, source, target } = drag;
+        drag.point = point;
+        drag.route = moveBend(drag.points, drag.index, false, null, source, target);
+        this.drawRoute(link, drag.route ?? this.automaticRoute(link, source.box, target.box), drag.paths, drag.written, drag.saved);
+        this.finishRoute(drag);
+        this.drawSelection();
+    }
+
+    routeLost({ link, source, target }) {
+        const current = this.table.links.get(link.id);
+        const isMoved = ({ box }) => {
+            const now = this.table.boxes.get(box.id);
+            return !now || (now.x !== box.x) || (now.y !== box.y) || (now.w !== box.w) || (now.h !== box.h);
+        };
+        return !current || ['source', 'sourcePort', 'target', 'targetPort', 'form'].some((name) => (current[name] ?? null) !== (link[name] ?? null)) ||
+            !sameRoute(pointsFrom(current.route), pointsFrom(link.route)) || isMoved(source) || isMoved(target);
     }
 
     finishResize(drag) {
@@ -6015,6 +7300,7 @@ class DiagramController {
             this.restoreDrag(drag);
             return;
         }
+        const previousLinks = this.carryRoutes(drag.links, (id) => drag.placed.get(id) ?? this.table.boxes.get(id));
         const previous = applyEntry(this.table.boxes, box.id, rect);
         if (previous === null) {
             this.restoreDrag(drag);
@@ -6027,7 +7313,7 @@ class DiagramController {
                 this.table.boxes.set(id, { ...current, x: moved.x, y: moved.y });
             }
         }
-        const attached = new Set([...drag.attached.values()].flat());
+        const attached = new Set([...drag.elements.values(), ...drag.badgeSets.values()]);
         const routes = new Map([...drag.saved].filter(([element]) => !attached.has(element)));
         for (const element of routes.keys()) {
             drag.saved.delete(element);
@@ -6037,15 +7323,24 @@ class DiagramController {
         this.layers.pending.append(frame);
         const left = rect.x - box.x;
         const top = rect.y - box.y;
-        this.commit(drag, { saved: drag.saved, previous, overlays: [frame] }, (number) => this.dotnet.invokeMethodAsync('CommitResizeAsync', box.id, left, top, left + (rect.w - box.w), top + (rect.h - box.h), drag.startVersion, this.rejections, this.selectionArgument(), number));
+        if (previousLinks.size > 0) {
+            this.table.index();
+        }
+        this.commit(drag, { saved: drag.saved, previous, previousLinks, overlays: [frame], held: drag.held }, (number) => this.dotnet.invokeMethodAsync('CommitResizeAsync', box.id, left, top, left + (rect.w - box.w), top + (rect.h - box.h), drag.startVersion, this.rejections, this.selectionArgument(), number));
     }
 
-    connectionTargets(check) {
-        const area = this.visibleArea();
-        const margin = Math.max(area.w, area.h) / 2;
+    targetArea() {
+        const { x, y, w, h } = this.visibleArea();
+        const margin = Math.max(w, h) / 2;
+        return { x: x - margin, y: y - margin, w: w + (margin * 2), h: h + (margin * 2) };
+    }
+
+    connectionTargets(drag) {
+        const { area, check } = drag;
+        const start = drag === this.linking ? drag.from.element : null;
         const targets = [];
         for (const box of this.table.boxes.values()) {
-            if (!box.registered || (box.x + box.w < area.x - margin) || (box.x > area.x + area.w + margin) || (box.y + box.h < area.y - margin) || (box.y > area.y + area.h + margin)) {
+            if (!box.registered || (box.id === start) || (box.x + box.w < area.x) || (box.x > area.x + area.w) || (box.y + box.h < area.y) || (box.y > area.y + area.h)) {
                 continue;
             }
             for (const port of box.ports ?? []) {
@@ -6060,28 +7355,45 @@ class DiagramController {
         return targets;
     }
 
+    followTargets(drag) {
+        if (!drag.area || !covers(drag.area, this.visibleArea())) {
+            drag.area = this.targetArea();
+            drag.targets = this.connectionTargets(drag);
+            drag.zoom = null;
+            this.revealPorts(drag);
+        }
+        if (drag.zoom !== this.view.zoom) {
+            drag.zoom = this.view.zoom;
+            this.drawCandidates(drag);
+        }
+    }
+
     linkTypeFor(from) {
-        const box = this.table.boxes.get(from.element);
-        return findPort(box, from.port)?.linkType ?? this.options.linkType ?? this.schema.defaultLinkType;
+        const port = findPort(this.table.boxes.get(from.element), from.port);
+        return (port?.direction === 'in' ? null : port?.linkType) ?? this.options.linkType ?? this.schema.defaultLinkType;
+    }
+
+    checkLink(from, end, linkType) {
+        const link = linkBetween(this.table, from, end, linkType);
+        return checkConnection(this.table, this.schema, link.source, link.target, link.linkType, null);
+    }
+
+    startOf(press) {
+        const { id, port } = press.hit;
+        const box = this.table.boxes.get(id);
+        return { element: id, port: port ?? (box?.whole ? null : this.nearestStartPort(box, press.world)?.id) ?? null };
     }
 
     startConnectFrom(press) {
-        const id = press.hit.id;
-        const box = this.table.boxes.get(id);
-        if (box?.connectable && this.options.connectEnabled) {
-            const port = box.whole ? null : this.nearestStartPort(box, press.world);
-            if ((box.whole || port) && this.startConnect(press, { element: id, port: port?.id ?? null }, null)) {
-                return true;
-            }
-        }
-        press.consumed = true;
-        return false;
+        const started = this.startConnect(press, this.startOf(press), null);
+        press.consumed = !started;
+        return started;
     }
 
     nearestStartPort(box, point) {
         let nearest = null;
         let distance = Infinity;
-        for (const port of box.ports ?? []) {
+        for (const port of box?.ports ?? []) {
             if ((port.direction === 'in') || (((port.max ?? null) !== null) && (linksAt(this.table, box.id, port.id, null) >= port.max))) {
                 continue;
             }
@@ -6095,35 +7407,160 @@ class DiagramController {
         return nearest;
     }
 
-    startConnect(press, from, side) {
+    connection(from, side) {
         const box = this.table.boxes.get(from.element);
-        if (!this.options.connectEnabled || !box?.connectable || (!from.port && !box.whole)) {
-            return false;
+        if (!this.options.connectEnabled || !box?.connectable || (from.port ? !findPort(box, from.port) : !box.whole)) {
+            return null;
         }
         const linkType = this.linkTypeFor(from);
-        const check = (target) => checkConnection(this.table, this.schema, from, target, linkType, null);
-        this.drag = {
-            kind: 'connect',
-            from,
-            side,
-            linkType,
-            check,
-            targets: this.connectionTargets(check),
-            target: null,
-        };
+        return { kind: 'connect', from, side, linkType, check: (end) => this.checkLink(from, end, linkType), target: null };
+    }
+
+    startConnect(press, from, side) {
+        const drag = this.connection(from, side);
+        if (!drag) {
+            return false;
+        }
+        drag.startWorld = press.world;
+        this.beginDrag(drag);
         this.root.classList.add('mussel-diagram-connecting');
-        this.revealPorts(this.drag);
-        this.drawCandidates(this.drag);
+        this.followTargets(drag);
         return true;
     }
 
-    revealPorts(drag) {
-        drag.revealed = [];
-        const elements = firstById(this.canvas.querySelectorAll('[data-id]'), 'id');
-        for (const target of drag.targets) {
-            if (!target.port?.hidden && !target.port?.hover) {
-                continue;
+    startLinking(press) {
+        this.clearHover();
+        this.linking = { from: this.startOf(press), area: null, point: null };
+        this.watchDrawn(this.linking);
+        this.root.classList.add('mussel-diagram-linking');
+        this.renderLinking();
+        this.placeSelectionBar();
+    }
+
+    aimLinking(event) {
+        if (this.linking) {
+            this.linking.point = this.lastPointer;
+            this.linking.client = { clientX: event.clientX, clientY: event.clientY };
+            this.requestFrame();
+        }
+    }
+
+    refreshDrag() {
+        const drag = this.drag ?? this.linking;
+        if (drag) {
+            drag.area = null;
+            this.requestFrame();
+        }
+    }
+
+    renderLinking() {
+        const linking = this.linking;
+        if (!linking) {
+            return;
+        }
+        if (!linking.area) {
+            const connection = this.connection(linking.from, null);
+            if (!connection) {
+                this.endLinking();
+                return;
             }
+            Object.assign(linking, connection);
+        }
+        this.followTargets(linking);
+        if (!linking.point) {
+            if (linking.aimed) {
+                linking.aimed = false;
+                this.clearConnection();
+            }
+            return;
+        }
+        linking.aimed = true;
+        linking.world = this.toWorld(linking.point);
+        linking.under = this.hitBoxAt(linking.world, null, true) ?? this.boxUnder(linking.client);
+        if (linking.under?.id === linking.from.element) {
+            linking.target = null;
+            linking.rejection = null;
+            this.clearConnection();
+        } else {
+            this.updateConnect(linking);
+        }
+    }
+
+    boxUnder({ clientX, clientY }) {
+        const target = document.elementFromPoint(clientX, clientY);
+        const hit = target ? this.hit({ target }) : null;
+        return (hit?.kind === 'element') && hit.box ? this.table.boxes.get(hit.id) : null;
+    }
+
+    clickLinking(press) {
+        const linking = this.linking;
+        linking.point = press.point;
+        linking.client = { clientX: press.x, clientY: press.y };
+        linking.touch = press.touch;
+        this.renderLinking();
+        if (this.linking !== linking) {
+            return;
+        }
+        if (linking.under?.id === linking.from.element) {
+            this.endLinking();
+            return;
+        }
+        if (linking.target && !this.waiting) {
+            this.endLinking();
+            this.finishConnect(linking);
+            return;
+        }
+        if (!linking.target && !linking.rejection && !linking.under) {
+            this.openPicker(linking.from, { kind: 'point', point: linking.world }, linking.point);
+        }
+        if (press.touch && this.linking) {
+            linking.point = null;
+            linking.aimed = false;
+            this.clearConnection();
+        }
+        if (linking.rejection) {
+            this.showReason(this.reasonText(linking.rejection.reason), press.point);
+        }
+    }
+
+    endLinking() {
+        const linking = this.linking;
+        if (!linking) {
+            return;
+        }
+        this.linking = null;
+        linking.watcher.disconnect();
+        this.root.classList.remove('mussel-diagram-linking');
+        this.concealPorts(linking);
+        this.layers.candidates.replaceChildren();
+        this.clearConnection();
+        this.hideReason();
+        this.placeSelectionBar();
+    }
+
+    clearConnection() {
+        this.layers.preview.replaceChildren();
+        this.clearMarks();
+        if (this.reason?.timer === 0) {
+            this.hideReason();
+        }
+    }
+
+    concealPorts(drag) {
+        for (const element of drag.revealed ?? []) {
+            element.removeAttribute('data-revealed');
+        }
+        drag.revealed = [];
+    }
+
+    revealPorts(drag) {
+        this.concealPorts(drag);
+        const targets = drag.targets.filter(({ port }) => port?.hidden || port?.hover);
+        if (targets.length === 0) {
+            return;
+        }
+        const elements = firstById(this.canvas.querySelectorAll('[data-id]'), 'id');
+        for (const target of targets) {
             const element = elements.get(target.box.id)?.querySelector(`.mussel-diagram-port[data-port="${CSS.escape(target.port.id)}"]`);
             if (element) {
                 element.setAttribute('data-revealed', '');
@@ -6136,7 +7573,7 @@ class DiagramController {
         const exact = (PORT_RADIUS + 2) / this.view.zoom;
         for (const box of this.table.boxes.values()) {
             for (const port of box.ports ?? []) {
-                if (port.hidden || port.hover || ((box.id === fromEnd.element) && (port.id === (fromEnd.port ?? null)))) {
+                if (port.hidden || port.hover || ((box.id === fromEnd.element) && ((drag === this.linking) || (port.id === (fromEnd.port ?? null))))) {
                     continue;
                 }
                 const position = pointOfPort(box, port);
@@ -6147,7 +7584,7 @@ class DiagramController {
                 return reason ? { reason, element: this.element(box.id)?.querySelector(`.mussel-diagram-port[data-port="${CSS.escape(port.id)}"]`) } : null;
             }
         }
-        const under = this.hitBoxAt(point, (b) => b.id !== fromEnd.element, true);
+        const under = this.hitBoxAt(point, (b) => b.id !== fromEnd.element, true) ?? drag.under;
         const reason = under ? drag.check({ element: under.id, port: null }) : null;
         return reason ? { reason, element: this.element(under.id) } : null;
     }
@@ -6196,31 +7633,34 @@ class DiagramController {
             ? checkConnection(this.table, this.schema, end, fixed, link.type, link.id)
             : checkConnection(this.table, this.schema, fixed, end, link.type, link.id));
         const element = this.element(link.id);
-        this.drag = {
+        this.beginDrag({
             kind: 'reconnect',
             link,
             side,
             fixed,
             linkType: link.type,
             check,
-            targets: this.connectionTargets(check),
             target: null,
             element,
             reconnecting: element && !element.hasAttribute('data-reconnecting') ? element : null,
             startVersion: this.table.version,
-        };
+        });
         this.drag.reconnecting?.setAttribute('data-reconnecting', '');
         this.root.classList.add('mussel-diagram-connecting');
-        this.revealPorts(this.drag);
-        this.drawCandidates(this.drag);
+        this.followTargets(this.drag);
         return true;
     }
 
     drawCandidates(drag) {
         const radius = (PORT_RADIUS + 2) / this.view.zoom;
-        const items = drag.targets.map((target) => (target.port
-            ? svg('circle', { class: 'mussel-diagram-candidate', ...this.portCenter(target), r: radius })
-            : svg('rect', { class: 'mussel-diagram-candidate', x: target.box.x, y: target.box.y, width: target.box.w, height: target.box.h })));
+        const mark = (target, name) => (target.port
+            ? svg('circle', { class: name, ...this.portCenter(target), r: radius })
+            : svg('rect', { class: name, x: target.box.x, y: target.box.y, width: target.box.w, height: target.box.h }));
+        const items = drag.targets.map((target) => mark(target, 'mussel-diagram-candidate'));
+        if (drag === this.linking) {
+            const box = this.table.boxes.get(drag.from.element);
+            items.push(mark({ box, port: findPort(box, drag.from.port) }, 'mussel-diagram-connect-start'));
+        }
         this.layers.candidates.replaceChildren(...items);
     }
 
@@ -6229,12 +7669,18 @@ class DiagramController {
         return { cx: position.x, cy: position.y };
     }
 
+    portsTapped({ targets, touch, under }) {
+        const tapped = touch && under ? targets.filter((target) => target.box.id === under.id) : [];
+        return tapped.some((target) => !target.port) ? [] : tapped;
+    }
+
     findTarget(drag, point) {
-        const radius = this.options.connectionRadius / this.view.zoom;
+        const tapped = this.portsTapped(drag);
+        const radius = tapped.length > 0 ? Number.POSITIVE_INFINITY : this.options.connectionRadius / this.view.zoom;
         const exact = PORT_RADIUS / this.view.zoom;
         let best = null;
         let bestDistance = Number.POSITIVE_INFINITY;
-        for (const target of drag.targets) {
+        for (const target of tapped.length > 0 ? tapped : drag.targets) {
             if (!target.port) {
                 continue;
             }
@@ -6252,8 +7698,12 @@ class DiagramController {
             return best;
         }
         const wholes = new Map(drag.targets.filter((t) => !t.port).map((t) => [t.box.id, t]));
-        const box = this.hitBoxAt(point, (b) => wholes.has(b.id), true);
-        return box ? wholes.get(box.id) : null;
+        const box = this.hitBoxAt(point, (b) => wholes.has(b.id), true) ?? drag.under;
+        return this.staysNear(drag, box, point) ? null : (wholes.get(box?.id) ?? null);
+    }
+
+    staysNear(drag, box, point) {
+        return Boolean(drag.startWorld) && (box?.id === drag.from.element) && (Math.hypot(point.x - drag.startWorld.x, point.y - drag.startWorld.y) * this.view.zoom < SELF_LINK_DISTANCE);
     }
 
     updateConnect(drag) {
@@ -6262,6 +7712,7 @@ class DiagramController {
         if (!fromBox) {
             return;
         }
+        this.followTargets(drag);
         const point = drag.world;
         const target = this.findTarget(drag, point);
         drag.target = target;
@@ -6272,25 +7723,37 @@ class DiagramController {
             this.mark(target.port ? element?.querySelector(`.mussel-diagram-port[data-port="${CSS.escape(target.port.id)}"]`) : element, 'data-candidate');
         }
         drag.rejection = target ? null : this.rejectionAt(drag, point, fromEnd);
-        this.setNotAllowed(!!drag.rejection);
+        if (drag !== this.linking) {
+            this.setNotAllowed(!!drag.rejection);
+        }
         if (drag.rejection) {
             this.mark(drag.rejection.element, 'data-not-allowed');
             this.showReason(this.reasonText(drag.rejection.reason), drag.point, true);
         }
         const reconnect = drag.kind === 'reconnect';
-        const route = reconnect ? drag.link : (this.schema.linkTypes.get(drag.linkType) ?? DEFAULT_LINK_TYPE);
-        const reversed = reconnect && (drag.side === 'source');
+        const link = reconnect ? null : linkBetween(this.table, drag.from, { element: target?.box.id, port: target?.port?.id }, drag.linkType);
+        const route = reconnect ? drag.link : (this.schema.linkTypes.get(link.linkType) ?? DEFAULT_LINK_TYPE);
+        const reversed = reconnect ? (drag.side === 'source') : (link.target === drag.from);
         const ends = [[fromBox, fromEnd.band ? undefined : findPort(fromBox, fromEnd.port)], target ? [target.box, target.port] : [{ x: point.x, y: point.y, w: 0, h: 0 }, null]];
         const [source, sink] = reversed ? ends.reverse() : ends;
-        const { start, end } = linkAnchors(...source, ...sink, route.form, this.options.gridSize, null);
-        if (!target) {
-            const [fixed, free] = reversed ? [end, start] : [start, end];
+        drag.carried = reconnect ? this.carried(drag.link, source[0], sink[0], [source[1], sink[1]]) : null;
+        const points = drag.carried ?? this.connectPoints(route, source, sink, target ? null : point, drag.link?.id);
+        const d = toPath(points, route.form, route.sourceCut, route.targetCut, route.radius);
+        drag.preview = reconnect ? this.reconnectLine(drag.element, d) : this.previewLine(link.linkType, d);
+        this.layers.preview.replaceChildren(drag.preview);
+    }
+
+    connectPoints(route, [source, sourcePort], [sink, sinkPort], point, linkId) {
+        if ((source.id === sink.id) && !(sourcePort && sinkPort)) {
+            const loop = nextLoop([...this.table.links.values()].filter((x) => x.id !== linkId), source, sourcePort ?? sinkPort);
+            return loopRoute(loop, source, sourcePort, sinkPort, route.form, route.stub);
+        }
+        const { start, end } = linkAnchors(source, sourcePort, sink, sinkPort, route.form, this.options.gridSize, null);
+        if (point) {
+            const [fixed, free] = source.id ? [start, end] : [end, start];
             free.side = isHorizontal(fixed.side) ? (point.x >= fixed.x ? 'left' : 'right') : (point.y >= fixed.y ? 'top' : 'bottom');
         }
-        const points = routeBetween(start, end, route.form, route.stub, this.options.gridSize);
-        const d = toPath(points, route.form, route.sourceCut, route.targetCut, route.radius);
-        drag.preview = reconnect ? this.reconnectLine(drag.element, d) : this.previewLine(drag.linkType, d);
-        this.layers.preview.replaceChildren(drag.preview);
+        return routeBetween(start, end, route.form, route.stub, this.options.gridSize);
     }
 
     finishConnect(drag) {
@@ -6310,7 +7773,7 @@ class DiagramController {
             return;
         }
         const end = { element: target.box.id, port: target.port?.id ?? null };
-        if ((drag.kind === 'connect') && (end.element === drag.from.element) && (end.port === (drag.from.port ?? null))) {
+        if ((drag.kind === 'connect') && end.port && (end.element === drag.from.element) && (end.port === drag.from.port)) {
             return;
         }
         if ((drag.kind === 'reconnect') && (end.element === (drag.side === 'source' ? drag.link.source : drag.link.target)) &&
@@ -6322,12 +7785,14 @@ class DiagramController {
             this.layers.pending.append(overlay);
         }
         if (drag.kind === 'connect') {
+            const { source, target: sink, linkType } = linkBetween(this.table, drag.from, end, drag.linkType);
             this.commit(drag, { saved: new Map(), previous: new Map(), overlays }, (number) => this.dotnet.invokeMethodAsync(
-                'CommitConnectAsync', drag.from.element, drag.from.port ?? null, end.element, end.port, drag.linkType, this.rejections, this.selectionArgument(), number));
+                'CommitConnectAsync', source.element, source.port ?? null, sink.element, sink.port ?? null, linkType, this.rejections, this.selectionArgument(), number));
             return;
         }
         const link = drag.link;
-        const previousLinks = applyEntry(this.table.links, link.id, drag.side === 'source' ? { source: end.element, sourcePort: end.port } : { target: end.element, targetPort: end.port });
+        const moved = drag.side === 'source' ? { source: end.element, sourcePort: end.port } : { target: end.element, targetPort: end.port };
+        const previousLinks = applyEntry(this.table.links, link.id, { ...moved, lane: null, loop: null, route: drag.carried && flatten(drag.carried) });
         if (previousLinks === null) {
             for (const overlay of overlays) {
                 overlay.remove();
@@ -6346,7 +7811,7 @@ class DiagramController {
         if (!this.options.boxSelectionEnabled) {
             return false;
         }
-        this.drag = { kind: 'select', startWorld: press.world, additive: press.shift, base: press.shift ? new Set(this.selection) : new Set() };
+        this.beginDrag({ kind: 'select', startWorld: press.world, additive: press.shift, base: press.shift ? new Set(this.selection) : new Set() });
         return true;
     }
 
@@ -6385,9 +7850,8 @@ class DiagramController {
         this.setSelection([...next]);
     }
 
-    pickerTypes(from, placement) {
+    pickerTypes(from, placement, linkType) {
         const fromBox = from ? this.table.boxes.get(from.element) : null;
-        const linkType = from ? this.linkTypeFor(from) : null;
         const items = [];
         for (const type of this.schema.list) {
             if (type.overlay || (((type.max ?? null) !== null) && (this.table.countOfType(type.name) >= type.max))) {
@@ -6402,7 +7866,7 @@ class DiagramController {
                 continue;
             }
             if (!from) {
-                items.push({ type, bounds, parent, end: null });
+                items.push({ type, bounds, parent, link: null });
                 continue;
             }
             const virtual = {
@@ -6417,15 +7881,16 @@ class DiagramController {
                 ports: type.ports,
             };
             this.table.boxes.set(virtual.id, virtual);
-            let end;
+            let link;
             try {
-                end = [...(type.ports ?? []).map((p) => p.id), ...(type.whole ? [null] : [])]
-                    .find((candidate) => !checkConnection(this.table, this.schema, from, { element: virtual.id, port: candidate }, linkType, null));
+                link = [...(type.ports ?? []).map((p) => p.id), ...(type.whole ? [null] : [])]
+                    .map((port) => linkBetween(this.table, from, { element: virtual.id, port }, linkType))
+                    .find((x) => !checkConnection(this.table, this.schema, x.source, x.target, x.linkType, null));
             } finally {
                 this.table.boxes.delete(virtual.id);
             }
-            if (end !== undefined) {
-                items.push({ type, bounds, parent, end });
+            if (link) {
+                items.push({ type, bounds, parent, link });
             }
         }
         const rank = (item) => this.schema.order.get(item.type.name) ?? Number.MAX_SAFE_INTEGER;
@@ -6466,10 +7931,12 @@ class DiagramController {
 
     openPicker(from, placement, screenPoint) {
         this.closePicker();
-        const items = this.pickerTypes(from, placement);
+        const linkType = from ? this.linkTypeFor(from) : null;
+        const items = this.pickerTypes(from, placement, linkType);
         if (items.length === 0) {
             return;
         }
+        this.endLinking();
         const element = document.createElement('div');
         element.className = 'mussel-diagram-picker mussel-diagram-nowheel';
         const search = document.createElement('input');
@@ -6484,7 +7951,7 @@ class DiagramController {
         description.className = 'mussel-diagram-picker-description';
         element.append(search, list, description);
         this.root.append(element);
-        this.picker = { element, search, list, description, items, ...this.pickerOrder(items, ''), active: 0, from, placement };
+        this.picker = { element, search, list, description, items, ...this.pickerOrder(items, ''), active: 0, from, placement, linkType };
         const left = Math.min(Math.max(0, screenPoint.x + 8), Math.max(0, this.size.width - 220));
         const top = Math.min(Math.max(0, screenPoint.y + 8), Math.max(0, this.size.height - 240));
         element.style.left = `${left}px`;
@@ -6565,7 +8032,8 @@ class DiagramController {
                 option.setAttribute('data-icon', item.type.icon);
                 icon.append(...iconUses(item.type, { width: 24, height: 24 }));
             } else {
-                icon.append(shapeElement(item.type, previewBox(item.type.w, item.type.h), item.type.style ? { class: 'mussel-diagram-picker-shape', style: item.type.style } : { class: 'mussel-diagram-picker-shape' }));
+                const sample = { ...item.type, radius: previewRadius(item.type.radius, item.type.w, item.type.h) };
+                icon.append(shapeElement(sample, previewBox(item.type.w, item.type.h), item.type.style ? { class: 'mussel-diagram-picker-shape', style: item.type.style } : { class: 'mussel-diagram-picker-shape' }));
             }
             const label = document.createElement('span');
             label.textContent = item.type.label;
@@ -6607,12 +8075,12 @@ class DiagramController {
             this.layers.preview.replaceChildren(shapeElement(item.type, item.bounds, { class: 'mussel-diagram-place-frame' }));
             return;
         }
-        const fromBox = this.table.boxes.get(from.element);
-        const linkType = this.linkTypeFor(from);
+        const { source, target, linkType } = item.link;
         const type = this.schema.linkTypes.get(linkType) ?? DEFAULT_LINK_TYPE;
-        const virtual = { ...item.bounds, id: '\u0000placed', outline: item.type.outline, edges: item.type.edges, ports: item.type.ports };
-        const link = { sourcePort: from.port, targetPort: item.end, form: type.form, stub: type.stub };
-        const points = fromBox ? routeLink(link, fromBox, virtual, this.options.gridSize) : [];
+        const fromBox = this.table.boxes.get(from.element);
+        const virtual = { ...item.bounds, id: '\u0000placed', outline: item.type.outline, radius: item.type.radius, edges: item.type.edges, ports: item.type.ports };
+        const link = { sourcePort: source.port, targetPort: target.port, form: type.form, stub: type.stub };
+        const points = fromBox ? routeLink(link, ...(source === from ? [fromBox, virtual] : [virtual, fromBox]), this.options.gridSize) : [];
         this.layers.preview.replaceChildren(
             shapeElement(item.type, item.bounds, { class: 'mussel-diagram-place-frame' }),
             this.previewLine(linkType, toPath(points, type.form, type.sourceCut, type.targetCut, type.radius)));
@@ -6677,9 +8145,8 @@ class DiagramController {
             this.focusRoot();
             return;
         }
-        const linkType = this.linkTypeFor(from);
         this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
-            'CommitPlaceAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, from.element, from.port ?? null, linkType, this.rejections, this.selectionArgument(), number));
+            'CommitPlaceAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, from.element, from.port ?? null, picker.linkType, this.rejections, this.selectionArgument(), number));
         this.focusRoot();
     }
 
@@ -6812,6 +8279,7 @@ class DiagramController {
         if (this.drag) {
             this.rebaseDrag(this.drag);
         }
+        this.refreshDrag();
         if (this.nudge) {
             this.rebaseNudge();
         }
@@ -6819,7 +8287,7 @@ class DiagramController {
     }
 
     rebaseDrag(drag) {
-        if (((drag.kind === 'resize') || (drag.kind === 'move')) && this.dragSetsChanged(drag)) {
+        if (drag.kind === 'route' ? this.routeLost(drag) : ((drag.kind === 'resize') || (drag.kind === 'move')) && this.dragSetsChanged(drag)) {
             this.cancelDrag(true);
         } else if (drag.kind === 'resize') {
             this.rebaseResize(drag);
@@ -6838,6 +8306,8 @@ class DiagramController {
                 return !this.table.boxes.has(drag.from.element);
             case 'reconnect':
                 return drag.fixed.band ? !this.table.boxes.get(drag.fixed.band)?.folded : !this.table.boxes.has(drag.fixed.element);
+            case 'route':
+                return this.routeLost(drag);
             default:
                 return false;
         }
@@ -6883,6 +8353,7 @@ class DiagramController {
             }
         }
         this.pending = kept;
+        this.releaseGrasp();
         settleWritten(kept, this.nudge ? new Map([...(this.drag?.written ?? []), ...this.nudge.written]) : this.drag?.written);
         if (refit.length > 0) {
             this.checkFits(refit.map((id) => this.element(id)).filter((element) => element).flatMap((element) => [element, ...element.querySelectorAll(':scope > [data-size]')]));
@@ -6999,8 +8470,12 @@ class DiagramController {
                 this.settle();
             } else if (this.pan) {
                 this.endPan();
-            } else if (this.options.selectionEnabled && !event.defaultPrevented) {
-                this.setSelection([]);
+            } else if (!event.defaultPrevented) {
+                if (this.linking) {
+                    this.endLinking();
+                } else if (this.options.selectionEnabled) {
+                    this.setSelection([]);
+                }
             }
         }
     }
@@ -7297,7 +8772,7 @@ class DiagramController {
     }
 
     fitAll(margin) {
-        const bounds = this.boundsOf([...this.table.boxes.keys()]);
+        const bounds = this.boundsOf([...this.table.boxes.keys(), ...[...this.table.links.values()].filter((link) => link.route).map((link) => link.id)]);
         if (bounds) {
             this.fit(bounds, margin);
         }
@@ -7550,6 +9025,13 @@ class DiagramController {
             return;
         }
         const hit = this.pressTarget({ target: under, clientX: event.clientX, clientY: event.clientY });
+        if (this.linking?.from.element === hit.id) {
+            this.endLinking();
+        }
+        if (hit.route?.part === 'bend') {
+            this.removeBend(hit, this.point(event));
+            return;
+        }
         if ((hit.kind === 'element') && !this.panTool()) {
             const slot = this.slotAt(hit.id, event);
             if (slot) {
@@ -7645,6 +9127,7 @@ class DiagramController {
     openEditor(id, slot, typed) {
         const definition = this.editableSlots(id).find((x) => x.name === slot);
         const label = this.slotElement(this.element(id), slot);
+        this.endLinking();
         this.hideReason();
         this.setSpace(false);
         const texts = this.table.boxes.get(id)?.texts;
@@ -7658,7 +9141,7 @@ class DiagramController {
         input.readOnly = false;
         input.classList.add('mussel-diagram-text-editor');
         input.setAttribute('aria-label', slot);
-        this.editor = { id, slot, label, input, text, startVersion: this.table.version, maxLines: definition.maxLines, pending: false, template: !!texts };
+        this.editor = { id, slot, label, input, text, held: [id], startVersion: this.table.version, maxLines: definition.maxLines, pending: false, template: !!texts };
         label?.setAttribute('data-editing', '');
         this.showRing();
         this.placeEditor();
@@ -7942,6 +9425,7 @@ class DiagramController {
         }
         const focused = document.activeElement === editor.input;
         this.editor = null;
+        this.releaseGrasp();
         editor.label?.removeAttribute('data-editing');
         const sink = this.sink;
         sink.classList.remove('mussel-diagram-text-editor');
@@ -7988,10 +9472,12 @@ class DiagramController {
             return false;
         }
         this.closePicker();
+        this.endLinking();
         if (type.icon) {
             this.wantIcons([type.icon]);
         }
         this.external = { carry, type, value: carry.value ?? null, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, aims: panAims() };
+        this.watchDrawn(this.external);
         this.root.classList.add('mussel-diagram-dropping');
         this.placeSelectionBar();
         return true;
@@ -8029,8 +9515,8 @@ class DiagramController {
         const speed = this.aimPan(external.aims, external.point, external.carry.touch ? TOUCH_THRESHOLD : MOUSE_THRESHOLD);
         if ((speed.x !== 0) || (speed.y !== 0)) {
             this.view = { ...this.view, x: this.view.x - speed.x, y: this.view.y - speed.y };
-            external.panned = true;
             this.applyView();
+            this.scheduleSettle();
             this.updateExternal();
             this.externalFrame = requestAnimationFrame(() => this.externalTick());
         }
@@ -8138,13 +9624,12 @@ class DiagramController {
         }
         cancelAnimationFrame(this.externalFrame);
         this.externalFrame = 0;
+        external.watcher.disconnect();
         this.clearExternalMarks();
         this.external = null;
         this.root.classList.remove('mussel-diagram-dropping');
         this.placeSelectionBar();
-        if (external.panned) {
-            this.notifyViewport();
-        }
+        this.flushSettle();
     }
 
     loseExternal() {
@@ -8272,6 +9757,7 @@ class DiagramController {
 
     dispose() {
         clearTimeout(this.settleTimer);
+        this.settleTimer = 0;
         clearTimeout(this.nudge?.timer);
         cancelAnimationFrame(this.frameRequest);
         this.clearHover();
@@ -8331,13 +9817,14 @@ class DragSource {
         const start = { x: event.clientX, y: event.clientY };
         let dragging = false;
         let armed = !touch;
-        const timer = touch
-            ? setTimeout(() => {
+        const press = { timer: 0 };
+        if (touch) {
+            startLongPress(press, () => {
                 armed = true;
                 this.armed = true;
                 item.setAttribute('data-armed', '');
-            }, LONG_PRESS_DELAY)
-            : 0;
+            });
+        }
         const block = (e) => {
             if (armed) {
                 e.preventDefault();
@@ -8400,7 +9887,7 @@ class DragSource {
             }
         };
         const end = () => {
-            clearTimeout(timer);
+            clearTimeout(press.timer);
             this.armed = false;
             item.removeAttribute('data-armed');
             if (this.stop === end) {

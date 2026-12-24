@@ -1,8 +1,10 @@
 namespace MusselDiagram;
 
+using System.Collections.Immutable;
+
 using static MusselDiagram.TestDiagrams;
 
-internal sealed class RandomChanges(int seed, bool trees = true)
+internal sealed class RandomChanges(int seed, bool trees = true, bool hand = false)
 {
     private static readonly DiagramSchema PlainSchema = Schema with
     {
@@ -64,6 +66,9 @@ internal sealed class RandomChanges(int seed, bool trees = true)
 
     private T Pick<T>(IReadOnlyList<T> items) => items.Count > 0 ? items[Next(items.Count)] : throw new DiagramException("There is nothing to pick.");
 
+    private DiagramLinkEnd PortOf(DiagramLinkEnd end) =>
+        ((DiagramBox)Diagram.Find(end.ElementId)!).Type == "service" ? end with { PortId = Pick([null, "top", "bottom"]) } : end;
+
     private void Change(DiagramWriteOptions? options)
     {
         var snapshot = Diagram.Snapshot;
@@ -72,12 +77,12 @@ internal sealed class RandomChanges(int seed, bool trees = true)
         var groups = snapshot.Groups.Where(static x => x.Kind == DiagramGroupKind.Tree).ToArray();
         var id = $"e{created}";
         var point = new DiagramPoint(Next(80) * 10, Next(80) * 10);
-        switch (Next(16))
+        switch (Next(hand ? 20 : 16))
         {
             case 0:
             case 1:
                 created++;
-                Diagram.Add(Node(id, point.X, point.Y, Next(2) == 0 ? null : Pick(groups).Id, Pick(["server", "gateway", "topic", "topic"])), options);
+                Diagram.Add(Node(id, point.X, point.Y, Next(2) == 0 ? null : Pick(groups).Id, Pick(["server", "service", "gateway", "topic", "topic"])), options);
                 break;
             case 2:
                 created++;
@@ -90,7 +95,14 @@ internal sealed class RandomChanges(int seed, bool trees = true)
             case 4:
             case 5:
                 created++;
-                Diagram.Connect(Link(id, Pick(boxes).Id, Pick(boxes).Id, type: Pick(["arrow", "line", "branch", "branch"])), options);
+                var (source, target) = (new DiagramLinkEnd(Pick(boxes).Id), new DiagramLinkEnd(Pick(boxes).Id));
+                if (Next(3) == 0)
+                {
+                    var other = Pick(snapshot.Links);
+                    (source, target) = Next(2) == 0 ? (other.Source, other.Target) : (other.Target, other.Source);
+                }
+
+                Diagram.Connect(new DiagramLink { Id = id, Type = Pick(["arrow", "line", "branch", "branch"]), Source = PortOf(source), Target = PortOf(target) }, options);
                 break;
             case 6:
                 Diagram.Delete([Pick(all).Id], options);
@@ -121,9 +133,25 @@ internal sealed class RandomChanges(int seed, bool trees = true)
             case 14:
                 Diagram.Replace(Next(2) == 0 ? Pick(groups) with { Type = Pick(["vpc", "fit", "stack", "pool"]) } : Pick(snapshot.Nodes) with { Type = Pick(["server", "topic"]), Attachment = null }, options);
                 break;
-            default:
+            case 15:
                 Diagram.Replace(Pick(snapshot.Links) with { Type = Pick(["arrow", "line", "branch"]), Target = new DiagramLinkEnd(Pick(boxes).Id) }, options);
                 break;
+            default:
+                var edited = Pick(snapshot.Links);
+                Diagram.Replace(Next(4) == 0 ? edited with { Route = [], RouteState = default } : edited with { Route = Bend(edited.OwnRoute), RouteState = DiagramRouteState.Manual }, options);
+                break;
         }
+    }
+
+    private ImmutableArray<DiagramPoint> Bend(ImmutableArray<DiagramPoint> route)
+    {
+        var at = Next(Math.Max(route.Length - 1, 1));
+        var (x, y) = ((Next(21) - 10) * 10, (Next(21) - 10) * 10);
+        return
+        [
+            .. route[..(at + 1)],
+            .. route.Slice(at, Math.Min(route.Length - at, 2)).Select(point => new DiagramPoint(point.X + x, point.Y + y)),
+            .. route[(at + 1)..]
+        ];
     }
 }

@@ -10,14 +10,9 @@ internal static class LinkLabelLayout
 {
     public const int CurveSteps = 24;
 
-    private static readonly DiagramLinkLabelSlot DefaultSlot = new() { Name = "label" };
-
-    public static ImmutableArray<DiagramLinkLabelSlot> SlotsOf(DiagramLinkType? type) =>
-        (type is null) || type.Slots.IsEmpty ? [DefaultSlot] : type.Slots;
-
     public static ImmutableArray<LinkLabelGroup> Arrange(DiagramLink link, DiagramLinkType? type, DiagramLineForm form)
     {
-        var slots = SlotsOf(type);
+        var slots = LinkLabels.SlotsOf(type);
         var groups = new List<(DiagramLinkLabelPlacement Placement, double Distance, DiagramLinkLabelSide Side, DiagramLinkLabelPosition? Moved, ImmutableArray<LinkLabel>.Builder Labels)>();
         for (var i = 0; i < slots.Length; i++)
         {

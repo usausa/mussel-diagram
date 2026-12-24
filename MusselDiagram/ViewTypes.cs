@@ -43,7 +43,8 @@ public enum DiagramOperation
     TextEdit,
     Paste,
     Command,
-    LabelMove
+    LabelMove,
+    RouteEdit
 }
 
 public sealed record DiagramViewport(double Zoom, DiagramPoint Center, DiagramRect VisibleBounds);

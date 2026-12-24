@@ -81,6 +81,7 @@ public sealed record DiagramTexts
             ["DistributeVertically"] = "Distribute vertically",
             ["ToggleLock"] = "Lock or unlock",
             ["ResetLabels"] = "Reset label positions",
+            ["ResetRoutes"] = "Reset routes",
             ["ToggleCollapse"] = "Collapse or expand",
             ["ExpandAll"] = "Expand all",
             ["CollapseAll"] = "Collapse all",

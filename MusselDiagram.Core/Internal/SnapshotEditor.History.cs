@@ -39,6 +39,10 @@ internal sealed partial class SnapshotEditor
             {
                 Put(to);
                 Changes.MarkUpdated(id, PartsOf(mine, to));
+                if ((mine is DiagramBox before) && (to is DiagramBox after))
+                {
+                    PortsChanged(before, after);
+                }
             }
         }
 
@@ -54,6 +58,7 @@ internal sealed partial class SnapshotEditor
             RerouteLinks();
         }
 
+        ShownLanes = Lanes();
         Changes.Targets.UnionWith(step.Targets);
 
         void AddDirty(DiagramElement? element)
@@ -126,10 +131,13 @@ internal sealed partial class SnapshotEditor
             }
 
             var merged = ElementMerge.Merge(mine, former, now, Find);
-            Put((merged is DiagramLink link) && (former is DiagramLink a) && (now is DiagramLink b) && !SnapshotContent.SameRoute(a, b)
+            Put((merged is DiagramLink { IsManual: false } link) && (former is DiagramLink a) && (now is DiagramLink b) && !SnapshotContent.SameRoute(a, b)
                 ? link with { RouteState = DiagramRouteState.Provisional }
                 : merged);
+            rerouted.Add(id);
         }
+
+        FitManualLinks();
     }
 
     private static void Try(Action action)
@@ -192,8 +200,15 @@ internal sealed partial class SnapshotEditor
     private void MergeLink(DiagramLink link, DiagramElement from, DiagramElement to)
     {
         var merged = (DiagramLink)ElementMerge.Merge(link, from, to, Find);
+        if (ElementMerge.TakesManualRoute(link, from, to))
+        {
+            var taken = (DiagramLink)to;
+            Try(() => Replace(merged with { Route = taken.OwnRoute, RouteState = taken.RouteState, RouteError = taken.RouteError, HandRoute = default }));
+            return;
+        }
+
         var form = FormOf(merged);
-        if ((from is DiagramLink former) && (to is DiagramLink recorded) && !SnapshotContent.SameRoute(former, recorded))
+        if (!link.IsManual && (from is DiagramLink former) && (to is DiagramLink { IsManual: false } recorded) && !SnapshotContent.SameRoute(former, recorded))
         {
             staleLinks.Add(link.Id);
             if ((form == FormOf(recorded)) && Meets(recorded.Route, AnchorsOf(merged)))
@@ -203,7 +218,7 @@ internal sealed partial class SnapshotEditor
             }
         }
 
-        Try(() => Replace(form == FormOf(link) ? merged : merged with { Route = [] }));
+        Try(() => Replace((form == FormOf(link)) || link.IsManual ? merged : merged with { Route = [] }));
     }
 
     private void RemoveAdded(HistoryStep step)
@@ -256,6 +271,13 @@ internal sealed partial class SnapshotEditor
         Place(links, order);
         Place(sharedItems, order);
         TreesChanged();
+        foreach (var place in order)
+        {
+            if (elements.GetValueOrDefault(place.Id) is DiagramLink)
+            {
+                LaneChanged(place.Id);
+            }
+        }
     }
 
     private void Place<T>(ElementList<T> list, ImmutableArray<ElementPlace> order)

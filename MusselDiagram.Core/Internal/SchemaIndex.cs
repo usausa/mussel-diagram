@@ -67,6 +67,7 @@ internal sealed class SchemaIndex
         }
 
         HasTreeLinks = linkTypes.Values.Any(static x => x.Tree);
+        HasJumps = linkTypes.Values.Any(static x => x.Jump != DiagramLineJump.None);
         HasCollapsibleGroups = groupTypes.Values.Any(static x => AsCollapsible(x) is not null);
 
         foreach (var type in schema.SharedItemTypes)
@@ -87,6 +88,8 @@ internal sealed class SchemaIndex
     public DiagramSchema Schema { get; }
 
     public bool HasTreeLinks { get; }
+
+    public bool HasJumps { get; }
 
     public bool HasCollapsibleGroups { get; }
 
@@ -142,6 +145,11 @@ internal sealed class SchemaIndex
 
     public DiagramShape ShapeOf(DiagramBox box) => (FindBoxType(box) is { } type) && !IsFolded(box) ? LookOf(type).Shape : DiagramShape.Rectangle;
 
+    public double RadiusOf(DiagramBoxType type) =>
+        (LookOf(type) is { Shape: DiagramShape.Rectangle, CornerRadius: var radius }) && LookValues.IsWidth(radius) ? radius : 0;
+
+    public double RadiusOf(DiagramBox box) => FindBoxType(box) is { } type ? RadiusOf(type) : 0;
+
     public ImmutableArray<OutlineEdge> OutlineOf(DiagramBoxType type) => outlines.GetValueOrDefault(type, []);
 
     public ImmutableArray<OutlineEdge> OutlineOf(DiagramBox box) => FindBoxType(box) is { } type ? OutlineOf(type) : [];
@@ -183,7 +191,7 @@ internal sealed class SchemaIndex
 
     public ImmutableArray<LabelExtent> LabelsOf(DiagramBox box) => FindBoxType(box) is { } type ? OutsideLabels.Of(box, type) : [];
 
-    public LinkEndBox EndOf(DiagramBox box, string? portId) => new(ShownBounds(box), ShapeOf(box), OutlineOf(box), FindPort(box, portId), LabelsOf(box));
+    public LinkEndBox EndOf(DiagramBox box, string? portId) => new(ShownBounds(box), ShapeOf(box), RadiusOf(box), OutlineOf(box), FindPort(box, portId), LabelsOf(box));
 
     private static ImmutableArray<PortPlacement> InBand(ImmutableArray<PortPlacement> ports, double height) =>
         ports.Any(x => x.Along > height) ? [.. ports.Select(x => x.Along > height ? x with { Along = height } : x)] : ports;
@@ -206,6 +214,7 @@ internal sealed class SchemaIndex
         looks[look] = new DiagramLook
         {
             Shape = look.Shape != DiagramShape.Rectangle ? look.Shape : preset.Shape,
+            CornerRadius = look.CornerRadius != 0 ? look.CornerRadius : preset.CornerRadius,
             Path = look.Path ?? preset.Path,
             Icon = look.Icon ?? preset.Icon,
             Fill = look.Fill ?? preset.Fill,

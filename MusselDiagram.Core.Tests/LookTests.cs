@@ -19,7 +19,7 @@ public sealed class LookTests
         diagram.Add(Node("b", 300, 0));
         diagram.Connect(Link("ab", "a", "b") with
         {
-            Look = new DiagramLinkLook { Stroke = "#e53935", StrokeWidth = 3, Dash = DiagramDash.Dotted, SourceMarker = DiagramMarker.Diamond, TargetMarker = DiagramMarker.None, Form = DiagramLineForm.Curved, CornerRadius = 8 }
+            Look = new DiagramLinkLook { Stroke = "#e53935", StrokeWidth = 3, Dash = DiagramDash.Dotted, SourceMarker = DiagramMarker.Diamond, TargetMarker = DiagramMarker.None, Form = DiagramLineForm.Curved, CornerRadius = 8, Jump = DiagramLineJump.Gap }
         });
         var json = diagram.ToJson();
 
@@ -39,6 +39,7 @@ public sealed class LookTests
         Assert.Equal("none", link.GetProperty("targetMarker").GetString());
         Assert.Equal("curved", link.GetProperty("form").GetString());
         Assert.Equal(8, link.GetProperty("cornerRadius").GetDouble());
+        Assert.Equal("gap", link.GetProperty("jump").GetString());
 
         var loaded = new Diagram(LookSchema);
         Assert.Empty(loaded.LoadJson(json));
@@ -120,14 +121,20 @@ public sealed class LookTests
     [Fact]
     public void LinkGeometryFollowsTheFormAndMarkersOfTheLink()
     {
-        var diagram = new Diagram(LookSchema);
-        diagram.Add(Node("a", 0, 0));
-        diagram.Add(Node("b", 300, 200));
-        diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { Form = DiagramLineForm.Straight, TargetMarker = DiagramMarker.None } });
-        diagram.Connect(Link("plain", "a", "b", type: "plain") with { Look = new DiagramLinkLook { Form = DiagramLineForm.Straight } });
+        var arrow = GeometryOf(Link("ab", "a", "b") with { Look = new DiagramLinkLook { Form = DiagramLineForm.Straight, TargetMarker = DiagramMarker.None } });
+        var plain = GeometryOf(Link("ab", "a", "b", type: "plain") with { Look = new DiagramLinkLook { Form = DiagramLineForm.Straight } });
 
-        Assert.Equal(2, ((DiagramLink)diagram.Find("ab")!).Route.Length);
-        Assert.Equal(diagram.GetLinkGeometry("plain")!.Path, diagram.GetLinkGeometry("ab")!.Path);
+        Assert.Equal(2, arrow.Points.Length);
+        Assert.Equal(plain.Path, arrow.Path);
+
+        static DiagramLinkGeometry GeometryOf(DiagramLink link)
+        {
+            var diagram = new Diagram(LookSchema);
+            diagram.Add(Node("a", 0, 0));
+            diagram.Add(Node("b", 300, 200));
+            diagram.Connect(link);
+            return diagram.GetLinkGeometry("ab")!;
+        }
     }
 
     [Theory]
@@ -191,6 +198,7 @@ public sealed class LookTests
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { StrokeWidth = Double.PositiveInfinity } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { TargetMarker = (DiagramMarker)9 } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { Form = (DiagramLineForm)9 } }));
+        Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { Jump = (DiagramLineJump)9 } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { CornerRadius = -1 } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { CornerRadius = Double.NaN } }));
     }
@@ -207,7 +215,8 @@ public sealed class LookTests
                 { "id": "b", "type": "server", "x": 300, "y": 0, "width": 100, "height": 50, "look": { "fill": "url(#x)" } }
               ],
               "links": [
-                { "id": "ab", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "look": { "targetMarker": "arrowhead", "form": "curved", "cornerRadius": -3 } }
+                { "id": "ab", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "look": { "targetMarker": "arrowhead", "form": "curved", "cornerRadius": -3 } },
+                { "id": "ba", "type": "arrow", "source": { "element": "b" }, "target": { "element": "a" }, "look": { "jump": "hop" } }
               ]
             }
             """;
@@ -218,7 +227,8 @@ public sealed class LookTests
         Assert.Equal(new DiagramBoxLook { Stroke = "#000000" }, ((DiagramBox)diagram.Find("a")!).Look);
         Assert.Null(((DiagramBox)diagram.Find("b")!).Look);
         Assert.Equal(new DiagramLinkLook { Form = DiagramLineForm.Curved }, ((DiagramLink)diagram.Find("ab")!).Look);
-        Assert.Equal(["a", "b", "ab"], issues.Select(static x => x.ElementIds.Single()));
+        Assert.Null(((DiagramLink)diagram.Find("ba")!).Look);
+        Assert.Equal(["a", "b", "ab", "ba"], issues.Select(static x => x.ElementIds.Single()));
         Assert.All(issues, static x => Assert.Equal((DiagramIssueSeverity.Warning, DiagramIssueKind.InvalidLook), (x.Severity, x.Kind)));
     }
 

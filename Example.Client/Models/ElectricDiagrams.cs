@@ -105,8 +105,8 @@ public static class ElectricDiagrams
         ],
         LinkTypes =
         [
-            new DiagramLinkType { Name = "hv", TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 3 }, Slots = [new DiagramLinkLabelSlot { Name = "cable", Side = DiagramLinkLabelSide.Beside }] },
-            new DiagramLinkType { Name = "lv", TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 1.5 }, Slots = [new DiagramLinkLabelSlot { Name = "cable", Side = DiagramLinkLabelSide.Beside }] }
+            new DiagramLinkType { Name = "hv", Jump = DiagramLineJump.Arc, TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 3 }, Slots = [new DiagramLinkLabelSlot { Name = "cable", Side = DiagramLinkLabelSide.Beside }] },
+            new DiagramLinkType { Name = "lv", Jump = DiagramLineJump.Arc, TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "var(--example-electric-line)", StrokeWidth = 1.5 }, Slots = [new DiagramLinkLabelSlot { Name = "cable", Side = DiagramLinkLabelSide.Beside }] }
         ],
         DefaultLinkType = "lv",
         Rules = new DiagramAppRules { Check = Issues },

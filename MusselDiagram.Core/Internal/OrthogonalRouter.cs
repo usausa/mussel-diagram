@@ -1,6 +1,7 @@
 namespace MusselDiagram.Internal;
 
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 internal static class OrthogonalRouter
 {
@@ -15,35 +16,62 @@ internal static class OrthogonalRouter
     [ThreadStatic]
     private static Scratch? scratch;
 
-    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
+    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double spread = 0)
+    {
+        var simple = LinkRouting.Orthogonal(start, end, stub + spread, grid);
+        var endMargin = Math.Min(margin, stub / 2);
+        if (spread > 0)
+        {
+            return Find(Leaving(simple, start, end, stub + spread), start, end, stub + spread, margin + spread, stub + spread, obstacles, sourceId, targetId, grid, spread) ??
+                Find(Leaving(LinkRouting.Orthogonal(start, end, stub, grid), start, end, 0), start, end, stub, margin, endMargin, obstacles, sourceId, targetId, grid, 0, spread) ??
+                simple;
+        }
+
+        return Find(Leaving(simple, start, end, 0), start, end, stub, margin, endMargin, obstacles, sourceId, targetId, grid) ?? simple;
+    }
+
+    public static ImmutableArray<DiagramPoint>? Leaving(ImmutableArray<DiagramPoint>? route, LinkAnchor start, LinkAnchor end, double least)
+    {
+        if (route is not { Length: > 1 } points)
+        {
+            return route;
+        }
+
+        var length = Math.Min(LinkEnds.Ahead(start.Side, points[0], points[1]), LinkEnds.Ahead(end.Side, points[^1], points[^2]));
+        return (length > 0) && ((length >= least) || (LinkRouting.Turn(start.Side, 2) == end.Side)) ? points : null;
+    }
+
+    private static ImmutableArray<DiagramPoint>? Find(ImmutableArray<DiagramPoint>? simple, LinkAnchor start, LinkAnchor end, double stub, double margin, double endMargin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double spread = 0, double laneRoom = 0)
+    {
+        var found = new List<DiagramRect>();
+        return (simple is { } route) && IsClear(route, obstacles, sourceId, targetId, margin, start.Box, end.Box, found)
+            ? route
+            : Detour(start, end, stub, margin, endMargin, obstacles, sourceId, targetId, grid, spread, laneRoom, found);
+    }
+
+    private static ImmutableArray<DiagramPoint>? Detour(LinkAnchor start, LinkAnchor end, double stub, double margin, double endMargin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double spread, double laneRoom, List<DiagramRect> found)
     {
         var source = start.Box;
         var target = end.Box;
-        var simple = LinkRouting.Orthogonal(start, end, stub, grid);
-        var found = new List<DiagramRect>();
-        if (IsClear(simple, obstacles, sourceId, targetId, margin, source, target, found))
-        {
-            return simple;
-        }
-
-        var endMargin = Math.Min(margin, stub / 2);
+        var blockers = new List<DiagramRect>();
         var startOut = LinkRouting.Step(start.Outer, start.Side, stub);
         var endOut = LinkRouting.Step(end.Outer, end.Side, stub);
         if ((startOut != endOut) && (Trapped(startOut) || Trapped(endOut) || Enclosed(startOut, endOut) || Enclosed(endOut, startOut)))
         {
-            return simple;
+            return null;
         }
 
         foreach (var regionMargin in RegionMargins)
         {
-            var region = Region(startOut, endOut, regionMargin);
-            if (Search(start, end, startOut, endOut, Blockers(obstacles, Inflate(region, margin), sourceId, targetId, margin, endMargin, source, target), region, grid) is { } route)
+            var region = Region(startOut, endOut, regionMargin + spread);
+            Collect(region);
+            if (Search(start, end, startOut, endOut, blockers, region, grid) is { } around)
             {
-                return route;
+                return Push(around);
             }
         }
 
-        var blockers = new List<DiagramRect>();
+        blockers.Clear();
         obstacles.All(sourceId, targetId, blockers);
         var all = Region(startOut, endOut, margin);
         for (var i = 0; i < blockers.Count; i++)
@@ -55,12 +83,64 @@ internal static class OrthogonalRouter
         blockers.Add(Inflate(source, endMargin));
         blockers.Add(Inflate(target, endMargin));
         all = Union(Union(all, blockers[^1]), blockers[^2]);
-        return Search(start, end, startOut, endOut, blockers, Inflate(all, 40), grid) ?? simple;
+        return Search(start, end, startOut, endOut, blockers, Inflate(all, 40), grid) is { } far ? Push(far) : null;
+
+        ImmutableArray<DiagramPoint> Push(List<DiagramPoint> route)
+        {
+            var points = CollectionsMarshal.AsSpan(route);
+            var last = LinkRouting.Compact(points[1..^1]).Length + 1;
+            points[last] = points[^1];
+            points = points[..(last + 1)];
+            if (points.Length > 4)
+            {
+                PushBend(points, 0, 1, start.Side);
+                PushBend(points, last, -1, end.Side);
+            }
+
+            return LinkRouting.Simplify(points);
+        }
+
+        void PushBend(Span<DiagramPoint> points, int from, int step, DiagramSide side)
+        {
+            var pushed = points[from + step];
+            ref var bend = ref points[from + (step * 2)];
+            ref var turn = ref points[from + (step * 3)];
+            if ((LinkEnds.Ahead(side, pushed, bend) >= 0) || (LinkEnds.Ahead(side, turn, points[from + (step * 4)]) >= 0))
+            {
+                return;
+            }
+
+            var next = LinkRouting.IsHorizontal(side) ? turn with { X = pushed.X } : turn with { Y = pushed.Y };
+            for (var i = 0; i < blockers.Count; i++)
+            {
+                var blocker = i < blockers.Count - 2 ? Inflate(blockers[i], laneRoom) : blockers[i];
+                if (SegmentCrosses(pushed, next, blocker) || SegmentCrosses(next, turn, blocker))
+                {
+                    return;
+                }
+            }
+
+            (bend, turn) = (pushed, next);
+        }
 
         bool Enclosed(DiagramPoint point, DiagramPoint other)
         {
             var region = Region(point, point, EnclosureMargin);
-            return Separated(point, other, Blockers(obstacles, Inflate(region, margin), sourceId, targetId, margin, endMargin, source, target), region, grid);
+            Collect(region);
+            return !IsOpen(point, blockers) && Separated(point, other, blockers, region, grid);
+        }
+
+        void Collect(DiagramRect region)
+        {
+            blockers.Clear();
+            obstacles.Query(Inflate(region, margin), sourceId, targetId, blockers);
+            for (var i = 0; i < blockers.Count; i++)
+            {
+                blockers[i] = Inflate(blockers[i], margin);
+            }
+
+            blockers.Add(Inflate(source, endMargin));
+            blockers.Add(Inflate(target, endMargin));
         }
 
         bool Trapped(DiagramPoint point)
@@ -84,10 +164,10 @@ internal static class OrthogonalRouter
         }
     }
 
-    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
+    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double least)
     {
-        var simple = LinkRouting.Orthogonal(start, end, stub, grid);
-        return IsClear(simple, obstacles, sourceId, targetId, margin, start.Box, end.Box, []) ? simple : null;
+        var simple = Leaving(LinkRouting.Orthogonal(start, end, stub, grid), start, end, least);
+        return (simple is { } route) && IsClear(route, obstacles, sourceId, targetId, margin, start.Box, end.Box, []) ? route : null;
     }
 
     public static bool Avoids(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end, ObstacleIndex obstacles, string sourceId, string targetId, double margin) =>
@@ -104,6 +184,26 @@ internal static class OrthogonalRouter
         }
 
         return false;
+    }
+
+    private static bool IsOpen(DiagramPoint point, List<DiagramRect> blockers)
+    {
+        var (up, right, down, left) = (true, true, true, true);
+        foreach (var blocker in blockers)
+        {
+            if ((point.X > blocker.X) && (point.X < blocker.Right))
+            {
+                up &= blocker.Y >= point.Y;
+                down &= blocker.Bottom <= point.Y;
+            }
+            else if ((point.Y > blocker.Y) && (point.Y < blocker.Bottom))
+            {
+                left &= blocker.X >= point.X;
+                right &= blocker.Right <= point.X;
+            }
+        }
+
+        return up || right || down || left;
     }
 
     public static bool Separated(DiagramPoint point, DiagramPoint other, List<DiagramRect> blockers, DiagramRect region, double grid)
@@ -202,20 +302,6 @@ internal static class OrthogonalRouter
         }
 
         return true;
-    }
-
-    private static List<DiagramRect> Blockers(ObstacleIndex obstacles, DiagramRect area, string sourceId, string targetId, double margin, double endMargin, DiagramRect source, DiagramRect target)
-    {
-        var blockers = new List<DiagramRect>();
-        obstacles.Query(area, sourceId, targetId, blockers);
-        for (var i = 0; i < blockers.Count; i++)
-        {
-            blockers[i] = Inflate(blockers[i], margin);
-        }
-
-        blockers.Add(Inflate(source, endMargin));
-        blockers.Add(Inflate(target, endMargin));
-        return blockers;
     }
 
     private static bool SegmentCrosses(DiagramPoint a, DiagramPoint b, DiagramRect rect)
@@ -386,7 +472,7 @@ internal static class OrthogonalRouter
         return generation;
     }
 
-    private static ImmutableArray<DiagramPoint>? Search(LinkAnchor start, LinkAnchor end, DiagramPoint startOut, DiagramPoint endOut, List<DiagramRect> blockers, DiagramRect region, double grid)
+    private static List<DiagramPoint>? Search(LinkAnchor start, LinkAnchor end, DiagramPoint startOut, DiagramPoint endOut, List<DiagramRect> blockers, DiagramRect region, double grid)
     {
         var work = scratch ??= new Scratch();
         var generation = Lay(work, blockers, region, startOut, endOut, grid, out var xs, out var ys);
@@ -548,23 +634,21 @@ internal static class OrthogonalRouter
         }
     }
 
-    private static ImmutableArray<DiagramPoint> Build(LinkAnchor start, LinkAnchor end, DiagramPoint startOut, DiagramPoint endOut, int[] parent, int goal, double[] xs, double[] ys, int width)
+    private static List<DiagramPoint> Build(LinkAnchor start, LinkAnchor end, DiagramPoint startOut, DiagramPoint endOut, int[] parent, int goal, double[] xs, double[] ys, int width)
     {
-        var nodes = new List<DiagramPoint>();
+        var points = new List<DiagramPoint> { end.Outer, endOut };
         var state = parent[goal];
         while (state >= 0)
         {
             var node = state / 2;
-            nodes.Add(new DiagramPoint(xs[node % width], ys[node / width]));
+            points.Add(new DiagramPoint(xs[node % width], ys[node / width]));
             state = parent[state];
         }
 
-        nodes.Reverse();
-        var points = new List<DiagramPoint>(nodes.Count + 4) { start.Outer, startOut };
-        points.AddRange(nodes);
-        points.Add(endOut);
-        points.Add(end.Outer);
-        return LinkRouting.Simplify(points);
+        points.Add(startOut);
+        points.Add(start.Outer);
+        points.Reverse();
+        return points;
     }
 
     private sealed class Scratch

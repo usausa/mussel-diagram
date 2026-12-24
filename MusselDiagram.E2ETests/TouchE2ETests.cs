@@ -91,6 +91,28 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ASegmentOfTheSelectedLinkIsDraggedAndALongPressOnItsHandleLeavesTheSelection(string mode)
+    {
+        await OpenAsync(mode);
+        var line = opened!.View.Locator("g.mussel-diagram-link[data-id='pin-star2'] > .mussel-diagram-link-hit");
+        var handles = opened.View.Locator(".mussel-diagram-overlay [data-route]");
+        await TapAsync((160, 200));
+        await Expect(handles).ToHaveCountAsync(3);
+
+        await TouchAsync("touchStart", (160, 240));
+        await MoveAsync([(160, 240)], [(190, 240)]);
+        await TouchAsync("touchEnd");
+        await Expect(line).ToHaveAttributeAsync("d", "M94,180L190,180L190,300L226,300");
+        await Expect(handles).ToHaveCountAsync(3);
+
+        await LongPressAsync((190, 240));
+        await Expect(handles).ToHaveCountAsync(0);
+        await Expect(opened.View.Locator("[data-selected]")).ToHaveCountAsync(0);
+        await Expect(line).ToHaveAttributeAsync("d", "M94,180L190,180L190,300L226,300");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task ALongPressOnTheBackgroundOpensTheMenuThere(string mode)
     {
         await OpenAsync(mode);
@@ -202,6 +224,34 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await MoveAsync([from], [(120, 520)]);
         await TouchAsync("touchEnd");
         await Expect(nodes).ToHaveCountAsync(14);
+    }
+
+    [Fact]
+    public async Task AFingerMovedWhileThePageIsFrozenPansTheView()
+    {
+        await OpenAsync("server");
+
+        await TouchAsync("touchStart", (700, 470));
+        await MoveWhileThePageIsFrozenAsync((700, 470), (700, 370));
+
+        await Expect(opened!.View.Locator(".mussel-diagram-box-selection")).ToHaveCountAsync(0);
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", new Regex(@"^translate\(0,-9\d\) scale\(1\)$"));
+        await TouchAsync("touchEnd");
+    }
+
+    [Fact]
+    public async Task AFingerMovedWhileThePageIsFrozenDoesNotLiftAPaletteItem()
+    {
+        await OpenAsync("server");
+        var item = await opened!.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
+        var from = (X: item.X + (item.Width / 2) - origin.X, Y: item.Y + (item.Height / 2) - origin.Y);
+
+        await TouchAsync("touchStart", from);
+        await MoveWhileThePageIsFrozenAsync(from, (from.X, from.Y + 40));
+
+        await Expect(opened.Page.Locator(".mussel-diagram-palette [data-armed]")).ToHaveCountAsync(0);
+        await Expect(opened.Page.Locator(".mussel-diagram-drag-ghost")).ToHaveCountAsync(0);
+        await TouchAsync("touchEnd");
     }
 
     [Fact]
@@ -336,6 +386,43 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TwoTapsWithTheConnectToolAddALink(string mode)
+    {
+        await OpenAsync(mode);
+        var view = opened!.View;
+        var links = view.Locator("g.mussel-diagram-link");
+        await UseTheConnectToolAsync();
+
+        await TapAsync((250, 300));
+        await Expect(view).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(view.Locator("g[data-selected]")).ToHaveCountAsync(0);
+        await TapAsync((576, 236));
+        await Expect(view.Locator(".mussel-diagram-reason")).ToBeVisibleAsync();
+        await Expect(view).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(links).ToHaveCountAsync(9);
+        await TapAsync((550, 340));
+
+        await Expect(links).ToHaveCountAsync(10);
+        await Expect(view).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(view.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ASecondTapOnTheBodyOfAnElementTakesItsNearestPort(string mode)
+    {
+        await OpenAsync(mode);
+        await UseTheConnectToolAsync();
+
+        await TapAsync((250, 300));
+        await TapAsync((355, 200));
+
+        await Expect(opened!.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M274,'][d$='L330,190']")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task PanningAndPinchingKeepTheEditorOpen(string mode)
     {
         await OpenAsync(mode);
@@ -370,6 +457,18 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         origin = (box.X, box.Y);
     }
 
+    private async Task UseTheConnectToolAsync()
+    {
+        await opened!.Page.Locator("[data-tool='connect']").TapAsync().ConfigureAwait(true);
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas")).ToHaveClassAsync(new Regex("mussel-diagram-connect-tool")).ConfigureAwait(true);
+    }
+
+    private async Task TapAsync((double X, double Y) point)
+    {
+        await TouchAsync("touchStart", point).ConfigureAwait(true);
+        await TouchAsync("touchEnd").ConfigureAwait(true);
+    }
+
     private async Task LongPressAsync((double X, double Y) point)
     {
         await TouchAsync("touchStart", point).ConfigureAwait(true);
@@ -384,6 +483,22 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             var points = from.Select((x, i) => (x.X + ((to[i].X - x.X) * step / 10), x.Y + ((to[i].Y - x.Y) * step / 10))).ToArray();
             await TouchAsync("touchMove", points).ConfigureAwait(true);
         }
+    }
+
+    private async Task MoveWhileThePageIsFrozenAsync((double X, double Y) from, (double X, double Y) to)
+    {
+        var frozen = opened!.Page.EvaluateAsync("() => { const end = performance.now() + 600; while (performance.now() < end); }");
+        await Task.Delay(150, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var moves = new List<Task>();
+        for (var step = 1; step <= 10; step++)
+        {
+            moves.Add(TouchAsync("touchMove", (from.X + ((to.X - from.X) * step / 10), from.Y + ((to.Y - from.Y) * step / 10))));
+            await Task.Delay(16, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }
+
+        await frozen.ConfigureAwait(true);
+        await Task.WhenAll(moves).ConfigureAwait(true);
+        await Task.Delay(250, TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
 
     private Task<JsonElement?> TouchAsync(string type, params (double X, double Y)[] points) =>

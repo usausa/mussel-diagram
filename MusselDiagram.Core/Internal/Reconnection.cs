@@ -26,7 +26,7 @@ internal static class Reconnection
                     continue;
                 }
 
-                var link = entering with { Id = DiagramIds.Create(), Target = target, Route = [], RouteState = default, RouteError = null, LabelPositions = [] };
+                var link = entering with { Id = DiagramIds.Create(), Target = target, Route = [], RouteState = default, RouteError = null, HandRoute = default, LabelPositions = [] };
                 if (DiagramRules.CheckConnection(editor.Build(snapshot.Version), index, link.Source, link.Target, link.Type, static _ => true, null, true) is null)
                 {
                     editor.Add(link);

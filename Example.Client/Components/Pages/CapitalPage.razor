@@ -1,0 +1,24 @@
+@page "/capital"
+
+<PageTitle>資本関係図 - MusselDiagram</PageTitle>
+
+<div class="diagram-page diagram-with-palette">
+    <aside class="diagram-sidebar">
+        <MusselDiagramPalette View="view" />
+    </aside>
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" LinkType="@linkType" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" class="example-capital">
+            <SelectionButtons />
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" />
+    </div>
+    <aside class="diagram-panel" data-panel="capital">
+        <MudSelect T="string" Label="既定の線" Value="@linkType" ValueChanged="@(v => linkType = v ?? CapitalDiagrams.Investment)" data-field="link-type">
+            @foreach (var (type, name) in CapitalDiagrams.Relations)
+            {
+                <MudSelectItem Value="@type">@name</MudSelectItem>
+            }
+        </MudSelect>
+    </aside>
+</div>

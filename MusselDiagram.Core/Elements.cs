@@ -66,6 +66,12 @@ public sealed record DiagramLink : DiagramElement
 
     public string? RouteError { get; init; }
 
+    internal ImmutableArray<DiagramPoint> HandRoute { get; init; }
+
+    internal ImmutableArray<DiagramPoint> OwnRoute => HandRoute.IsDefault ? Route : HandRoute;
+
+    internal bool IsManual => RouteState == DiagramRouteState.Manual;
+
     public string? Label { get; init; }
 
     public ImmutableDictionary<string, string> Texts { get; init; } = [];
@@ -107,6 +113,8 @@ public sealed record DiagramLinkLook
     public DiagramLineForm? Form { get; init; }
 
     public double? CornerRadius { get; init; }
+
+    public DiagramLineJump? Jump { get; init; }
 }
 
 public sealed record DiagramSharedItem : DiagramElement

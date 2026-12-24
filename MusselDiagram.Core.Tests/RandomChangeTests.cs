@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using System.Collections.Immutable;
+
 using MusselDiagram.Internal;
 
 public sealed class RandomChangeTests
@@ -11,6 +13,8 @@ public sealed class RandomChangeTests
     [InlineData(100)]
     [InlineData(200)]
     [InlineData(300)]
+    [InlineData(12580)]
+    [InlineData(16270)]
     public void EveryChangeLeavesWhatADiagramMadeAnewWouldShow(int first)
     {
         for (var seed = first; seed < first + 15; seed++)
@@ -67,6 +71,49 @@ public sealed class RandomChangeTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    [InlineData(200)]
+    [InlineData(300)]
+    public void HandmadeRoutesStayWholeAndAreTheSameAfterLoading(int first)
+    {
+        var count = 0;
+        for (var seed = first; seed < first + 25; seed++)
+        {
+            var changes = new RandomChanges(seed, seed % 2 == 0, true);
+            var diagram = changes.Diagram;
+            diagram.Changed += (_, e) => Check(e.After, diagram.Index);
+            for (var i = 0; i < 80; i++)
+            {
+                changes.Apply(1, i % 5 == 0 ? Skip : null);
+                if (i % 9 == 0)
+                {
+                    diagram.Undo();
+                }
+
+                if (i % 13 == 0)
+                {
+                    diagram.Redo();
+                }
+
+                var json = diagram.ToJson();
+                var loaded = new Diagram(diagram.Schema);
+                Assert.Empty(loaded.LoadJson(json));
+                foreach (var link in diagram.Snapshot.Links.Where(x => x.IsManual && (BoundsOf(diagram, x.Source) == BoundsOf(loaded, x.Source)) && (BoundsOf(diagram, x.Target) == BoundsOf(loaded, x.Target))))
+                {
+                    count++;
+                    var other = (DiagramLink)loaded.Find(link.Id)!;
+                    Assert.True(SnapshotContent.SameRoute(link, other), $"Seed {seed}, change {i}, link {link.Id}: {String.Join(' ', link.Route)} | {String.Join(' ', other.Route)}");
+                }
+            }
+        }
+
+        Assert.True(count > 100, $"{count}");
+
+        static DiagramRect BoundsOf(Diagram diagram, DiagramLinkEnd end) => ((DiagramBox)diagram.Find(end.ElementId)!).Bounds;
+    }
+
     private static string[] Boxes(Diagram diagram) =>
         [.. diagram.Snapshot.Groups.Concat<DiagramBox>(diagram.Snapshot.Nodes).Select(static x => $"{x.Id} {x.ParentId} {x.Collapsed} {x.Bounds}").Order(StringComparer.Ordinal)];
 
@@ -76,13 +123,16 @@ public sealed class RandomChangeTests
         Assert.Equal(Tables(anew, index), Tables(snapshot, index));
 
         var trees = snapshot.TreesOf(index);
+        var lanes = snapshot.LanesOf(index);
+        Assert.Empty(lanes.ChangedFrom(anew.LanesOf(index)));
         foreach (var group in snapshot.Groups)
         {
             if (group.Kind == DiagramGroupKind.Overlay)
             {
                 var members = group.MemberIds.Select(x => Shown(trees.HolderOf(x) ?? x)).ToArray();
                 var (left, top) = (members.Min(static x => x.X) - 20, members.Min(static x => x.Y) - 40);
-                Assert.Equal(new DiagramRect(left, top, members.Max(static x => x.Right) + 20 - left, members.Max(static x => x.Bottom) + 20 - top), group.Bounds);
+                var bounds = new DiagramRect(left, top, members.Max(static x => x.Right) + 20 - left, members.Max(static x => x.Bottom) + 20 - top);
+                Assert.Equal((Rounded(new DiagramPoint(left, top)), Rounded(new DiagramPoint(bounds.Right, bounds.Bottom))), (Rounded(new DiagramPoint(group.Bounds.X, group.Bounds.Y)), Rounded(new DiagramPoint(group.Bounds.Right, group.Bounds.Bottom))));
                 continue;
             }
 
@@ -93,15 +143,70 @@ public sealed class RandomChangeTests
             }
         }
 
+        Assert.Equal(snapshot.Links.Count(static x => x.IsManual), snapshot.ManualLinks);
         foreach (var link in snapshot.Links)
         {
             var (source, target) = trees.ShownEnds(link);
+            if (link.IsManual)
+            {
+                Assert.Null(lanes.Find(link.Id));
+                CheckManual(link);
+                Assert.True((source != link.Source) || (target != link.Target) || IsFolded(source) || IsFolded(target) || link.OwnRoute.SequenceEqual(link.Route), $"{link.Id}");
+                continue;
+            }
+
             var tree = (trees.HoldersOf(link) == (null, null)) && String.Equals(trees.ParentLinkOf(link.Target.ElementId), link.Id, StringComparison.Ordinal) ? TreeEdits.ArrangementOf(snapshot, index, trees, link.Target.ElementId) : null;
-            var (start, end) = LinkEnds.Anchors(EndOf(source), EndOf(target), LinkRouting.FormOf(index.FindLinkType(link.Type), link.Look), index.Schema.GridSize, tree);
-            Assert.Equal((start.Position, end.Position), (link.Route[0], link.Route[^1]));
+            var type = index.FindLinkType(link.Type);
+            var course = new LinkCourse(lanes.Find(link.Id), EndOf(source), EndOf(target), type, LinkRouting.FormOf(type, link.Look), index.Schema.GridSize, tree);
+            Assert.Equal((Rounded(course.Start.Position), Rounded(course.End.Position)), (Rounded(link.Route[0]), Rounded(link.Route[^1])));
+            if (course.IsLoop || (course.Form != DiagramLineForm.Orthogonal))
+            {
+                Assert.Equal(course.Simple().Select(Rounded), link.Route.Select(Rounded));
+            }
         }
 
+        void CheckManual(DiagramLink link)
+        {
+            var form = LinkRouting.FormOf(index.FindLinkType(link.Type), link.Look);
+            Assert.NotEqual(DiagramLineForm.Curved, form);
+            var (route, source, target) = (link.OwnRoute, OpenEndOf(link.Source), OpenEndOf(link.Target));
+            Assert.True(route.Length >= 2);
+            CheckEnd(source, target, form, route, route[0]);
+            CheckEnd(target, source, form, route, route[^1]);
+            if (form == DiagramLineForm.Orthogonal)
+            {
+                var lines = Enumerable.Range(1, route.Length - 1).Where(x => route[x - 1] != route[x]).Select(x => (IsEven: x % 2 == 0, IsLevel: route[x - 1].Y.Equals(route[x].Y), IsUpright: route[x - 1].X.Equals(route[x].X))).ToArray();
+                Assert.All(lines, static x => Assert.NotEqual(x.IsLevel, x.IsUpright));
+                Assert.True(lines.Select(static x => x.IsLevel == x.IsEven).Distinct().Count() <= 1);
+            }
+        }
+
+        static void CheckEnd(LinkEndBox box, LinkEndBox other, DiagramLineForm form, ImmutableArray<DiagramPoint> route, DiagramPoint point)
+        {
+            var bounds = box.Bounds;
+            if (box.Port is null)
+            {
+                Assert.Equal(0, Math.Min(Math.Min(Math.Abs(point.X - bounds.X), Math.Abs(point.Y - bounds.Y)), Math.Min(Math.Abs(bounds.Right - point.X), Math.Abs(bounds.Bottom - point.Y))), 6);
+            }
+            else
+            {
+                Assert.Equal(box.Reference, point);
+            }
+
+            if (((form == DiagramLineForm.Orthogonal) || (box.Port is null)) && !LinkEnds.Union(bounds, other.Bounds).Equals(bounds))
+            {
+                var inside = new DiagramRect(bounds.X + 0.001, bounds.Y + 0.001, bounds.Width - 0.002, bounds.Height - 0.002);
+                Assert.False(Enumerable.Range(1, route.Length - 1).Any(x => LinkEnds.RunsThrough(inside, route[x - 1], route[x])), $"{form} {bounds} {other.Bounds} {String.Join(' ', route)}");
+            }
+        }
+
+        bool IsFolded(DiagramLinkEnd end) => index.IsFolded((DiagramBox)snapshot.Find(end.ElementId)!);
+
+        LinkEndBox OpenEndOf(DiagramLinkEnd end) => index.EndOf((DiagramBox)snapshot.Find(end.ElementId)! with { Collapsed = false }, end.PortId);
+
         DiagramRect Shown(string id) => index.ShownBounds((DiagramBox)snapshot.Find(id)!);
+
+        static DiagramPoint Rounded(DiagramPoint point) => new(Math.Round(point.X, 6), Math.Round(point.Y, 6));
 
         LinkEndBox EndOf(DiagramLinkEnd end) => index.EndOf((DiagramBox)snapshot.Find(end.ElementId)!, end.PortId);
     }
@@ -109,12 +214,14 @@ public sealed class RandomChangeTests
     private static string[] Tables(DiagramSnapshot snapshot, SchemaIndex index)
     {
         var trees = snapshot.TreesOf(index);
+        var lanes = snapshot.LanesOf(index);
         var obstacles = new List<DiagramRect>();
         snapshot.ObstaclesFor(index).All(string.Empty, string.Empty, obstacles);
         return
         [
             $"collapsed {trees.HasCollapsed}",
             .. snapshot.Elements.Keys.Order(StringComparer.Ordinal).Select(x => $"{x} {trees.ParentLinkOf(x)} {String.Join(',', trees.ChildrenOf(x))} {trees.IsHidden(x)} {trees.HolderOf(x)} {trees.HiddenCount(x)}"),
+            .. snapshot.Links.Select(x => $"{x.Id} {lanes.Find(x.Id)} {String.Join(',', lanes.SetOf(x.Id))}"),
             .. obstacles.Select(static x => x.ToString()).Order(StringComparer.Ordinal)
         ];
     }

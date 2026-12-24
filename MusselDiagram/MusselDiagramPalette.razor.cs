@@ -173,7 +173,7 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
             var recent = view.Recent.Select(name => types.Find(x => String.Equals(x.Name, name, StringComparison.Ordinal))).OfType<DiagramBoxType>().ToList();
             if (recent.Count > 0)
             {
-                result.Add(new PaletteRow(null, null, view.Options.RecentTypes, null, !recentClosed, DiagramShape.Rectangle, null, null, default));
+                result.Add(new PaletteRow(null, null, view.Options.RecentTypes, null, !recentClosed, DiagramShape.Rectangle, null, 0, null, default));
                 if (!recentClosed)
                 {
                     result.AddRange(recent.Select(Item));
@@ -185,7 +185,7 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         {
             var definition = index.Schema.Categories.FirstOrDefault(x => String.Equals(x.Name, category, StringComparison.Ordinal));
             var open = searching || ((definition?.Collapsed ?? false) == toggled.Contains(category));
-            result.Add(new PaletteRow(null, category, definition?.DisplayName ?? category, null, open, DiagramShape.Rectangle, null, null, default));
+            result.Add(new PaletteRow(null, category, definition?.DisplayName ?? category, null, open, DiagramShape.Rectangle, null, 0, null, default));
             if (open)
             {
                 result.AddRange(shown.Where(x => String.Equals(x.Category, category, StringComparison.Ordinal)).Select(Item));
@@ -198,7 +198,7 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
         {
             var look = view.RenderContext.Index.LookOf(type);
             var icon = (look.Icon is { } reference) && (view.RenderContext.FindIconId(reference) is not null) ? reference : null;
-            return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.ShapeStyle(look.Fill, look.Stroke), Svg.PreviewBox(type.Size));
+            return new(type, type.Category, type.DisplayName ?? type.Name, icon, true, look.Shape, look.Path, Svg.PreviewRadius(index.RadiusOf(type), type.Size), Svg.ShapeStyle(look.Fill, look.Stroke), Svg.PreviewBox(type.Size));
         }
     }
 
@@ -213,5 +213,5 @@ public sealed partial class MusselDiagramPalette : IAsyncDisposable
     private static string PathTransform(DiagramRect box) =>
         $"translate({Svg.Number(box.X)} {Svg.Number(box.Y)}) scale({Svg.Number(box.Width)} {Svg.Number(box.Height)})";
 
-    private sealed record PaletteRow(DiagramBoxType? Type, string? Category, string Label, string? Icon, bool Open, DiagramShape Shape, string? Path, string? Style, DiagramRect Box);
+    private sealed record PaletteRow(DiagramBoxType? Type, string? Category, string Label, string? Icon, bool Open, DiagramShape Shape, string? Path, double Radius, string? Style, DiagramRect Box);
 }

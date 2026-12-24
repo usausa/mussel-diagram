@@ -106,7 +106,7 @@ internal sealed record HistoryStep(ImmutableArray<ElementChange> Elements, Immut
                     return true;
                 }
             }
-            else if ((mine is not null) && !ReferenceEquals(ElementMerge.Merge(mine, from, to, Find), mine))
+            else if ((mine is not null) && (!ReferenceEquals(ElementMerge.Merge(mine, from, to, Find), mine) || ElementMerge.TakesManualRoute(mine, from, to)))
             {
                 return true;
             }

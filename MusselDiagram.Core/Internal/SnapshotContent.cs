@@ -29,7 +29,7 @@ internal static class SnapshotContent
             (DiagramGroup a, DiagramGroup b) => SameBox(a, b) && (a.Kind == b.Kind) && a.MemberIds.SequenceEqual(b.MemberIds, StringComparer.Ordinal),
             (DiagramBox a, DiagramBox b) => SameBox(a, b),
             (DiagramLink a, DiagramLink b) =>
-                (a.Source == b.Source) && (a.Target == b.Target) && (ignoreRoute || SameRoute(a, b)) &&
+                (a.Source == b.Source) && (a.Target == b.Target) && ((ignoreRoute && !a.IsManual && !b.IsManual) || SameRoute(a, b)) &&
                 String.Equals(a.Label, b.Label, StringComparison.Ordinal) && SameTexts(a.Texts, b.Texts) && SameEntries(a.LabelPositions, b.LabelPositions) &&
                 (a.Look == b.Look) && (a.Locked == b.Locked) && (a.Permissions == b.Permissions),
             (DiagramSharedItem a, DiagramSharedItem b) => String.Equals(a.Label, b.Label, StringComparison.Ordinal),
@@ -38,7 +38,8 @@ internal static class SnapshotContent
     }
 
     public static bool SameRoute(DiagramLink x, DiagramLink y) =>
-        (x.RouteState == y.RouteState) && x.Route.SequenceEqual(y.Route) && String.Equals(x.RouteError, y.RouteError, StringComparison.Ordinal);
+        (x.RouteState == y.RouteState) && x.Route.SequenceEqual(y.Route) && String.Equals(x.RouteError, y.RouteError, StringComparison.Ordinal) &&
+        ((x.HandRoute == y.HandRoute) || x.OwnRoute.SequenceEqual(y.OwnRoute));
 
     public static bool SameShape(DiagramBox x, DiagramBox y) =>
         SameText(x, y) && x.Bounds.Width.Equals(y.Bounds.Width) && x.Bounds.Height.Equals(y.Bounds.Height) && SameEntries(x.LabelSizes, y.LabelSizes);

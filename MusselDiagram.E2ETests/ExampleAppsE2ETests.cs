@@ -87,6 +87,52 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheWorkflowIsConnectedBackwardsFromInPorts(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var view = opened.View;
+        var page = opened.Page;
+        var links = view.Locator("g.mussel-diagram-link");
+        var tools = view.Locator("g.mussel-diagram-link[data-type='ai']");
+        var preview = view.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link");
+        var items = view.Locator(".mussel-diagram-picker-item");
+        await Expect(tools).ToHaveCountAsync(2);
+        await ClickAsync("g.mussel-diagram-link[data-id='agent-stock'] > .mussel-diagram-link-hit");
+        await page.Keyboard.PressAsync("Delete");
+        await Expect(tools).ToHaveCountAsync(1);
+
+        var (stockX, stockY) = await CenterAsync("g.mussel-diagram-node[data-id='stock'] > circle.mussel-diagram-port[data-port='in']");
+        var (toolsX, toolsY) = await CenterAsync("g.mussel-diagram-node[data-id='agent'] > circle.mussel-diagram-port[data-port='tools']");
+        await page.Mouse.MoveAsync(stockX, stockY);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((stockX + toolsX) / 2, (stockY + toolsY) / 2, new() { Steps = 6 });
+        await Expect(preview).ToHaveAttributeAsync("style", new Regex("--example-flow-line"));
+        await page.Mouse.MoveAsync(toolsX, toolsY, new() { Steps = 6 });
+        await Expect(preview).ToHaveAttributeAsync("style", new Regex("#A855F7"));
+        await page.Mouse.UpAsync();
+        await Expect(tools).ToHaveCountAsync(2);
+
+        await DragBetweenAsync(stockX, stockY, stockX - 100, stockY + 140);
+        await Expect(items).ToHaveCountAsync(1);
+        await Expect(items).ToHaveAttributeAsync("data-type", "agent");
+        await Expect(preview).ToHaveAttributeAsync("style", new Regex("#A855F7"));
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(view.Locator("g.mussel-diagram-node[data-type='agent']")).ToHaveCountAsync(2);
+        await Expect(tools).ToHaveCountAsync(3);
+
+        await ClickAsync("g.mussel-diagram-node[data-id='fetch'] > circle.mussel-diagram-port[data-port='in']");
+        await Expect(items).ToHaveCountAsync(4);
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='fetch']")).Not.ToHaveAttributeAsync("data-selected", string.Empty);
+        await page.Keyboard.TypeAsync("HTTP");
+        await Expect(items).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(view.Locator("g.mussel-diagram-node[data-type='http'][data-selected]")).ToHaveAttributeAsync("transform", "translate(60,120)");
+        await Expect(links).ToHaveCountAsync(9);
+        await Expect(view.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M120,150'][d$='200,150']")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheErDiagramRevealsKeysAndEditsColumns(string mode)
     {
         opened = await app.OpenAsync("er", mode);
@@ -447,7 +493,8 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(view.Locator("g.mussel-diagram-node[data-id='card']")).ToHaveAttributeAsync("data-selected", string.Empty);
 
         await page.Mouse.ClickAsync(hexagonX, hexagonY);
-        await Expect(view.Locator("g.mussel-diagram-node[data-id='hexagon']")).ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(view).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='hexagon']")).Not.ToHaveAttributeAsync("data-selected", string.Empty);
         await Expect(links).ToHaveCountAsync(11);
     }
 
@@ -718,6 +765,25 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await page.Locator(".ledger-item[data-device='tr2']").ClickAsync();
         await Expect(view.Locator("g.mussel-diagram-node[data-id='tr2'][data-selected]")).ToHaveCountAsync(1);
         await Expect(page.Locator("[data-panel='ledger'] input[data-field='name']")).ToHaveValueAsync("TR2 動力");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheLinesOfTheSingleLineDiagramJumpWhereTheyCross(string mode)
+    {
+        opened = await app.OpenAsync("electric", mode);
+        var line = opened.View.Locator("g.mussel-diagram-link[data-id='mccb-l1-l1'] > path.mussel-diagram-link-line");
+        await Expect(line).ToHaveAttributeAsync("d", "M140,680L140,740");
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var (startX, startY) = await opened.PointAsync(140, 760);
+        var (endX, endY) = await opened.PointAsync(380, 760);
+
+        await opened.Page.Mouse.MoveAsync(startX, startY);
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(endX, endY, new() { Steps = 10 });
+        await opened.Page.Mouse.UpAsync();
+
+        await Expect(line).ToHaveAttributeAsync("d", "M140,680L140,710L255,710A5,5 0 0 1 265,710L380,710L380,740");
     }
 
     [Theory]
@@ -1160,7 +1226,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         opened = await app.OpenAsync("monitor", mode);
         var page = opened.Page;
 
-        foreach (var action in new[] { "undo", "redo", "cut", "paste", "duplicate", "delete", "bring-to-front", "bring-forward", "send-backward", "send-to-back", "group", "ungroup", "lock", "reset-labels" })
+        foreach (var action in new[] { "undo", "redo", "cut", "paste", "duplicate", "delete", "bring-to-front", "bring-forward", "send-backward", "send-to-back", "group", "ungroup", "lock", "reset-labels", "reset-routes" })
         {
             await Expect(page.Locator($"[data-action='{action}']")).ToBeDisabledAsync();
         }
@@ -1195,7 +1261,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
             ["box-select", "pan", "none"],
             ["zoom-out", "zoom-menu", "zoom-in", "zoom-fit", "zoom-selection"],
             ["bring-to-front", "bring-forward", "send-backward", "send-to-back"],
-            ["group", "ungroup", "lock", "reset-labels", "align-menu", "arrange-menu"]
+            ["group", "ungroup", "lock", "reset-labels", "reset-routes", "align-menu", "arrange-menu"]
         ];
         foreach (var group in groups)
         {
@@ -1345,6 +1411,23 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await Expect(line).ToHaveAttributeAsync("d", new Regex("Q"));
         await Expect(link.Locator("path.mussel-diagram-link-hit")).ToHaveAttributeAsync("d", new Regex("Q"));
         await opened.Page.Mouse.UpAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheBasicPageLetsALinkJumpOverTheLineItCrosses(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var line = opened.View.Locator("g.mussel-diagram-link[data-id='rect-diamond'] > path.mussel-diagram-link-line");
+        await Expect(line).ToHaveAttributeAsync("d", "M380,220L380,260L550,260L550,290");
+        await ClickAsync("g.mussel-diagram-link[data-id='rect-diamond'] > path.mussel-diagram-link-hit");
+
+        await ChooseAsync("link-jump", "円弧");
+        await Expect(line).ToHaveAttributeAsync("d", "M380,220L380,260L425,260A5,5 0 0 1 435,260L550,260L550,290");
+        await ChooseAsync("link-jump", "ギャップ");
+        await Expect(line).ToHaveAttributeAsync("d", "M380,220L380,260L425,260M435,260L550,260L550,290");
+        await ChooseAsync("link-jump", "なし");
+        await Expect(line).ToHaveAttributeAsync("d", "M380,220L380,260L550,260L550,290");
     }
 
     [Theory]

@@ -119,6 +119,10 @@ public sealed class OverlayTests : BunitContext
         Assert.Equal(a, boxes["a"].RenderCount);
         Assert.Equal(b + 1, boxes["b"].RenderCount);
         Assert.Contains("mussel-diagram-state-done", cut.Find("g.mussel-diagram-node[data-id='b']").ClassList);
+
+        cut.Render(static parameters => parameters.Add(static p => p.Overlays, new Dictionary<string, DiagramOverlay> { ["ab"] = new() { States = ["running"] } }));
+
+        Assert.Contains("mussel-diagram-state-running", cut.Find("g.mussel-diagram-link[data-id='ab']").ClassList);
     }
 
     [Fact]

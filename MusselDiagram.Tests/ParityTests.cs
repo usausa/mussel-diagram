@@ -177,11 +177,13 @@ public sealed class ParityTests
         var previews = new JsonArray();
         foreach (var (width, height) in new[] { (34.56, 34.56), (120d, 80d), (140d, 60d), (220d, 60d), (40d, 120d), (800d, 8d), (8d, 800d), (0d, 60d), (-5d, 5d) })
         {
-            var box = Svg.PreviewBox(new DiagramSize(width, height));
-            previews.Add(new JsonObject { ["width"] = width, ["height"] = height, ["expected"] = String.Join(',', new[] { box.X, box.Y, box.Width, box.Height }.Select(LinkRouting.Format)) });
+            var size = new DiagramSize(width, height);
+            var box = Svg.PreviewBox(size);
+            previews.Add(new JsonObject { ["width"] = width, ["height"] = height, ["expected"] = String.Join(',', new[] { box.X, box.Y, box.Width, box.Height, Svg.PreviewRadius(3, size), Svg.PreviewRadius(100, size) }.Select(LinkRouting.Format)) });
         }
 
-        var ends = Ends();
+        var (ends, lanes, handmade) = Ends();
+        var drawn = Drawn();
         var moves = Moves();
         var selects = Selects();
         var data = new JsonObject
@@ -194,6 +196,9 @@ public sealed class ParityTests
             ["searches"] = searches,
             ["previews"] = previews,
             ["ends"] = ends,
+            ["lanes"] = lanes,
+            ["handmade"] = handmade,
+            ["drawn"] = drawn,
             ["moves"] = moves,
             ["selects"] = selects
         };
@@ -216,12 +221,33 @@ public sealed class ParityTests
             Assert.Contains(searches, x => x?["expected"]?.AsArray().Count == 2);
             Assert.InRange(ends.Count(static x => x!["depth"]!.GetValue<bool>()), 100, ends.Count);
             Assert.InRange(ends.Count(static x => x!["figure"]!.GetValue<bool>()), 300, ends.Count);
+            Assert.InRange(ends.Count(static x => x!["rounded"]!.GetValue<bool>()), 50, ends.Count);
             Assert.InRange(ends.Count(static x => x!["straight"]!.GetValue<bool>()), 100, ends.Count);
             Assert.InRange(ends.Count(static x => x!["hidden"]!.GetValue<bool>()), 100, ends.Count);
             foreach (var form in new[] { "orthogonal", "straight", "curved" })
             {
                 Assert.InRange(ends.Count(x => (string?)x!["named"] == form), 100, ends.Count);
             }
+
+            Assert.True(drawn["links"]!.AsArray().Count > 100);
+            var courses = lanes.GroupBy(static x => (string)x!["course"]!, StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => x.Count(), StringComparer.Ordinal);
+            foreach (var form in new[] { "orthogonal", "straight", "curved" })
+            {
+                foreach (var kind in new[] { "whole", "half", "ports", "shared half", "shared ports", "loop", "loop from port", "loop to port" })
+                {
+                    Assert.InRange(courses.GetValueOrDefault($"{form} {kind}"), 30, lanes.Count);
+                }
+            }
+
+            var changes = handmade.GroupBy(static x => $"{x!["form"]} {x["change"]} {((string?)x["expected"] == "none" ? "lost" : "kept")}", StringComparer.Ordinal).ToDictionary(static x => x.Key, static x => x.Count(), StringComparer.Ordinal);
+            foreach (var form in new[] { "orthogonal", "straight" })
+            {
+                foreach (var kind in new[] { "made kept", "made lost", "together kept", "source kept", "source lost", "target kept", "target lost", "resized kept", "reconnected kept", "reconnected lost" })
+                {
+                    Assert.InRange(changes.GetValueOrDefault($"{form} {kind}"), 10, handmade.Count);
+                }
+            }
+
             Assert.Equal([1, 2, 3, 5, 6, 7], moves["cases"]!.AsArray().Select(static x => x!["expected"]!.AsArray().Count).Distinct().Order());
             var values = selects["cases"]!.AsArray().SelectMany(static x => x!["expected"]!.AsObject()).Select(static x => $"{x.Key}={x.Value!.GetValue<bool>()}").ToHashSet(StringComparer.Ordinal);
             Assert.Equal(SelectNames.Select(static x => $"{x}=True").Concat(SelectNames.Select(static x => $"{x}=False")).Order(StringComparer.Ordinal), values.Order(StringComparer.Ordinal));
@@ -233,12 +259,14 @@ public sealed class ParityTests
         }
     }
 
-    private static JsonArray Ends()
+    private static (JsonArray Ends, JsonArray Lanes, JsonArray Handmade) Ends()
     {
         string?[] portIds = [null, null, null, null, "in", "out", "sql", "top", "far"];
         DiagramLook[] looks =
         [
             new(),
+            new() { CornerRadius = 12.5 },
+            new() { CornerRadius = 1000 },
             new() { Shape = DiagramShape.Ellipse },
             new() { Shape = DiagramShape.Diamond },
             new() { Shape = DiagramShape.Path },
@@ -269,21 +297,13 @@ public sealed class ParityTests
         {
             var source = NextBox("source");
             var target = NextBox("target");
-            if (i % 16 == 0)
-            {
-                var (center, size) = (source.Box.Bounds.Center, target.Box.Bounds);
-                target.Box = target.Box with { Bounds = new DiagramRect(center.X - (size.Width / 2), center.Y - (size.Height / 2), size.Width, size.Height) };
-            }
-            else if (i % 16 == 8)
-            {
-                target.Box = target.Box with { Bounds = target.Box.Bounds with { X = source.Box.Bounds.Right } };
-            }
-
+            target.Box = Placed(i, source.Box, target.Box);
             var type = Schema.LinkTypes[random.Next(2) * random.Next(3)];
             var grid = random.Pick(Grids);
             var tree = random.Next(4) == 0 ? random.Pick(Flows) : null;
             var (start, end) = LinkEnds.Anchors(EndOf(source), EndOf(target), type.Form, grid, tree);
             var bare = LinkEnds.Anchors(EndOf(source) with { Labels = [] }, EndOf(target) with { Labels = [] }, type.Form, grid, tree);
+            var square = LinkEnds.Anchors(EndOf(source) with { Labels = [], Radius = 0 }, EndOf(target) with { Labels = [], Radius = 0 }, type.Form, grid, tree);
             var route = LinkRouting.Simple(start, end, type, type.Form, grid);
             ends.Add(new JsonObject
             {
@@ -293,13 +313,166 @@ public sealed class ParityTests
                 ["expected"] = LinkRouting.ToPath(route, type.Form, 0, 0, 0),
                 ["depth"] = (bare.Start.Depth > 0) || (bare.End.Depth > 0),
                 ["figure"] = ((EndOf(source) is { Shape: DiagramShape.Path } first) && Reaches(first, bare.Start)) || ((EndOf(target) is { Shape: DiagramShape.Path } second) && Reaches(second, bare.End)),
+                ["rounded"] = bare != square,
                 ["named"] = bare != (start, end) ? ScriptTables.FormName(type.Form) : null,
                 ["hidden"] = (source.Band ?? target.Band) is not null,
                 ["straight"] = (type.Form == DiagramLineForm.Orthogonal) && (route.Length == 2)
             });
         }
 
-        return ends;
+        string?[] laneIds = [null, null, "in", "out", "sql", "top", "far"];
+        double[] stubs = [0, 5, 20, 30];
+        var lanes = new JsonArray();
+        for (var i = 0; i < 6000; i++)
+        {
+            var source = NextBox("source").Box;
+            var target = Placed(i, source, NextBox("target").Box);
+            var type = Schema.LinkTypes[random.Next(3)] with { StubLength = random.Pick(stubs) };
+            var grid = random.Pick(Grids);
+            var tree = random.Next(8) == 0 ? random.Pick(Flows) : null;
+            var isLoop = random.Next(4) == 0;
+            if (isLoop)
+            {
+                target = source;
+            }
+
+            LinkTrack track = isLoop ? new LinkLoop((DiagramSide)random.Next(4), random.Next(5), random.Pick(sizes) / 4) : NextLane(source, target);
+            var (sourcePort, targetPort) = track switch
+            {
+                LinkLane { Reversed: true } lane => (lane.Ends.To, lane.Ends.From),
+                LinkLane lane => (lane.Ends.From, lane.Ends.To),
+                LinkLoop loop => NextLoopEnds(source, loop),
+                _ => default
+            };
+            var course = new LinkCourse(track, index.EndOf(source, sourcePort?.Id), index.EndOf(target, targetPort?.Id), type, type.Form, grid, tree);
+            var link = new JsonObject
+            {
+                ["sourcePort"] = sourcePort?.Id,
+                ["targetPort"] = targetPort?.Id,
+                ["form"] = ScriptTables.FormName(type.Form),
+                ["stub"] = type.StubLength,
+                ["grid"] = grid,
+                ["flow"] = ScriptTables.FlowName(tree),
+                ["lane"] = track is LinkLane parallel ? JsonSerializer.SerializeToNode(ScriptTables.Lane(parallel), ScriptJsonContext.Default.ScriptLane) : null,
+                ["loop"] = track is LinkLoop around ? JsonSerializer.SerializeToNode(ScriptTables.Loop(around), ScriptJsonContext.Default.ScriptLoop) : null
+            };
+            lanes.Add(new JsonObject
+            {
+                ["source"] = BoxOf(source),
+                ["target"] = BoxOf(target),
+                ["link"] = link,
+                ["expected"] = LinkRouting.ToPath(course.Simple(), type.Form, 0, 0, 0),
+                ["course"] = $"{ScriptTables.FormName(type.Form)} {CourseName(track, sourcePort, targetPort)}"
+            });
+        }
+
+        string[] changes = ["together", "source", "target", "resized", "reconnected"];
+        var handmade = new JsonArray();
+        for (var i = 0; i < 4000; i++)
+        {
+            var source = NextBox("source");
+            var target = NextBox("target");
+            target.Box = Placed(i, source.Box, target.Box);
+            var form = random.Next(3) == 0 ? DiagramLineForm.Straight : DiagramLineForm.Orthogonal;
+            var route = Fitted("made", NextRoute(source.Box.Bounds.Center, target.Box.Bounds.Center), source, target, source.Box.Bounds, target.Box.Bounds, form);
+            if (route.IsDefault)
+            {
+                continue;
+            }
+
+            var (start, end) = (source.Box.Bounds, target.Box.Bounds);
+            var (x, y) = (random.Next(800) - 400, random.Next(800) - 400);
+            var change = random.Pick(changes);
+            if (change is "together" or "source")
+            {
+                source.Box = source.Box with { Bounds = start with { X = start.X + x, Y = start.Y + y } };
+            }
+
+            if (change != "source")
+            {
+                target.Box = target.Box with { Bounds = change == "resized" ? new DiagramRect(end.X, end.Y, random.Pick(sizes), random.Pick(sizes)) : end with { X = end.X + x, Y = end.Y + y } };
+            }
+
+            Fitted(change, route, source, target, start, change == "reconnected" ? null : end, form);
+        }
+
+        return (ends, lanes, handmade);
+
+        ImmutableArray<DiagramPoint> Fitted(string change, ImmutableArray<DiagramPoint> route, (DiagramBox Box, string? Port, string? Band) source, (DiagramBox Box, string? Port, string? Band) target, DiagramRect formerSource, DiagramRect? formerTarget, DiagramLineForm form)
+        {
+            var fitted = ManualRoute.Fit(route, new ManualEnd(EndOf(source), formerSource), new ManualEnd(EndOf(target), formerTarget), form);
+            handmade.Add(new JsonObject
+            {
+                ["source"] = BoxOf(source.Box),
+                ["target"] = BoxOf(target.Box),
+                ["sourcePort"] = source.Band is null ? source.Port : null,
+                ["targetPort"] = target.Band is null ? target.Port : null,
+                ["formerSource"] = RectOf(formerSource),
+                ["formerTarget"] = RectOf(formerTarget),
+                ["route"] = new JsonArray([.. route.Select(static x => new JsonObject { ["x"] = x.X, ["y"] = x.Y })]),
+                ["form"] = ScriptTables.FormName(form),
+                ["change"] = change,
+                ["expected"] = fitted.IsDefault ? "none" : LinkRouting.ToPath(fitted, form, 0, 0, 0)
+            });
+            return fitted;
+        }
+
+        static JsonObject? RectOf(DiagramRect? bounds) =>
+            bounds is { } rect ? new JsonObject { ["x"] = rect.X, ["y"] = rect.Y, ["w"] = rect.Width, ["h"] = rect.Height } : null;
+
+        ImmutableArray<DiagramPoint> NextRoute(DiagramPoint from, DiagramPoint to)
+        {
+            var points = new List<DiagramPoint> { from };
+            var isHorizontal = random.Next(2) == 0;
+            for (var i = random.Next(6); i > 0; i--)
+            {
+                var (x, y) = (random.Next(80) * 10, random.Next(80) * 10);
+                points.Add(random.Next(5) switch
+                {
+                    0 => new DiagramPoint(x, y),
+                    1 => points[^1],
+                    _ => isHorizontal ? points[^1] with { X = x } : points[^1] with { Y = y }
+                });
+                isHorizontal = !isHorizontal;
+            }
+
+            return [.. points, to];
+        }
+
+        static DiagramBox Placed(int i, DiagramBox source, DiagramBox target)
+        {
+            var (center, bounds) = (source.Bounds.Center, target.Bounds);
+            return (i % 16) switch
+            {
+                0 => target with { Bounds = new DiagramRect(center.X - (bounds.Width / 2), center.Y - (bounds.Height / 2), bounds.Width, bounds.Height) },
+                4 => target with { Bounds = source.Bounds with { X = source.Bounds.Right + (bounds.Width / 2) } },
+                8 => target with { Bounds = bounds with { X = source.Bounds.Right } },
+                _ => target
+            };
+        }
+
+        LinkLane NextLane(DiagramBox source, DiagramBox target)
+        {
+            var isReversed = random.Next(2) == 0;
+            var (from, to) = isReversed ? (target, source) : (source, target);
+            LaneEnds[] pairs = [.. Enumerable.Range(0, 3).Select(_ => new LaneEnds(index.FindPort(from, random.Pick(laneIds)), index.FindPort(to, random.Pick(laneIds))))];
+            ImmutableArray<LaneEnds> members = [.. Enumerable.Range(0, 2 + random.Next(4)).Select(_ => random.Pick(pairs))];
+            return new LinkLane(random.Next(members.Length), new LaneSet(members, random.Next(2) * random.Next(60), random.Next(2) * random.Next(30)), isReversed);
+        }
+
+        (PortPlacement? Source, PortPlacement? Target) NextLoopEnds(DiagramBox box, LinkLoop loop)
+        {
+            var port = random.Next(2) == 0 ? index.PortsOf(box).FirstOrDefault(x => (x.Side == loop.Side) || (x.Side == LinkRouting.Turn(loop.Side, 1))) : null;
+            return random.Next(2) == 0 ? (port, null) : (null, port);
+        }
+
+        static string CourseName(LinkTrack track, PortPlacement? source, PortPlacement? target) => track switch
+        {
+            LinkLoop => (source ?? target) is null ? "loop" : $"loop {(source is null ? "to" : "from")} port",
+            LinkLane { Ends.HasPort: false } => "whole",
+            LinkLane lane => $"{(lane.IsShared ? "shared " : string.Empty)}{(lane.Ends.IsHalf ? "half" : "ports")}",
+            _ => string.Empty
+        };
 
         (DiagramBox Box, string? Port, string? Band) NextBox(string id)
         {
@@ -337,6 +510,52 @@ public sealed class ParityTests
 
         static bool Reaches(LinkEndBox box, LinkAnchor anchor) =>
             (box.Port is null) && (anchor.Position.X > box.Bounds.X + 1) && (anchor.Position.X < box.Bounds.Right - 1) && (anchor.Position.Y > box.Bounds.Y + 1) && (anchor.Position.Y < box.Bounds.Bottom - 1);
+    }
+
+    private static JsonObject Drawn()
+    {
+        string[] types = ["ortho", "line", "curve"];
+        string[] ids = ["a", "b", "s1", "s2", "shelf", "inside", "tray", "kept"];
+        var random = new RandomNumbers();
+        var diagram = new Diagram(Schema);
+        diagram.Add(new DiagramNode { Id = "a", Type = "box", Bounds = new DiagramRect(0, 0, 100, 50) });
+        diagram.Add(new DiagramNode { Id = "b", Type = "box", Bounds = new DiagramRect(300.125, 100.375, 100, 50) });
+        diagram.Add(new DiagramNode { Id = "s1", Type = "svc", Bounds = new DiagramRect(0, 300, 120, 61) });
+        diagram.Add(new DiagramNode { Id = "s2", Type = "svc", Bounds = new DiagramRect(400.5, 500.25, 120, 60) });
+        diagram.Add(new DiagramGroup { Id = "shelf", Type = "shelf", Bounds = new DiagramRect(800, 0, 300, 250) });
+        diagram.Add(new DiagramNode { Id = "inside", Type = "svc", Bounds = new DiagramRect(850, 100, 120, 60), ParentId = "shelf" });
+        diagram.Add(new DiagramGroup { Id = "tray", Type = "shelf", Bounds = new DiagramRect(800, 500, 300, 250) });
+        diagram.Add(new DiagramNode { Id = "kept", Type = "svc", Bounds = new DiagramRect(850, 600, 120, 60), ParentId = "tray" });
+        for (var i = 0; i < 160; i++)
+        {
+            diagram.Connect(new DiagramLink { Id = $"link{i}", Type = random.Pick(types), Source = NextEnd(), Target = NextEnd() });
+        }
+
+        diagram.Replace((DiagramGroup)diagram.Snapshot.Find("shelf")! with { Collapsed = true });
+        var (snapshot, index) = (diagram.Snapshot, diagram.Index);
+        var (trees, lanes) = (snapshot.TreesOf(index), snapshot.LanesOf(index));
+        var links = new JsonArray();
+        foreach (var link in snapshot.Links.Where(x => !trees.IsHidden(x.Id)))
+        {
+            var (source, target) = trees.ShownEnds(link);
+            var type = index.FindLinkType(link.Type)!;
+            links.Add(new JsonObject
+            {
+                ["id"] = link.Id,
+                ["expected"] = LinkRouting.ToPath(new LinkCourse(lanes.Find(link.Id), EndOf(source), EndOf(target), type, type.Form, 0).Simple(), type.Form, 0, 0, 0)
+            });
+        }
+
+        return new JsonObject { ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(0, snapshot, index)).GetRawText()), ["links"] = links };
+
+        DiagramLinkEnd NextEnd()
+        {
+            var id = random.Pick(ids);
+            var ports = diagram.Index.PortsOf((DiagramBox)diagram.Snapshot.Find(id)!);
+            return new DiagramLinkEnd(id, ports.IsEmpty || (random.Next(2) == 0) ? null : ports[random.Next(ports.Length)].Id);
+        }
+
+        LinkEndBox EndOf(DiagramLinkEnd end) => index.EndOf((DiagramBox)snapshot.Find(end.ElementId)!, end.PortId);
     }
 
     private static JsonObject Moves()

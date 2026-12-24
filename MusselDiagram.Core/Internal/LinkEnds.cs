@@ -7,8 +7,10 @@ internal readonly record struct LinkAnchor(DiagramPoint Outer, DiagramSide Side,
     public DiagramPoint Position => Depth > 0 ? LinkRouting.Step(Outer, Side, -Depth) : Outer;
 }
 
-internal readonly record struct LinkEndBox(DiagramRect Bounds, DiagramShape Shape, ImmutableArray<OutlineEdge> Outline, PortPlacement? Port, ImmutableArray<LabelExtent> Labels)
+internal readonly record struct LinkEndBox(DiagramRect Bounds, DiagramShape Shape, double Radius, ImmutableArray<OutlineEdge> Outline, PortPlacement? Port, ImmutableArray<LabelExtent> Labels)
 {
+    public double CornerRadius => LookValues.LimitRadius(Radius, Bounds.Width, Bounds.Height);
+
     public DiagramPoint Reference => Port?.PositionIn(Bounds) ?? Bounds.Center;
 
     public DiagramRect Frame => Port?.PositionIn(Bounds) is { } position ? new DiagramRect(position.X, position.Y, 0, 0) : Bounds;
@@ -37,10 +39,25 @@ internal static class LinkEnds
 
         var first = PastLabel(source, start);
         var last = PastLabel(target, end);
-        return (Room(start, end) >= 0) && (Room(first, last) < LinkRouting.MarkerLength) ? (start, end) : (first, last);
+        return Passes(start, end, first, last) ? (first, last) : (start, end);
     }
 
-    private static (LinkAnchor Start, LinkAnchor End) OnOutline(LinkEndBox source, LinkEndBox target, DiagramLineForm form, double grid, IDiagramTreeLayout? tree)
+    public static bool Passes(LinkAnchor start, LinkAnchor end, LinkAnchor first, LinkAnchor last) =>
+        !((Room(start, end) >= 0) && (Room(first, last) < LinkRouting.MarkerLength));
+
+    public static (LinkAnchor Start, LinkAnchor End) PastLabels(LinkEndBox source, LinkEndBox target, LinkAnchor start, LinkAnchor end, DiagramLineForm form, bool passes)
+    {
+        if (form == DiagramLineForm.Straight)
+        {
+            return AlongLine(source, target, start, end);
+        }
+
+        return passes ? (PastLabel(source, start), PastLabel(target, end)) : (start, end);
+    }
+
+    public static bool FollowsTree(IDiagramTreeLayout? tree) => tree is DiagramTreeLayout or DiagramMindMapLayout;
+
+    public static (LinkAnchor Start, LinkAnchor End) OnOutline(LinkEndBox source, LinkEndBox target, DiagramLineForm form, double grid, IDiagramTreeLayout? tree, double spread = 0)
     {
         if ((tree is not null) && (TreeSides(tree, source.Bounds, target.Bounds) is { } flow))
         {
@@ -54,13 +71,54 @@ internal static class LinkEnds
 
         if ((Facing(source.Frame, target.Frame, grid) is { } facing) && source.CanLeave(facing.Source) && target.CanLeave(facing.Target))
         {
-            return (At(source, facing.Source, facing.Along), At(target, facing.Target, facing.Along));
+            var (start, end) = (At(source, facing.Source, facing.Along), At(target, facing.Target, facing.Along));
+            if ((spread <= 0) || (HasRoom(source, start, spread) && HasRoom(target, end, spread)))
+            {
+                return (start, end);
+            }
         }
 
         return (AtMiddle(source, SideToward(source.Bounds, target.Reference)), AtMiddle(target, SideToward(target.Bounds, source.Reference)));
     }
 
-    private static LinkAnchor PastLabel(LinkEndBox box, LinkAnchor anchor)
+    public static bool AreLevel(LinkAnchor start, LinkAnchor end) =>
+        (start.Side == LinkRouting.Turn(end.Side, 2)) && (Ahead(start.Side, start.Outer, end.Outer) >= 0) && (Ahead(LinkRouting.Turn(start.Side, 1), start.Outer, end.Outer) == 0);
+
+    private static bool HasRoom(LinkEndBox box, LinkAnchor anchor, double spread) =>
+        (box.Port is not null) || (RoomAlong(box, anchor) >= Math.Min(spread, RoomAlong(box, AtMiddle(box, anchor.Side))));
+
+    public static double RoomAlong(LinkEndBox box, LinkAnchor anchor)
+    {
+        var isHorizontal = LinkRouting.IsHorizontal(anchor.Side);
+        var along = isHorizontal ? anchor.Outer.Y : anchor.Outer.X;
+        var (from, to) = isHorizontal ? Span(box.Bounds.Y, box.Bounds.Height) : Span(box.Bounds.X, box.Bounds.Width);
+        return Math.Min(along - from, to - along);
+    }
+
+    public static (double Low, double High) RangeAlong(LinkEndBox box, LinkAnchor anchor, DiagramSide toward)
+    {
+        var isHorizontal = LinkRouting.IsHorizontal(anchor.Side);
+        var along = isHorizontal ? anchor.Outer.Y : anchor.Outer.X;
+        var (from, to) = isHorizontal ? Span(box.Bounds.Y, box.Bounds.Height) : Span(box.Bounds.X, box.Bounds.Width);
+        var (before, after) = (Math.Min(from - along, 0), Math.Max(to - along, 0));
+        return toward is DiagramSide.Right or DiagramSide.Bottom ? (before, after) : (-after, -before);
+    }
+
+    public static double RoomAcross(LinkEndBox box, DiagramPoint normal)
+    {
+        var center = box.Bounds.Center;
+        return Math.Min(
+            1 / ReachOf(box, center, new DiagramPoint(center.X + normal.X, center.Y + normal.Y)),
+            1 / ReachOf(box, center, new DiagramPoint(center.X - normal.X, center.Y - normal.Y))) - CornerInset;
+    }
+
+    public static LinkAnchor Slide(LinkEndBox box, LinkAnchor anchor, DiagramSide toward, double distance)
+    {
+        var point = LinkRouting.Step(anchor.Outer, toward, distance);
+        return At(box, anchor.Side, LinkRouting.IsHorizontal(anchor.Side) ? point.Y : point.X);
+    }
+
+    public static LinkAnchor PastLabel(LinkEndBox box, LinkAnchor anchor)
     {
         foreach (var label in box.Labels)
         {
@@ -88,6 +146,17 @@ internal static class LinkEnds
         }
 
         return anchor;
+    }
+
+    public static LinkAnchor Aim(LinkEndBox box, DiagramPoint toward)
+    {
+        var anchor = Toward(box, toward);
+        var from = anchor.Position;
+        var (dx, dy) = (toward.X - from.X, toward.Y - from.Y);
+        var exit = Exit(box, from, dx, dy);
+        return (1 - exit) * Math.Sqrt((dx * dx) + (dy * dy)) < LinkRouting.MarkerLength
+            ? anchor
+            : anchor with { Outer = new DiagramPoint(from.X + (dx * exit), from.Y + (dy * exit)), Depth = 0 };
     }
 
     private static (LinkAnchor Start, LinkAnchor End) AlongLine(LinkEndBox source, LinkEndBox target, LinkAnchor start, LinkAnchor end)
@@ -130,6 +199,13 @@ internal static class LinkEnds
         return exit;
     }
 
+    public static bool RunsThrough(DiagramRect bounds, DiagramPoint from, DiagramPoint to)
+    {
+        var (enterX, leaveX) = Crossing(from.X, to.X - from.X, bounds.X, bounds.Right);
+        var (enterY, leaveY) = Crossing(from.Y, to.Y - from.Y, bounds.Y, bounds.Bottom);
+        return Math.Max(Math.Max(enterX, enterY), 0) < Math.Min(Math.Min(leaveX, leaveY), 1);
+    }
+
     private static (double Enter, double Leave) Crossing(double from, double delta, double low, double high)
     {
         if (delta == 0)
@@ -147,7 +223,7 @@ internal static class LinkEnds
             ? Ahead(start.Side, start.Outer, end.Outer)
             : null;
 
-    private static double Ahead(DiagramSide side, DiagramPoint from, DiagramPoint to) => side switch
+    public static double Ahead(DiagramSide side, DiagramPoint from, DiagramPoint to) => side switch
     {
         DiagramSide.Top => from.Y - to.Y,
         DiagramSide.Right => to.X - from.X,
@@ -155,7 +231,7 @@ internal static class LinkEnds
         _ => from.X - to.X
     };
 
-    private static DiagramRect Union(DiagramRect a, DiagramRect b)
+    public static DiagramRect Union(DiagramRect a, DiagramRect b)
     {
         var left = Math.Min(a.X, b.X);
         var top = Math.Min(a.Y, b.Y);
@@ -182,7 +258,7 @@ internal static class LinkEnds
         return source.Bottom <= target.Y ? (DiagramSide.Bottom, DiagramSide.Top, x) : (DiagramSide.Top, DiagramSide.Bottom, x);
     }
 
-    private static (double From, double To) Span(double from, double size)
+    public static (double From, double To) Span(double from, double size)
     {
         var inset = Math.Min(CornerInset, size / 2);
         return (from + inset, from + size - inset);
@@ -199,7 +275,7 @@ internal static class LinkEnds
         return LinkRouting.Middle(shared.From, shared.To, (shared == a) || (shared == b) ? 0 : grid);
     }
 
-    private static LinkAnchor At(LinkEndBox box, DiagramSide side, double along)
+    public static LinkAnchor At(LinkEndBox box, DiagramSide side, double along)
     {
         if (box.Port is { } port)
         {
@@ -218,10 +294,14 @@ internal static class LinkEnds
             DiagramShape.Ellipse => across - (across * Math.Sqrt(1 - (ratio * ratio))),
             DiagramShape.Diamond => across * ratio,
             DiagramShape.Path when Reach(box, LinkRouting.Step(position, side, -length), position) is { } reach => length * (1 - reach),
+            DiagramShape.Rectangle => CornerDepth(box.CornerRadius, half - Math.Min(Math.Abs(offset), half)),
             _ => 0
         };
         return new LinkAnchor(position, side, bounds, depth);
     }
+
+    private static double CornerDepth(double radius, double distance) =>
+        distance < radius ? radius - Math.Sqrt((radius * radius) - ((radius - distance) * (radius - distance))) : 0;
 
     private static double? Reach(LinkEndBox box, DiagramPoint from, DiagramPoint to)
     {
@@ -251,25 +331,76 @@ internal static class LinkEnds
         return reach;
     }
 
-    private static LinkAnchor AtMiddle(LinkEndBox box, DiagramSide side) =>
+    public static LinkAnchor AtMiddle(LinkEndBox box, DiagramSide side) =>
         At(box, side, LinkRouting.IsHorizontal(side) ? box.Bounds.Center.Y : box.Bounds.Center.X);
 
     private static LinkAnchor Toward(LinkEndBox box, DiagramPoint toward)
     {
-        var center = box.Bounds.Center;
-        var dx = toward.X - center.X;
-        var dy = toward.Y - center.Y;
-        var x = Math.Abs(dx) / (box.Bounds.Width / 2);
-        var y = Math.Abs(dy) / (box.Bounds.Height / 2);
-        var reach = box.Shape switch
-        {
-            DiagramShape.Ellipse => Math.Sqrt((x * x) + (y * y)),
-            DiagramShape.Diamond => x + y,
-            DiagramShape.Path when Reach(box, center, toward) is { } distance => Math.Max(Math.Max(x, y), 1 / distance),
-            _ => Math.Max(x, y)
-        };
         var side = SideToward(box.Bounds, toward);
-        return (box.Port is null) && (reach > 0) ? new LinkAnchor(new DiagramPoint(center.X + (dx / reach), center.Y + (dy / reach)), side, box.Bounds) : AtMiddle(box, side);
+        return Toward(box, box.Bounds.Center, toward, side) with { Side = box.Port?.Side ?? side };
+    }
+
+    public static LinkAnchor Toward(LinkEndBox box, DiagramPoint from, DiagramPoint toward, DiagramSide side)
+    {
+        var reach = box.Port is null ? ReachOf(box, from, toward) : 0;
+        if (!(reach > 0))
+        {
+            return AtMiddle(box, side);
+        }
+
+        var point = new DiagramPoint(from.X + ((toward.X - from.X) / reach), from.Y + ((toward.Y - from.Y) / reach));
+        return new LinkAnchor(point, SideToward(box.Bounds, point), box.Bounds);
+    }
+
+    private static double ReachOf(LinkEndBox box, DiagramPoint from, DiagramPoint toward)
+    {
+        var center = box.Bounds.Center;
+        var (halfWidth, halfHeight) = (box.Bounds.Width / 2, box.Bounds.Height / 2);
+        var (dx, dy) = ((toward.X - from.X) / halfWidth, (toward.Y - from.Y) / halfHeight);
+        var (x, y) = ((from.X - center.X) / halfWidth, (from.Y - center.Y) / halfHeight);
+        var reach = Math.Max(Math.Abs(dx) / (1 - (Math.Sign(dx) * x)), Math.Abs(dy) / (1 - (Math.Sign(dy) * y)));
+        return box.Shape switch
+        {
+            DiagramShape.Ellipse => EllipseReach(dx, dy, x, y),
+            DiagramShape.Diamond => DiamondReach(dx, dy, x, y),
+            DiagramShape.Path when Reach(box, from, toward) is { } distance => Math.Max(reach, 1 / distance),
+            DiagramShape.Rectangle => CornerReach(box, from, toward, reach),
+            _ => reach
+        };
+    }
+
+    private static double EllipseReach(double dx, double dy, double x, double y)
+    {
+        var inside = 1 - ((x * x) + (y * y));
+        var ahead = (dx * x) + (dy * y);
+        return (ahead + Math.Sqrt((ahead * ahead) + (((dx * dx) + (dy * dy)) * inside))) / inside;
+    }
+
+    private static double DiamondReach(double dx, double dy, double x, double y)
+    {
+        return Math.Max(Math.Max(Edge(1, 1), Edge(1, -1)), Math.Max(Edge(-1, 1), Edge(-1, -1)));
+
+        double Edge(int right, int down) => ((dx * right) + (dy * down)) / (1 - ((x * right) + (y * down)));
+    }
+
+    private static double CornerReach(LinkEndBox box, DiagramPoint from, DiagramPoint toward, double reach)
+    {
+        var radius = box.CornerRadius;
+        var center = box.Bounds.Center;
+        var (dx, dy) = (toward.X - from.X, toward.Y - from.Y);
+        var (x, y) = (from.X - center.X, from.Y - center.Y);
+        var (exitX, exitY) = (dx + (x * reach), dy + (y * reach));
+        var (cornerX, cornerY) = ((box.Bounds.Width / 2) - radius, (box.Bounds.Height / 2) - radius);
+        if ((radius <= 0) || (Math.Abs(exitX) <= cornerX * reach) || (Math.Abs(exitY) <= cornerY * reach))
+        {
+            return reach;
+        }
+
+        cornerX = (Math.Sign(exitX) * cornerX) - x;
+        cornerY = (Math.Sign(exitY) * cornerY) - y;
+        var length = (dx * dx) + (dy * dy);
+        var across = (dx * cornerY) - (dy * cornerX);
+        return length / ((dx * cornerX) + (dy * cornerY) + Math.Sqrt(Math.Max((length * radius * radius) - (across * across), 0)));
     }
 
     private static DiagramSide SideToward(DiagramRect bounds, DiagramPoint toward)

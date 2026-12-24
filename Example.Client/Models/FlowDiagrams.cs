@@ -32,8 +32,6 @@ public static class FlowDiagrams
 
     private const double LaneWidth = 220;
 
-    private const string TaskPath = "M0.0667,0H0.9333A0.0667,0.1333 0 0 1 1,0.1333V0.8667A0.0667,0.1333 0 0 1 0.9333,1H0.0667A0.0667,0.1333 0 0 1 0,0.8667V0.1333A0.0667,0.1333 0 0 1 0.0667,0Z";
-
     private static readonly DiagramThickness LanePadding = new(20, 40, 20, 20);
 
     private static readonly DiagramGroupHeader CenterName = new() { Form = DiagramHeaderForm.NameOnly, NameAlignment = DiagramTextAlignment.Center, NameTop = 10 };
@@ -278,7 +276,7 @@ public static class FlowDiagrams
             Description = description,
             Category = "task",
             Size = new DiagramSize(120, 60),
-            Look = new DiagramLook { Shape = DiagramShape.Path, Path = TaskPath, Fill = fill, Stroke = stroke },
+            Look = new DiagramLook { CornerRadius = 8, Fill = fill, Stroke = stroke },
             Slots = [new DiagramLabelSlot { Name = "name", Width = 104, MaxLines = 2 }],
             AllowedParents = InLane,
             TopLevel = false,

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { routeLink, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong, previewBox, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
+import { routeLink, fitRoute, segmentsOfRoute, moveSegment, moveBend, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong, previewBox, previewRadius, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const table = new DiagramTable(data.table);
@@ -45,15 +45,47 @@ for (const item of data.searches ?? []) {
         mismatches.push({ kind: 'search', item, actual });
     }
 }
-for (const item of data.ends ?? []) {
+for (const item of [...(data.ends ?? []), ...(data.lanes ?? [])]) {
     const actual = toPath(routeLink(item.link, item.source, item.target, item.link.grid, item.link.flow ?? null), item.link.form);
     if (actual !== item.expected) {
         mismatches.push({ kind: 'end', item, actual });
     }
 }
+let edits = 0;
+for (const item of data.handmade ?? []) {
+    const endOf = (box, id, former) => ({ box, port: box.ports?.find((port) => port.id === id), former });
+    const ends = [endOf(item.source, item.sourcePort, item.formerSource), endOf(item.target, item.targetPort, item.formerTarget)];
+    const route = fitRoute(item.route, ...ends, item.form);
+    const actual = route ? toPath(route, item.form) : 'none';
+    if (actual !== item.expected) {
+        mismatches.push({ kind: 'handmade', item, actual });
+    }
+    const places = [-200, -33.5, 7, 60];
+    const edited = !route ? [] : (item.form === 'straight'
+        ? route.slice(1).flatMap((point, i) => places.flatMap((d) => [true, false].filter((added) => added || (i > 0)).map((added) => moveBend(route, i, added, d === 7 ? null : { x: route[i].x + d, y: point.y - (d / 2) }, ...ends))))
+        : segmentsOfRoute(route).flatMap(({ at }, i) => places.map((d) => moveSegment(route, i, at + d, ...ends, 20)))).filter((points) => points !== null);
+    for (const points of edited) {
+        edits++;
+        const again = fitRoute(points, ...ends.map((end) => ({ ...end, former: end.box })), item.form);
+        if (toPath(again ?? [], item.form) !== toPath(points, item.form)) {
+            mismatches.push({ kind: 'edit', item, edited: toPath(points, item.form), actual: again && toPath(again, item.form) });
+        }
+    }
+}
+if (data.drawn) {
+    const drawnTable = new DiagramTable(data.drawn.table);
+    for (const item of data.drawn.links) {
+        const link = drawnTable.links.get(item.id);
+        const actual = toPath(routeLink(link, drawnTable.boxes.get(link.sourceBand ?? link.source), drawnTable.boxes.get(link.targetBand ?? link.target)), link.form);
+        if (actual !== item.expected) {
+            mismatches.push({ kind: 'drawn', item, link, actual });
+        }
+    }
+}
 for (const item of data.previews ?? []) {
     const box = previewBox(item.width, item.height);
-    const actual = [box.x, box.y, box.w, box.h].map(formatNumber).join(',');
+    const radii = [3, 100].map((radius) => previewRadius(radius, item.width, item.height));
+    const actual = [box.x, box.y, box.w, box.h, ...radii].map(formatNumber).join(',');
     if (actual !== item.expected) {
         mismatches.push({ kind: 'preview', item, actual });
     }
@@ -85,5 +117,5 @@ if (data.selects) {
         }
     }
 }
-console.log(JSON.stringify({ routes: data.routes.length, selects: (data.selects?.cases ?? []).length, readings: (data.selects?.readings ?? []).length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, ends: (data.ends ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
+console.log(JSON.stringify({ routes: data.routes.length, selects: (data.selects?.cases ?? []).length, readings: (data.selects?.readings ?? []).length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, ends: (data.ends ?? []).length, lanes: (data.lanes ?? []).length, handmade: (data.handmade ?? []).length, edits, drawn: (data.drawn?.links ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
 process.exit(mismatches.length === 0 ? 0 : 1);

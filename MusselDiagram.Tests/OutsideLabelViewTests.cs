@@ -79,7 +79,7 @@ public sealed class OutsideLabelViewTests : BunitContext
         diagram.Replace(Box(diagram, "t") with { Texts = Box(diagram, "t").Texts.SetItem("note", "note") });
         string[] named = ["a", "b", "hidden", "after", "before", "deleted"];
         var queue = new ScriptChangeQueue();
-        diagram.Changed += (_, e) => queue.Add(e);
+        diagram.Changed += (_, e) => queue.Add(e, diagram.Index);
 
         diagram.Move(["before"], new DiagramPoint(10, 0));
         diagram.Fit([.. named.Select(static x => Measured(x, "label")), Measured("t", "note"), Measured("t", null)]);

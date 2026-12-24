@@ -1,8 +1,7 @@
 namespace MusselDiagram.Internal;
 
 using System.Collections.Immutable;
-using System.Globalization;
-using System.Text;
+using System.Runtime.CompilerServices;
 
 internal sealed record PortPlacement(DiagramPortDefinition Definition, double Ratio, double? Along = null)
 {
@@ -95,6 +94,8 @@ internal static class LinkRouting
         return LookValues.IsWidth(radius) ? radius : 0;
     }
 
+    public static DiagramLineJump JumpOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.Jump ?? linkType?.Jump ?? DiagramLineJump.None;
+
     public static DiagramMarker SourceMarkerOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.SourceMarker ?? linkType?.SourceMarker ?? DiagramMarker.None;
 
     public static DiagramMarker TargetMarkerOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.TargetMarker ?? linkType?.TargetMarker ?? DiagramMarker.Arrow;
@@ -138,7 +139,8 @@ internal static class LinkRouting
             obstacles,
             sourceId,
             targetId,
-            grid);
+            grid,
+            0);
         return route is { } clear ? Extend(clear, start, end) : null;
     }
 
@@ -180,10 +182,10 @@ internal static class LinkRouting
 
     private static bool HasDepth(LinkAnchor start, LinkAnchor end) => (start.Depth > 0) || (end.Depth > 0);
 
-    private static ImmutableArray<DiagramPoint> Extend(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end) =>
+    public static ImmutableArray<DiagramPoint> Extend(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end) =>
         HasDepth(start, end) ? Simplify([start.Position, .. route, end.Position]) : route;
 
-    private static DiagramPoint Reach(LinkAnchor anchor, double reach)
+    public static DiagramPoint Reach(LinkAnchor anchor, double reach)
     {
         var along = IsHorizontal(anchor.Side) ? anchor.Position.X : anchor.Position.Y;
         return Step(anchor.Position, anchor.Side, Math.Clamp(SnapshotEditor.RouteRange - Math.Abs(along), 0, reach));
@@ -193,33 +195,32 @@ internal static class LinkRouting
     {
         var startOut = Step(start.Outer, start.Side, stub);
         var endOut = Step(end.Outer, end.Side, stub);
-        var points = new List<DiagramPoint>(8) { start.Outer, startOut };
-        var startHorizontal = IsHorizontal(start.Side);
-        var endHorizontal = IsHorizontal(end.Side);
-        if (startHorizontal && endHorizontal)
+        var isHorizontal = IsHorizontal(start.Side);
+        if (isHorizontal != IsHorizontal(end.Side))
         {
-            var middle = Middle(startOut.X, endOut.X, grid);
-            points.Add(startOut with { X = middle });
-            points.Add(endOut with { X = middle });
-        }
-        else if (!startHorizontal && !endHorizontal)
-        {
-            var middle = Middle(startOut.Y, endOut.Y, grid);
-            points.Add(startOut with { Y = middle });
-            points.Add(endOut with { Y = middle });
-        }
-        else if (startHorizontal)
-        {
-            points.Add(new DiagramPoint(endOut.X, startOut.Y));
-        }
-        else
-        {
-            points.Add(new DiagramPoint(startOut.X, endOut.Y));
+            var corner = isHorizontal ? new DiagramPoint(endOut.X, startOut.Y) : new DiagramPoint(startOut.X, endOut.Y);
+            return Simplify([start.Outer, startOut, corner, endOut, end.Outer]);
         }
 
-        points.Add(endOut);
-        points.Add(end.Outer);
-        return Simplify(points);
+        if (isHorizontal)
+        {
+            var x = BendBetween(start.Side, end.Side, start.Outer.X, startOut.X, endOut.X, end.Outer.X, grid);
+            return Simplify([start.Outer, startOut, startOut with { X = x }, endOut with { X = x }, endOut, end.Outer]);
+        }
+
+        var y = BendBetween(start.Side, end.Side, start.Outer.Y, startOut.Y, endOut.Y, end.Outer.Y, grid);
+        return Simplify([start.Outer, startOut, startOut with { Y = y }, endOut with { Y = y }, endOut, end.Outer]);
+    }
+
+    private static double BendBetween(DiagramSide side, DiagramSide other, double from, double fromOut, double toOut, double to, double grid)
+    {
+        if (side == other)
+        {
+            return side is DiagramSide.Right or DiagramSide.Bottom ? Math.Max(fromOut, toOut) : Math.Min(fromOut, toOut);
+        }
+
+        var middle = Middle(fromOut, toOut, grid);
+        return (middle - from) * (to - middle) > 0 ? middle : (from + to) / 2;
     }
 
     public static string ToPath(ImmutableArray<DiagramPoint> points, DiagramLineForm form, double sourceCut, double targetCut, double radius)
@@ -231,16 +232,14 @@ internal static class LinkRouting
 
         var first = Cut(points[0], points[1], sourceCut);
         var last = Cut(points[^1], points[^2], targetCut);
-        var builder = new StringBuilder();
-        Append(builder, 'M', first);
+        var writer = new PathWriter(stackalloc char[PathWriter.StartLength]);
+        writer.Append('M', first);
         if ((form == DiagramLineForm.Curved) && (points.Length == 4))
         {
-            Append(builder, 'C', points[1]);
-            builder.Append(' ');
-            Append(builder, null, points[2]);
-            builder.Append(' ');
-            Append(builder, null, last);
-            return builder.ToString();
+            writer.Append('C', points[1]);
+            writer.Append(' ', points[2]);
+            writer.Append(' ', last);
+            return writer.Finish();
         }
 
         for (var i = 1; i < points.Length - 1; i++)
@@ -248,23 +247,26 @@ internal static class LinkRouting
             var corner = points[i];
             var previous = i == 1 ? first : points[i - 1];
             var next = i == points.Length - 2 ? last : points[i + 1];
-            var bend = radius > 0 ? Math.Min(radius, Math.Min(Distance(previous, corner), Distance(corner, next)) / 2) : 0;
+            var bend = Bend(previous, corner, next, radius);
             if (bend > 0)
             {
-                Append(builder, 'L', Cut(corner, previous, bend));
-                Append(builder, 'Q', corner);
-                builder.Append(' ');
-                Append(builder, null, Cut(corner, next, bend));
+                writer.Append('L', Cut(corner, previous, bend));
+                writer.Append('Q', corner);
+                writer.Append(' ', Cut(corner, next, bend));
             }
             else
             {
-                Append(builder, 'L', corner);
+                writer.Append('L', corner);
             }
         }
 
-        Append(builder, 'L', last);
-        return builder.ToString();
+        writer.Append('L', last);
+        return writer.Finish();
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double Bend(DiagramPoint previous, DiagramPoint corner, DiagramPoint next, double radius) =>
+        radius > 0 ? Math.Min(radius, Math.Min(Distance(previous, corner), Distance(corner, next)) / 2) : 0;
 
     public static (double Source, double Target) Cuts(DiagramLinkType? type, DiagramLinkLook? look = null) =>
         (SourceMarkerOf(type, look) == DiagramMarker.None ? 0 : MarkerLength, TargetMarkerOf(type, look) == DiagramMarker.None ? 0 : MarkerLength);
@@ -274,8 +276,8 @@ internal static class LinkRouting
 
     public static string Format(double value)
     {
-        Span<char> buffer = stackalloc char[24];
-        return new string(buffer[..Write(buffer, value)]);
+        Span<char> buffer = stackalloc char[PathWriter.NumberLength];
+        return new string(buffer[..PathWriter.Write(buffer, value)]);
     }
 
     public static DiagramPoint Step(DiagramPoint point, DiagramSide side, double length) => side switch
@@ -288,29 +290,33 @@ internal static class LinkRouting
 
     public static bool IsHorizontal(DiagramSide side) => side is DiagramSide.Left or DiagramSide.Right;
 
-    public static ImmutableArray<DiagramPoint> Simplify(List<DiagramPoint> points)
+    public static DiagramSide Turn(DiagramSide side, int quarters) => (DiagramSide)(((int)side + quarters) & 3);
+
+    public static ImmutableArray<DiagramPoint> Simplify(Span<DiagramPoint> points) => [.. Compact(points)];
+
+    public static Span<DiagramPoint> Compact(Span<DiagramPoint> points)
     {
-        var builder = ImmutableArray.CreateBuilder<DiagramPoint>(points.Count);
+        var count = 0;
         foreach (var point in points)
         {
-            if ((builder.Count > 0) && (builder[^1] == point))
+            if ((count > 0) && (points[count - 1] == point))
             {
                 continue;
             }
 
-            if ((builder.Count >= 2) && IsCollinear(builder[^2], builder[^1], point))
+            if ((count >= 2) && IsCollinear(points[count - 2], points[count - 1], point))
             {
-                builder[^1] = point;
+                points[count - 1] = point;
                 continue;
             }
 
-            builder.Add(point);
+            points[count++] = point;
         }
 
-        return builder.ToImmutable();
+        return points[..count];
     }
 
-    private static DiagramPoint Cut(DiagramPoint end, DiagramPoint toward, double length)
+    public static DiagramPoint Cut(DiagramPoint end, DiagramPoint toward, double length)
     {
         if (length <= 0)
         {
@@ -329,63 +335,17 @@ internal static class LinkRouting
         return new DiagramPoint(end.X + (dx * ratio), end.Y + (dy * ratio));
     }
 
-    private static double Distance(DiagramPoint from, DiagramPoint to)
+    public static double Distance(DiagramPoint from, DiagramPoint to)
     {
         var dx = to.X - from.X;
         var dy = to.Y - from.Y;
         return Math.Sqrt((dx * dx) + (dy * dy));
     }
 
-    private static void Append(StringBuilder builder, char? command, DiagramPoint point)
-    {
-        if (command is { } value)
-        {
-            builder.Append(value);
-        }
-
-        Span<char> buffer = stackalloc char[24];
-        builder.Append(buffer[..Write(buffer, point.X)]);
-        builder.Append(',');
-        builder.Append(buffer[..Write(buffer, point.Y)]);
-    }
-
     private static double RoundHalfUp(double value)
     {
         var floor = Math.Floor(value);
         return (value - floor) >= 0.5 ? floor + 1 : floor;
-    }
-
-    private static int Write(Span<char> buffer, double value)
-    {
-        int written;
-        if (!(Math.Abs(value) < 1e15))
-        {
-            (Math.Floor((value * 100) + 0.5) / 100).TryFormat(buffer, out written, default, CultureInfo.InvariantCulture);
-            return written;
-        }
-
-        var scaled = (long)Math.Floor((value * 100) + 0.5);
-        var length = 0;
-        if (scaled < 0)
-        {
-            buffer[length++] = '-';
-            scaled = -scaled;
-        }
-
-        (scaled / 100).TryFormat(buffer[length..], out written, default, CultureInfo.InvariantCulture);
-        length += written;
-        var fraction = (int)(scaled % 100);
-        if (fraction != 0)
-        {
-            buffer[length++] = '.';
-            buffer[length++] = (char)('0' + (fraction / 10));
-            if ((fraction % 10) != 0)
-            {
-                buffer[length++] = (char)('0' + (fraction % 10));
-            }
-        }
-
-        return length;
     }
 
     private static bool IsCollinear(DiagramPoint a, DiagramPoint b, DiagramPoint c) =>

@@ -119,6 +119,49 @@ public sealed class LookViewTests : BunitContext
         Assert.False(types["flow"].TryGetProperty("radius", out _));
     }
 
+    [Fact]
+    public async Task ACornerRadiusRoundsRectanglesOnlyAndReachesTheScript()
+    {
+        var diagram = new Diagram(new DiagramSchema
+        {
+            NodeTypes =
+            [
+                new DiagramNodeType { Name = "plain" },
+                new DiagramNodeType { Name = "round", Look = new DiagramLook { CornerRadius = 8 } },
+                new DiagramNodeType { Name = "pill", Look = new DiagramLook { CornerRadius = 100 } },
+                new DiagramNodeType { Name = "oval", Look = new DiagramLook { Shape = DiagramShape.Ellipse, CornerRadius = 8 } }
+            ],
+            GroupTypes = [new DiagramGroupType { Name = "zone", Collapsible = true, Look = new DiagramLook { CornerRadius = 30 } }]
+        });
+        foreach (var (id, y) in new[] { ("plain", 0d), ("round", 100d), ("pill", 200d), ("oval", 300d) })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = id, Bounds = new DiagramRect(0, y, 80, 40) });
+        }
+
+        var zone = new DiagramGroup { Id = "zone", Type = "zone", Bounds = new DiagramRect(200, 0, 300, 200) };
+        diagram.Add(zone);
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        Assert.Equal([null, "8", "20", "40", "30"], diagram.Snapshot.Nodes.Select(static x => x.Id).Append("zone").Select(Radius));
+
+        await cut.InvokeAsync(() =>
+        {
+            diagram.Replace((DiagramNode)diagram.Find("pill")! with { Bounds = new DiagramRect(0, 200, 30, 90) });
+            diagram.Replace(zone with { Collapsed = true });
+        });
+        Assert.Equal(("15", "20"), (Radius("pill"), Radius("zone")));
+
+        var boxes = ((JsonElement)module.Invocations["attach"][0].Arguments[3]!).GetProperty("boxes");
+        var types = ((JsonElement)module.Invocations["attach"][0].Arguments[4]!).GetProperty("types");
+        Assert.Equal([("oval", null), ("pill", 100), ("plain", null), ("round", 8), ("zone", 30)], Values(boxes, "id").Order());
+        Assert.Equal([("oval", null), ("pill", 100), ("plain", null), ("round", 8), ("zone", 30)], Values(types, "name").Order());
+
+        string? Radius(string id) => cut.Find($"g[data-id='{id}'] > .mussel-diagram-shape").GetAttribute("rx");
+
+        static IEnumerable<(string? Name, double? Radius)> Values(JsonElement list, string name) =>
+            list.EnumerateArray().Select(x => (x.GetProperty(name).GetString(), x.TryGetProperty("radius", out var radius) ? radius.GetDouble() : (double?)null));
+    }
+
     private static IElement Marker(IRenderedComponent<MusselDiagramView> cut, string? reference)
     {
         Assert.NotNull(reference);

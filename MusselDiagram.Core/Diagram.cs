@@ -43,6 +43,8 @@ public sealed class Diagram
 
     private CancellationTokenSource? arranging;
 
+    private LinkJumps? jumps;
+
     public Diagram(DiagramSchema schema)
         : this(schema, DiagramSnapshot.Empty)
     {
@@ -67,6 +69,7 @@ public sealed class Diagram
         set
         {
             Index = SchemaIndex.For(value);
+            jumps = null;
             contents.Clear();
             SchemaChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -249,7 +252,8 @@ public sealed class Diagram
 
     public DiagramLinkGeometry? GetLinkGeometry(string id)
     {
-        if (Snapshot.Find(id) is not DiagramLink { Route.Length: >= 2 } link)
+        var snapshot = Snapshot;
+        if (snapshot.Find(id) is not DiagramLink { Route.Length: >= 2 } link)
         {
             return null;
         }
@@ -264,9 +268,14 @@ public sealed class Diagram
             TargetPoint = route[^1],
             SourceAngle = LinkRouting.Angle(route[1], route[0]),
             TargetAngle = LinkRouting.Angle(route[^2], route[^1]),
-            Path = LinkRouting.ToPath(route, LinkRouting.FormOf(type, link.Look), sourceCut, targetCut, LinkRouting.RadiusOf(type, link.Look))
+            Path = JumpPathOf(snapshot, link) ?? LinkRouting.ToPath(route, LinkRouting.FormOf(type, link.Look), sourceCut, targetCut, LinkRouting.RadiusOf(type, link.Look))
         };
     }
+
+    internal string? JumpPathOf(DiagramSnapshot snapshot, DiagramLink link) =>
+        (Index.HasJumps || (link.Look?.Jump is not null)) && (LinkRouting.JumpOf(Index.FindLinkType(link.Type), link.Look) != DiagramLineJump.None)
+            ? (jumps ??= new LinkJumps(Index)).PathOf(snapshot, link.Id)
+            : null;
 
     internal IReadOnlyCollection<string>? UndoStep() =>
         CanUndo ? Restore(history.Undo(Snapshot, Index), DiagramChangeOrigin.Undo) : null;

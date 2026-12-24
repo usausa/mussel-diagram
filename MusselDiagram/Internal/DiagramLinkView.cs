@@ -14,6 +14,8 @@ internal sealed class DiagramLinkView : ComponentBase
 
     private ElementLook? renderedLook;
 
+    private string? renderedJumpPath;
+
     [Parameter]
     [EditorRequired]
     public DiagramLink Link { get; set; } = default!;
@@ -25,13 +27,18 @@ internal sealed class DiagramLinkView : ComponentBase
     [Parameter]
     public ElementLook? Look { get; set; }
 
-    protected override bool ShouldRender() => !ReferenceEquals(Link, renderedLink) || !ReferenceEquals(Context, renderedContext) || !ReferenceEquals(Look, renderedLook);
+    [Parameter]
+    public string? JumpPath { get; set; }
+
+    protected override bool ShouldRender() =>
+        !ReferenceEquals(Link, renderedLink) || !ReferenceEquals(Context, renderedContext) || !ReferenceEquals(Look, renderedLook) || !String.Equals(JumpPath, renderedJumpPath, StringComparison.Ordinal);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedLink = Link;
         renderedContext = Context;
         renderedLook = Look;
+        renderedJumpPath = JumpPath;
         var link = Link;
         var type = Context.Index.FindLinkType(link.Type);
         var form = LinkRouting.FormOf(type, link.Look);
@@ -68,7 +75,7 @@ internal sealed class DiagramLinkView : ComponentBase
 
         builder.OpenElement(20, "path");
         builder.AddAttribute(21, "class", "mussel-diagram-link-line");
-        builder.AddAttribute(22, "d", LinkRouting.ToPath(link.Route, form, sourceCut, targetCut, radius));
+        builder.AddAttribute(22, "d", JumpPath ?? LinkRouting.ToPath(link.Route, form, sourceCut, targetCut, radius));
         var (start, end) = Context.ResolveMarkers(link);
         if (start is not null)
         {

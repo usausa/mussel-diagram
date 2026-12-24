@@ -13,6 +13,7 @@ public sealed class LinkEndTests
         NodeTypes =
         [
             .. Schema.NodeTypes,
+            new DiagramNodeType { Name = "round", Look = new DiagramLook { CornerRadius = 10 } },
             new DiagramNodeType { Name = "ellipse", Look = new DiagramLook { Shape = DiagramShape.Ellipse } },
             new DiagramNodeType { Name = "diamond", Look = new DiagramLook { Shape = DiagramShape.Diamond } },
             Figure("path", "M0.5,0L1,1L0,1Z"),
@@ -38,15 +39,10 @@ public sealed class LinkEndTests
         diagram.Add(Box("c", 0, 0, 50, 100));
         diagram.Add(Box("d", offset, 300, 50, 100));
 
-        diagram.Connect(Link("ab", "a", "b"));
-        diagram.Connect(Link("ba", "b", "a"));
-        diagram.Connect(Link("cd", "c", "d"));
-        diagram.Connect(Link("dc", "d", "c"));
-
-        Assert.Equal([new DiagramPoint(100, along), new DiagramPoint(300, along)], Route(diagram, "ab"));
-        Assert.Equal([new DiagramPoint(300, along), new DiagramPoint(100, along)], Route(diagram, "ba"));
-        Assert.Equal([new DiagramPoint(along, 100), new DiagramPoint(along, 300)], Route(diagram, "cd"));
-        Assert.Equal([new DiagramPoint(along, 300), new DiagramPoint(along, 100)], Route(diagram, "dc"));
+        Assert.Equal([new DiagramPoint(100, along), new DiagramPoint(300, along)], Alone(diagram, Link("ab", "a", "b")));
+        Assert.Equal([new DiagramPoint(300, along), new DiagramPoint(100, along)], Alone(diagram, Link("ba", "b", "a")));
+        Assert.Equal([new DiagramPoint(along, 100), new DiagramPoint(along, 300)], Alone(diagram, Link("cd", "c", "d")));
+        Assert.Equal([new DiagramPoint(along, 300), new DiagramPoint(along, 100)], Alone(diagram, Link("dc", "d", "c")));
     }
 
     [Fact]
@@ -84,13 +80,8 @@ public sealed class LinkEndTests
         diagram.Add(Node("right", 100, 15));
         diagram.Add(Node("below", -35, 50));
 
-        diagram.Connect(Link("ar", "a", "right"));
-        diagram.Connect(Link("ra", "right", "a"));
-        diagram.Connect(Link("ab", "a", "below"));
-        diagram.Connect(Link("ba", "below", "a"));
-
-        Assert.All(["ar", "ra"], x => Assert.Equal((new DiagramPoint(100, 30), new DiagramPoint(100, 30)), Ends(diagram, x)));
-        Assert.All(["ab", "ba"], x => Assert.Equal((new DiagramPoint(30, 50), new DiagramPoint(30, 50)), Ends(diagram, x)));
+        Assert.All([Link("ar", "a", "right"), Link("ra", "right", "a")], x => Assert.Equal([new DiagramPoint(100, 30), new DiagramPoint(100, 30)], Alone(diagram, x)));
+        Assert.All([Link("ab", "a", "below"), Link("ba", "below", "a")], x => Assert.Equal([new DiagramPoint(30, 50), new DiagramPoint(30, 50)], Alone(diagram, x)));
     }
 
     [Fact]
@@ -101,13 +92,11 @@ public sealed class LinkEndTests
         diagram.Add(Node("b", 300, -17));
         diagram.Add(Node("c", 300, -25));
 
-        diagram.Connect(Link("facing", "s", "b", "out"));
-        diagram.Connect(Link("away", "s", "b", "top"));
-        diagram.Connect(Link("past", "c", "s", null, "out"));
-
-        Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(300, 25)], Route(diagram, "facing"));
-        Assert.Equal((new DiagramPoint(25, 0), new DiagramPoint(300, 8)), Ends(diagram, "away"));
-        Assert.Equal((new DiagramPoint(300, 0), new DiagramPoint(100, 25)), Ends(diagram, "past"));
+        Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(300, 25)], Alone(diagram, Link("facing", "s", "b", "out")));
+        var away = Alone(diagram, Link("away", "s", "b", "top"));
+        Assert.Equal((new DiagramPoint(25, 0), new DiagramPoint(300, 8)), (away[0], away[^1]));
+        var past = Alone(diagram, Link("past", "c", "s", null, "out"));
+        Assert.Equal((new DiagramPoint(300, 0), new DiagramPoint(100, 25)), (past[0], past[^1]));
     }
 
     [Fact]
@@ -150,6 +139,7 @@ public sealed class LinkEndTests
 
     [Theory]
     [InlineData("server", 100, 41.66667)]
+    [InlineData("round", 99.8675, 41.6225)]
     [InlineData("ellipse", 91.60251, 38.8675)]
     [InlineData("diamond", 80, 35)]
     [InlineData("path", 87.5, 37.5)]
@@ -159,13 +149,102 @@ public sealed class LinkEndTests
         diagram.Add(Node("a", 0, 0, type: type));
         diagram.Add(Node("b", 300, 100));
 
-        diagram.Connect(Link("line", "a", "b", type: "line"));
-        diagram.Connect(Link("curve", "a", "b", type: "curve"));
-
-        Assert.Equal([(x, y), (300, 108.33333)], Route(diagram, "line").Select(Rounded));
-        var curve = Route(diagram, "curve").Select(Rounded).ToArray();
+        Assert.Equal([(x, y), (300, 108.33333)], Alone(diagram, Link("line", "a", "b", type: "line")).Select(Rounded));
+        var curve = Alone(diagram, Link("curve", "a", "b", type: "curve")).Select(Rounded).ToArray();
         Assert.Equal([(x, y), (300, 108.33333)], [curve[0], curve[^1]]);
         Assert.Equal((true, y, true, 108.33333), (curve[1].X > x, curve[1].Y, curve[2].X < 300, curve[2].Y));
+    }
+
+    [Theory]
+    [InlineData(10, 0, 25, 100)]
+    [InlineData(10, 30, 40, 100)]
+    [InlineData(10, 38, 44, 99.16515)]
+    [InlineData(10, 40, 45, 98.66025)]
+    [InlineData(10, -40, 5, 98.66025)]
+    [InlineData(100, 40, 45, 90)]
+    [InlineData(100, -40, 5, 90)]
+    [InlineData(0, 40, 45, 100)]
+    [InlineData(-10, 40, 45, 100)]
+    [InlineData(Double.NaN, 40, 45, 100)]
+    [InlineData(Double.PositiveInfinity, 40, 45, 100)]
+    public void AnOrthogonalLinkGoesInToTheRoundedCorners(double radius, double offset, double along, double depth)
+    {
+        var diagram = new Diagram(Schema with { GridSize = 0, NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "round", Look = new DiagramLook { CornerRadius = radius } }] });
+        diagram.Add(Node("a", 0, 0, type: "round"));
+        diagram.Add(Node("right", 300, offset));
+        diagram.Add(Node("left", -300, offset));
+        diagram.Add(Box("b", 1000, 0, 50, 100) with { Type = "round" });
+        diagram.Add(Box("bottom", 1000 + offset, 300, 50, 100));
+        diagram.Add(Box("top", 1000 + offset, -300, 50, 100));
+
+        diagram.Connect(Link("ar", "a", "right"));
+        diagram.Connect(Link("al", "a", "left"));
+        diagram.Connect(Link("bb", "b", "bottom"));
+        diagram.Connect(Link("bt", "b", "top"));
+
+        Assert.Equal([(depth, along), (300, along)], Route(diagram, "ar").Select(Rounded));
+        Assert.Equal([(Math.Round(100 - depth, 5), along), (-200, along)], Route(diagram, "al").Select(Rounded));
+        Assert.Equal([(1000 + along, depth), (1000 + along, 300)], Route(diagram, "bb").Select(Rounded));
+        Assert.Equal([(1000 + along, Math.Round(100 - depth, 5)), (1000 + along, -200)], Route(diagram, "bt").Select(Rounded));
+    }
+
+    [Theory]
+    [InlineData(10, 2, 1, 96, 48)]
+    [InlineData(10, -2, 1, 4, 48)]
+    [InlineData(10, 2, -1, 96, 2)]
+    [InlineData(10, -2, -1, 4, 2)]
+    [InlineData(100, 2, 1, 90, 45)]
+    [InlineData(100, 1, 0, 100, 25)]
+    [InlineData(10, 4, 1, 100, 37.5)]
+    [InlineData(10, 1, 2, 62.5, 50)]
+    [InlineData(0, 2, 1, 100, 50)]
+    [InlineData(Double.NaN, 2, 1, 100, 50)]
+    public void AStraightLinkStopsAtTheRoundedCorner(double radius, double dx, double dy, double x, double y)
+    {
+        var diagram = new Diagram(Schema with { NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "round", Look = new DiagramLook { CornerRadius = radius } }] });
+        diagram.Add(Node("a", 0, 0, type: "round"));
+        diagram.Add(Node("b", 200 * dx, 200 * dy));
+
+        diagram.Connect(Link("ab", "a", "b", type: "line"));
+
+        Assert.Equal((x, y), Rounded(Route(diagram, "ab")[0]));
+    }
+
+    [Theory]
+    [InlineData(54.05, 54.21, 124.31499999999998, 124.68299999999999)]
+    [InlineData(101.41, 66.65, 233.243, 153.29500000000002)]
+    public void AStraightLinkThroughTheCornerOfAPlainRectangleStopsThere(double width, double height, double x, double y)
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Box("a", 0, 0, width, height));
+        diagram.Add(Box("b", x, y, width, height));
+
+        diagram.Connect(Link("ab", "a", "b", type: "line"));
+
+        Assert.Equal([(width, height), Rounded(new DiagramPoint(x, y))], Route(diagram, "ab").Select(Rounded));
+    }
+
+    [Theory]
+    [InlineData(DiagramShape.Ellipse, null)]
+    [InlineData(DiagramShape.Diamond, null)]
+    [InlineData(DiagramShape.Path, "M0.5,0L1,1H0Z")]
+    [InlineData(DiagramShape.Path, null)]
+    public void OtherShapesHaveNoCornerRadius(DiagramShape shape, string? path)
+    {
+        var look = new DiagramLook { Shape = shape, Path = path };
+        var diagram = new Diagram(Schema with { NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "plain", Look = look }, new DiagramNodeType { Name = "round", Look = look with { CornerRadius = 20 } }] });
+        diagram.Add(Node("a", 0, 0, type: "plain"));
+        diagram.Add(Node("b", 400, 40));
+        diagram.Add(Node("c", 400, 140));
+        diagram.Connect(Link("ab", "a", "b"));
+        diagram.Connect(Link("line", "a", "c", type: "line"));
+        var (route, line) = (Route(diagram, "ab"), Route(diagram, "line"));
+
+        diagram.Replace((DiagramNode)diagram.Find("a")! with { Type = "round" });
+
+        Assert.Equal(route.AsEnumerable(), Route(diagram, "ab"));
+        Assert.Equal(line.AsEnumerable(), Route(diagram, "line"));
+        Assert.Equal(0, End(diagram, "a").Radius);
     }
 
     [Fact]
@@ -280,11 +359,13 @@ public sealed class LinkEndTests
               "version": 1,
               "nodes": [
                 { "id": "a", "type": "server", "x": 0, "y": 0, "width": 100, "height": 50 },
-                { "id": "b", "type": "server", "x": 300, "y": 15, "width": 100, "height": 50 }
+                { "id": "b", "type": "server", "x": 300, "y": 15, "width": 100, "height": 50 },
+                { "id": "c", "type": "server", "x": 0, "y": 200, "width": 100, "height": 50 },
+                { "id": "d", "type": "server", "x": 300, "y": 215, "width": 100, "height": 50 }
               ],
               "links": [
                 { "id": "old", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "route": [[100, 25], [200, 25], [200, 40], [300, 40]] },
-                { "id": "new", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "route": [[100, 30], [200, 30], [200, 90], [250, 90], [250, 30], [300, 30]] }
+                { "id": "new", "type": "arrow", "source": { "element": "c" }, "target": { "element": "d" }, "route": [[100, 230], [200, 230], [200, 290], [250, 290], [250, 230], [300, 230]] }
               ]
             }
             """);
@@ -314,6 +395,20 @@ public sealed class LinkEndTests
     }
 
     [Fact]
+    public void ATypeWithAnotherCornerRadiusMovesTheEnds()
+    {
+        var diagram = new Diagram(Schema with { NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "round", Look = new DiagramLook { CornerRadius = 25 } }] });
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 40));
+        diagram.Connect(Link("ab", "a", "b"));
+        Assert.Equal([new DiagramPoint(100, 45), new DiagramPoint(400, 45)], Route(diagram, "ab"));
+
+        diagram.Replace((DiagramNode)diagram.Find("a")! with { Type = "round" });
+
+        Assert.Equal([new DiagramPoint(90, 45), new DiagramPoint(400, 45)], Route(diagram, "ab"));
+    }
+
+    [Fact]
     public void AGroupAndAPresetGiveTheirPathToTheEnds()
     {
         var diagram = new Diagram(Schema with
@@ -333,10 +428,52 @@ public sealed class LinkEndTests
         Assert.Equal([(400, 10), (620, 10)], Route(diagram, "link").Select(Rounded));
     }
 
+    [Fact]
+    public void AGroupAndAPresetGiveTheirCornersToTheEnds()
+    {
+        var diagram = new Diagram(Schema with
+        {
+            NodeTypes =
+            [
+                .. Schema.NodeTypes,
+                new DiagramNodeType { Name = "preset", Look = new DiagramLook { Preset = "soft" } },
+                new DiagramNodeType { Name = "own", Look = new DiagramLook { Preset = "soft", CornerRadius = 5 } }
+            ],
+            GroupTypes =
+            [
+                new DiagramGroupType { Name = "frame", Collapsible = true, Padding = new DiagramThickness(0, 40, 0, 0), Look = new DiagramLook { CornerRadius = 100 } },
+                new DiagramGroupType { Name = "oval", Collapsible = true, Padding = new DiagramThickness(0, 40, 0, 0), Look = new DiagramLook { Shape = DiagramShape.Ellipse, CornerRadius = 100 } }
+            ],
+            Presets = [new DiagramPreset { Name = "soft", Look = new DiagramLook { CornerRadius = 20 } }]
+        });
+        var frame = new DiagramGroup { Id = "frame", Type = "frame", Bounds = new DiagramRect(0, 0, 400, 200) };
+        diagram.Add(frame);
+        diagram.Add(frame with { Id = "oval", Type = "oval", Bounds = frame.Bounds with { Y = 1000 }, Collapsed = true });
+        diagram.Add(Box("b", 600, 0, 100, 20) with { Type = "preset" });
+        diagram.Add(Box("c", 600, 1000, 100, 20) with { Type = "own" });
+        diagram.Connect(Link("link", "frame", "b"));
+        diagram.Connect(Link("folded", "oval", "c"));
+
+        Assert.Equal((20, 5), (End(diagram, "b").Radius, End(diagram, "c").Radius));
+        Assert.Equal([(343.58899, 10), (600, 10)], Route(diagram, "link").Select(Rounded));
+        Assert.Equal([(400, 1010), (600, 1010)], Route(diagram, "folded").Select(Rounded));
+
+        diagram.Replace(frame with { Collapsed = true });
+        Assert.Equal([(397.32051, 10), (600, 10)], Route(diagram, "link").Select(Rounded));
+    }
+
     private static DiagramNodeType Figure(string name, string? path) => new() { Name = name, Look = new DiagramLook { Shape = DiagramShape.Path, Path = path } };
 
     private static DiagramNode Box(string id, double x, double y, double width, double height) =>
         new() { Id = id, Type = "server", Bounds = new DiagramRect(x, y, width, height) };
+
+    private static ImmutableArray<DiagramPoint> Alone(Diagram diagram, DiagramLink link)
+    {
+        diagram.Connect(link);
+        var route = Route(diagram, link.Id);
+        diagram.Delete([link.Id]);
+        return route;
+    }
 
     private static ImmutableArray<DiagramPoint> Route(Diagram diagram, string id) => ((DiagramLink)diagram.Find(id)!).Route;
 

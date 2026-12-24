@@ -26,7 +26,8 @@ public sealed class LayoutTests
         LinkTypes =
         [
             .. Schema.LinkTypes,
-            new DiagramLinkType { Name = "labeled", Slots = [new DiagramLinkLabelSlot { Name = "label" }] }
+            new DiagramLinkType { Name = "labeled", Slots = [new DiagramLinkLabelSlot { Name = "label" }] },
+            new DiagramLinkType { Name = "wrapped", Slots = [new DiagramLinkLabelSlot { Name = "label", Width = 80 }, new DiagramLinkLabelSlot { Name = "note", Format = new DiagramTextFormat { FontSize = 20 } }] }
         ]
     };
 
@@ -115,6 +116,29 @@ public sealed class LayoutTests
         await diagram.ArrangeAsync(new DiagramLayeredLayout(), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(125, Bounds(diagram, "b").Y, 6);
+    }
+
+    [Theory]
+    [InlineData("arrow", "condition", null, 224.8)]
+    [InlineData("labeled", "condition", null, 224.8)]
+    [InlineData("labeled", "条件に合うものを次の工程へ", null, 316)]
+    [InlineData("labeled", "条件 A", null, 198.4)]
+    [InlineData("labeled", "𠮷野家", null, 196)]
+    [InlineData("labeled", "yes\ncondition", null, 224.8)]
+    [InlineData("wrapped", "条件に合うものを次の工程へ", null, 240)]
+    [InlineData("wrapped", "a condition of the next step", null, 240)]
+    [InlineData("wrapped", "条件に合うものを次の工程へ", "注記を付ける", 280)]
+    [InlineData("wrapped", null, "note", 208)]
+    public async Task LayersToTheRightAreAsFarApartAsTheTextOfTheirLabels(string type, string? label, string? note, double expected)
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 300, 0));
+        diagram.Connect(Link("ab", "a", "b", type: type) with { Label = label, Texts = note is null ? [] : ImmutableDictionary<string, string>.Empty.Add("note", note) });
+
+        await diagram.ArrangeAsync(new DiagramLayeredLayout { Direction = DiagramLayoutDirection.Right }, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Bounds(diagram, "b").X, 6);
     }
 
     [Fact]
@@ -637,6 +661,30 @@ public sealed class LayoutTests
         Assert.Equal([new DiagramPoint(220, 165), new DiagramPoint(500, 165)], Route(diagram, "ab"));
     }
 
+    [Theory]
+    [InlineData(2e12, true)]
+    [InlineData(2.000001e12, false)]
+    public async Task ARouteOfALayoutIsKeptUpToTheEdgeOfTheRouteRange(double x, bool isKept)
+    {
+        var diagram = Pair();
+        ImmutableArray<DiagramPoint> route = [new(100, 25), new(x, 25), new(300, 25)];
+
+        await diagram.ArrangeAsync(RouteLayout(route), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(isKept ? route : [new(100, 25), new(300, 25)], Route(diagram, "ab"));
+    }
+
+    [Fact]
+    public async Task ALayoutThatGivesTheSameRoutesChangesNothing()
+    {
+        var diagram = Pair();
+        var before = diagram.Snapshot;
+
+        await diagram.ArrangeAsync(RouteLayout(Route(diagram, "ab")), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Same(before, diagram.Snapshot);
+    }
+
     [Fact]
     public async Task AChangeWhileArrangingLeavesTheDiagramAsItIs()
     {
@@ -767,6 +815,18 @@ public sealed class LayoutTests
     private static DiagramRect Bounds(Diagram diagram, string id) => ((DiagramBox)diagram.Find(id)!).Bounds;
 
     private static ImmutableArray<DiagramPoint> Route(Diagram diagram, string id) => ((DiagramLink)diagram.Find(id)!).Route;
+
+    private static Diagram Pair()
+    {
+        var diagram = new Diagram(Plain);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 300, 0));
+        diagram.Connect(Link("ab", "a", "b"));
+        return diagram;
+    }
+
+    private static RecordingLayout RouteLayout(ImmutableArray<DiagramPoint> route) =>
+        new(new DiagramLayoutResult { Routes = ImmutableDictionary.CreateRange(StringComparer.Ordinal, [new KeyValuePair<string, ImmutableArray<DiagramPoint>>("ab", route)]) });
 
     private sealed class RecordingLayout(DiagramLayoutResult result) : IDiagramLayout
     {

@@ -16,6 +16,15 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     }
 
     [JSInvokable]
+    public void OnGraspChanged(string[] moved, string[] held)
+    {
+        if (!view.IsDisposed)
+        {
+            view.OnGraspChanged(moved, held);
+        }
+    }
+
+    [JSInvokable]
     public Task OnSelectionChangedAsync(string[] ids, int selectionNumber) => RunAsync(selectionNumber, () => view.OnSelectionChangedAsync(ids));
 
     [JSInvokable]
@@ -70,6 +79,10 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     [JSInvokable]
     public async Task<JsonElement> CommitLabelMoveAsync(string linkId, string[] slots, double along, double x, double y, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
         ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitLabelMoveAsync(linkId, slots, new DiagramLinkLabelPosition(along, new DiagramPoint(x, y)), startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitRouteAsync(string linkId, double[] route, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
+        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitRouteAsync(linkId, [.. route.Chunk(2).Select(static x => new DiagramPoint(x[0], x[^1]))], startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
 
     [JSInvokable]
     public async Task<JsonElement> CommitResizeAsync(string id, double left, double top, double right, double bottom, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>

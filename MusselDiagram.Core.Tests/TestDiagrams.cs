@@ -1,5 +1,8 @@
 namespace MusselDiagram;
 
+using System.Collections.Immutable;
+using System.Globalization;
+
 internal static class TestDiagrams
 {
     public static DiagramSchema Schema { get; } = new()
@@ -41,4 +44,16 @@ internal static class TestDiagrams
 
     public static DiagramLink Link(string id, string source, string target, string? sourcePort = null, string? targetPort = null, string type = "arrow") =>
         new() { Id = id, Type = type, Source = new DiagramLinkEnd(source, sourcePort), Target = new DiagramLinkEnd(target, targetPort) };
+
+    public static DiagramRect Rect(string text)
+    {
+        var values = text.Split(',').Select(static x => Double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+        return new DiagramRect(values[0], values[1], values[2], values[3]);
+    }
+
+    public static ImmutableArray<DiagramPoint> Points(string text) =>
+        [.. text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(static x => x.Split(',')).Select(static x => new DiagramPoint(Double.Parse(x[0], CultureInfo.InvariantCulture), Double.Parse(x[1], CultureInfo.InvariantCulture)))];
+
+    public static string Text(ImmutableArray<DiagramPoint> route) =>
+        String.Join(' ', route.Select(static x => String.Create(CultureInfo.InvariantCulture, $"{Math.Round(x.X, 2)},{Math.Round(x.Y, 2)}")));
 }

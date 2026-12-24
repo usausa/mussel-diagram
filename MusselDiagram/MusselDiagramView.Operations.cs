@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using System.Collections.Immutable;
+
 using Microsoft.AspNetCore.Components;
 
 using MusselDiagram.Internal;
@@ -269,32 +271,49 @@ public sealed partial class MusselDiagramView
             },
             static _ => Task.CompletedTask);
 
+    internal Task<ScriptCommitResult> CommitRouteAsync(string linkId, ImmutableArray<DiagramPoint> route, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null) =>
+        CommitAsync(
+            DiagramOperation.RouteEdit,
+            rejectionsSeen,
+            startVersion,
+            selection,
+            () => CheckRoute(linkId, route, startVersion),
+            static () => Task.FromResult<DiagramReason?>(null),
+            () =>
+            {
+                if (Snapshot.Find(linkId) is DiagramLink link)
+                {
+                    Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Replace(link with { Route = route, RouteState = route.IsEmpty ? default : DiagramRouteState.Manual }));
+                }
+            },
+            static _ => Task.CompletedTask);
+
     internal async Task<ScriptCommitResult> CommitPlaceAsync(string type, DiagramRect bounds, string? parentId, DiagramLinkEnd from, string linkType, int rejectionsSeen, IReadOnlyList<string>? selection = null)
     {
         var element = NewBox(type, bounds, parentId);
         var linkId = DiagramIds.Create();
-        var target = default(DiagramLinkEnd);
+        DiagramLink? link = null;
         return await CommitAsync(
             DiagramOperation.Connect,
             rejectionsSeen,
             null,
             selection,
-            () => CheckPlace(element, from, linkType, out target),
+            () => CheckPlace(element, from, linkType, linkId, out link),
             async () =>
             {
-                var args = new DiagramConnectingEventArgs(from, target, linkType, element);
+                var args = new DiagramConnectingEventArgs(link!.Source, link.Target, link.Type, element);
                 await Connecting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
             () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
             {
                 editor.Add(element!);
-                editor.Add(NewLink(linkId, from, target, linkType));
+                editor.Add(link!);
             }),
             async snapshot =>
             {
                 await UseTypeAsync(type).ConfigureAwait(true);
-                await Connected.InvokeAsync(new DiagramConnectedEventArgs(linkId, from, target, linkType, element, snapshot)).ConfigureAwait(true);
+                await Connected.InvokeAsync(new DiagramConnectedEventArgs(linkId, link!.Source, link.Target, link.Type, element, snapshot)).ConfigureAwait(true);
             },
             element?.Id).ConfigureAwait(true);
     }
@@ -546,7 +565,7 @@ public sealed partial class MusselDiagramView
         }
 
         var type = Diagram.Index.FindLinkType(link.Type);
-        var known = LinkLabelLayout.SlotsOf(type);
+        var known = LinkLabels.SlotsOf(type);
         var inRange = (Math.Abs(position.Along) <= SnapshotEditor.Limit) && (Math.Abs(position.Offset.X) <= SnapshotEditor.Limit) && (Math.Abs(position.Offset.Y) <= SnapshotEditor.Limit);
         var placement = known.FirstOrDefault(x => String.Equals(x.Name, slots.FirstOrDefault(), StringComparison.Ordinal))?.Placement;
         if (!inRange || (placement is not { } at) || !slots.All(slot => known.Any(x => String.Equals(x.Name, slot, StringComparison.Ordinal))))
@@ -558,6 +577,29 @@ public sealed partial class MusselDiagramView
         var (point, _) = LinkLabelLayout.PointAlong(line, at, Math.Max(position.Along, 0), Math.Clamp(position.Along, 0, 1));
         var center = new DiagramPoint(point.X + position.Offset.X, point.Y + position.Offset.Y);
         return Snapshot.Nodes.Any(node => !IsHidden(node.Id) && (center.X >= node.Bounds.X) && (center.X <= node.Bounds.Right) && (center.Y >= node.Bounds.Y) && (center.Y <= node.Bounds.Bottom)) ? Reason(DiagramReasonKind.Nesting) : null;
+    }
+
+    private DiagramReason? CheckRoute(string linkId, ImmutableArray<DiagramPoint> route, long startVersion)
+    {
+        if (ReadOnly || !MoveEnabled)
+        {
+            return Reason(DiagramReasonKind.Permission);
+        }
+
+        if ((Snapshot.Find(linkId) is not DiagramLink link) || stamps.EndsChanged(linkId, startVersion) || stamps.ManualRouteChanged(linkId, startVersion))
+        {
+            return Reason(DiagramReasonKind.Changed);
+        }
+
+        if ((ScriptTables.PermissionsOf(link, Diagram.Index) & DiagramPermissions.Move) == 0)
+        {
+            return Reason(DiagramReasonKind.Permission);
+        }
+
+        var isEditable = (LinkRouting.FormOf(Diagram.Index.FindLinkType(link.Type), link.Look) != DiagramLineForm.Curved) && (Snapshot.TreesOf(Diagram.Index).HoldersOf(link) == default) && !IsFolded(link.Source) && !IsFolded(link.Target);
+        return isEditable && route.All(SnapshotEditor.IsInRouteRange) ? null : Reason(DiagramReasonKind.Changed);
+
+        bool IsFolded(DiagramLinkEnd end) => (Snapshot.Find(end.ElementId) is DiagramBox box) && Diagram.Index.IsFolded(box);
     }
 
     private DiagramReason? CheckConnect(DiagramLinkEnd source, DiagramLinkEnd target, string linkType)
@@ -597,9 +639,9 @@ public sealed partial class MusselDiagramView
         return DiagramRules.CheckConnection(Snapshot, Diagram.Index, source, target, link.Type, x => !String.Equals(x.Id, linkId, StringComparison.Ordinal), linkId, true);
     }
 
-    private DiagramReason? CheckPlace(DiagramBox? element, DiagramLinkEnd from, string linkType, out DiagramLinkEnd target)
+    private DiagramReason? CheckPlace(DiagramBox? element, DiagramLinkEnd from, string linkType, string linkId, out DiagramLink? link)
     {
-        target = default;
+        link = null;
         if (ReadOnly || !ConnectEnabled || (element is null))
         {
             return Reason(DiagramReasonKind.Permission);
@@ -648,13 +690,17 @@ public sealed partial class MusselDiagramView
             candidates.Add(new DiagramLinkEnd(placed.Id));
         }
 
+        var reversed = DiagramRules.Resolve(trial, index, from)?.Port?.Definition.Direction == DiagramPortDirection.In;
         DiagramReason? first = null;
         foreach (var candidate in candidates)
         {
-            var reason = DiagramRules.CheckConnection(trial, index, from, candidate, linkType, static _ => true, null, true);
+            var made = reversed
+                ? NewLink(linkId, candidate, from, index.FindPort(placed, candidate.PortId)?.Definition.LinkType ?? linkType)
+                : NewLink(linkId, from, candidate, linkType);
+            var reason = DiagramRules.CheckConnection(trial, index, made.Source, made.Target, made.Type, static _ => true, null, true);
             if (reason is null)
             {
-                target = candidate;
+                link = made;
                 return null;
             }
 

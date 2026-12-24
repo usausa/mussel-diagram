@@ -11,7 +11,7 @@ public sealed partial class DiagramMenuItems
         [DiagramCommands.ToggleCollapse, DiagramCommands.ExpandAll, DiagramCommands.CollapseAll],
         [DiagramCommands.Group, DiagramCommands.Ungroup, DiagramCommands.CreateOverlayGroup, DiagramCommands.AddMembers, DiagramCommands.RemoveMembers],
         [DiagramCommands.BringToFront, DiagramCommands.BringForward, DiagramCommands.SendBackward, DiagramCommands.SendToBack],
-        [DiagramCommands.ToggleLock, DiagramCommands.ResetLabels, DiagramCommands.ZoomToSelection]
+        [DiagramCommands.ToggleLock, DiagramCommands.ResetLabels, DiagramCommands.ResetRoutes, DiagramCommands.ZoomToSelection]
     ];
 
     private static readonly string[][] BackgroundGroups =

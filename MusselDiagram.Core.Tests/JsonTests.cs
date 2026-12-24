@@ -299,19 +299,21 @@ public sealed class JsonTests
               "version": 1,
               "nodes": [
                 { "id": "a", "type": "server", "x": 0, "y": 0, "width": 100, "height": 50 },
-                { "id": "b", "type": "server", "x": 300, "y": 0, "width": 100, "height": 50 }
+                { "id": "b", "type": "server", "x": 300, "y": 0, "width": 100, "height": 50 },
+                { "id": "c", "type": "server", "x": 600, "y": 0, "width": 100, "height": 50 },
+                { "id": "d", "type": "server", "x": 900, "y": 0, "width": 100, "height": 50 }
               ],
               "links": [
                 { "id": "keep", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "route": [[100, 25], [200, 100], [300, 25]] },
-                { "id": "fix", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" }, "route": [[0, 0], [300, 25]] },
-                { "id": "none", "type": "arrow", "source": { "element": "a" }, "target": { "element": "b" } }
+                { "id": "fix", "type": "arrow", "source": { "element": "b" }, "target": { "element": "c" }, "route": [[0, 0], [600, 25]] },
+                { "id": "none", "type": "arrow", "source": { "element": "c" }, "target": { "element": "d" } }
               ]
             }
             """);
 
         Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(200, 100), new DiagramPoint(300, 25)], Route("keep"));
-        Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(300, 25)], Route("fix"));
-        Assert.Equal([new DiagramPoint(100, 25), new DiagramPoint(300, 25)], Route("none"));
+        Assert.Equal([new DiagramPoint(400, 25), new DiagramPoint(600, 25)], Route("fix"));
+        Assert.Equal([new DiagramPoint(700, 25), new DiagramPoint(900, 25)], Route("none"));
         Assert.All(diagram.Snapshot.Links, static x => Assert.Equal(DiagramRouteState.Routed, x.RouteState));
 
         ImmutableArray<DiagramPoint> Route(string id) => ((DiagramLink)diagram.Find(id)!).Route;

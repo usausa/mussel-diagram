@@ -12,8 +12,6 @@ internal sealed class LayoutPlan
 
     private const double LineHeightRatio = 1.25;
 
-    private const double CharacterRatio = 0.6;
-
     private static readonly DiagramThickness DefaultPadding = new DiagramGroupType { Name = string.Empty }.Padding;
 
     private static readonly DiagramLayeredLayout DefaultLayout = new();
@@ -354,34 +352,21 @@ internal sealed class LayoutPlan
 
     private DiagramSize LabelSizeOf(DiagramLink link)
     {
-        var type = index.FindLinkType(link.Type);
         var width = 0d;
         var height = 0d;
-        if ((type is null) || type.Slots.IsEmpty)
+        var slots = LinkLabels.SlotsOf(index.FindLinkType(link.Type));
+        for (var i = 0; i < slots.Length; i++)
         {
-            Measure(link.Label, null);
-        }
-        else
-        {
-            for (var i = 0; i < type.Slots.Length; i++)
+            var slot = slots[i];
+            var text = i == 0 ? link.Label : link.Texts.GetValueOrDefault(slot.Name);
+            if (!String.IsNullOrEmpty(text))
             {
-                Measure(i == 0 ? link.Label : link.Texts.GetValueOrDefault(type.Slots[i].Name), type.Slots[i].Format);
+                width = Math.Max(width, LinkLabels.Measure(text, slot).Width);
+                height = Math.Max(height, (slot.Format?.FontSize ?? DefaultFontSize) * LineHeightRatio);
             }
         }
 
         return new DiagramSize(width, height);
-
-        void Measure(string? text, DiagramTextFormat? format)
-        {
-            if (String.IsNullOrEmpty(text))
-            {
-                return;
-            }
-
-            var size = format?.FontSize ?? DefaultFontSize;
-            width = Math.Max(width, text.Length * size * CharacterRatio);
-            height = Math.Max(height, size * LineHeightRatio);
-        }
     }
 
     private sealed record Entry(DiagramBox Box, DiagramRect LayoutBox)

@@ -119,6 +119,7 @@ public sealed partial class MusselDiagramView
             Execute = c => ToggleLockAsync(c.SelectedIds)
         });
         Register(DiagramCommands.ResetLabels, [], c => Editable && MoveEnabled && (MovedLabels(c.SelectedIds).Count > 0), c => ResetLabelsAsync(c.SelectedIds));
+        Register(DiagramCommands.ResetRoutes, [], c => Editable && MoveEnabled && (ManualLinks(c.SelectedIds).Count > 0), c => ResetRoutesAsync(c.SelectedIds));
         Register(DiagramCommands.ZoomIn, ["Ctrl+Plus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", 1).AsTask(), true);
         Register(DiagramCommands.ZoomOut, ["Ctrl+Minus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", -1).AsTask(), true);
         Register(DiagramCommands.ResetZoom, ["Ctrl+0"], _ => ZoomEnabled, _ => RunViewAsync("resetZoom").AsTask(), true);
@@ -486,17 +487,25 @@ public sealed partial class MusselDiagramView
             null);
     }
 
-    private List<DiagramLink> MovedLabels(IEnumerable<string> selection) =>
-        [.. selection.Select(Snapshot.Find).OfType<DiagramLink>().Where(link => !link.LabelPositions.IsEmpty && ((ScriptTables.PermissionsOf(link, Diagram.Index) & DiagramPermissions.Move) != 0))];
+    private List<DiagramLink> MovedLabels(IEnumerable<string> selection) => LinksOf(selection, static link => !link.LabelPositions.IsEmpty);
 
-    private Task<bool> ResetLabelsAsync(IEnumerable<string> selection)
+    private List<DiagramLink> ManualLinks(IEnumerable<string> selection) => LinksOf(selection, static link => link.IsManual);
+
+    private List<DiagramLink> LinksOf(IEnumerable<string> selection, Func<DiagramLink, bool> isTarget) =>
+        [.. selection.Select(Snapshot.Find).OfType<DiagramLink>().Where(link => isTarget(link) && ((ScriptTables.PermissionsOf(link, Diagram.Index) & DiagramPermissions.Move) != 0))];
+
+    private Task<bool> ResetLabelsAsync(IEnumerable<string> selection) => ReplaceLinksAsync(() => MovedLabels(selection), static link => link with { LabelPositions = [] });
+
+    private Task<bool> ResetRoutesAsync(IEnumerable<string> selection) => ReplaceLinksAsync(() => ManualLinks(selection), static link => link with { Route = [], RouteState = default });
+
+    private Task<bool> ReplaceLinksAsync(Func<List<DiagramLink>> find, Func<DiagramLink, DiagramLink> change)
     {
         List<DiagramLink> links = [];
         return RunCommandAsync(
             DiagramOperation.Command,
             () =>
             {
-                links = MovedLabels(selection);
+                links = find();
                 return null;
             },
             null,
@@ -504,7 +513,7 @@ public sealed partial class MusselDiagramView
             {
                 foreach (var link in links)
                 {
-                    editor.Replace(link with { LabelPositions = [] });
+                    editor.Replace(change(link));
                 }
             }),
             null);

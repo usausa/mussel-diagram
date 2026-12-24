@@ -58,6 +58,13 @@ public sealed partial class LookPanel : IDisposable
         (DiagramLineForm.Curved, "曲線")
     ];
 
+    private static readonly (DiagramLineJump Value, string Text)[] Jumps =
+    [
+        (DiagramLineJump.None, "なし"),
+        (DiagramLineJump.Arc, "円弧"),
+        (DiagramLineJump.Gap, "ギャップ")
+    ];
+
     private static readonly DiagramLinkLook EmptyLinkLook = new();
 
     private static readonly DiagramBoxLook EmptyBoxLook = new();

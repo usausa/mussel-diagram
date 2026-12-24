@@ -34,6 +34,10 @@ internal static class ElementMerge
         return SnapshotContent.Same(merged, mine) ? mine : merged;
     }
 
+    public static bool TakesManualRoute(DiagramElement mine, DiagramElement from, DiagramElement to) =>
+        (mine is DiagramLink link) && (from is DiagramLink former) && (to is DiagramLink recorded) &&
+        (former.IsManual || recorded.IsManual) && (link.IsManual == former.IsManual) && !SnapshotContent.SameRoute(former, recorded);
+
     private static DiagramNode Node(DiagramNode mine, DiagramNode from, DiagramNode to, Func<string, DiagramElement?> find)
     {
         var node = (DiagramNode)Box(mine, from, to, find);

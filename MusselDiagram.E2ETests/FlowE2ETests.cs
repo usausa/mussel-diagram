@@ -236,6 +236,28 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(warned).ToHaveCountAsync(1);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ATaskHasItsRoundCornersInTheViewTheListsAndTheFrameToPlace(string mode)
+    {
+        await OpenAsync(mode);
+        var page = opened!.Page;
+        var view = opened.View;
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='budget'] > rect.mussel-diagram-shape")).ToHaveAttributeAsync("rx", "8");
+        await Expect(page.Locator(".mussel-diagram-palette-item[data-mussel-type='user-task'] rect.mussel-diagram-palette-shape")).ToHaveAttributeAsync("rx", "1.2");
+
+        var (x, y) = await CenterAsync("g.mussel-diagram-node[data-id='budget']");
+        await page.Mouse.MoveAsync(x - 2, y - 2);
+        await page.Mouse.MoveAsync(x, y);
+        await Expect(view.Locator(".mussel-diagram-overlay [data-arrow='bottom']")).ToHaveCountAsync(1);
+        await ClickAsync(".mussel-diagram-overlay [data-arrow='bottom']");
+        await Expect(view.Locator(".mussel-diagram-picker")).ToBeVisibleAsync();
+        await page.Keyboard.TypeAsync("user-task");
+
+        await Expect(view.Locator(".mussel-diagram-picker-item[data-type='user-task'] rect.mussel-diagram-picker-shape")).ToHaveAttributeAsync("rx", "1.2");
+        await Expect(view.Locator("rect.mussel-diagram-place-frame")).ToHaveAttributeAsync("rx", "8");
+    }
+
     private async Task OpenAsync(string mode)
     {
         opened = await app.OpenAsync("flow", mode).ConfigureAwait(true);

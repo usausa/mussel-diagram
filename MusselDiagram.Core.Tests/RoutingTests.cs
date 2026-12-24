@@ -51,6 +51,84 @@ public sealed class RoutingTests
         Assert.Equal([new DiagramPoint(101, 25), new DiagramPoint(123, 25), new DiagramPoint(123, 85), new DiagramPoint(145, 85)], Route(diagram, "ab"));
     }
 
+    [Theory]
+    [InlineData("out", "out", 0, 200, "100,25 120,25 120,225 100,225")]
+    [InlineData("out", "out", 40, 200, "100,25 160,25 160,225 140,225")]
+    [InlineData("out", "out", -53, 200, "100,25 120,25 120,225 47,225")]
+    [InlineData("in", "in", -47, 200, "0,25 -67,25 -67,225 -47,225")]
+    [InlineData("in", "in", 40, 200, "0,25 -20,25 -20,225 40,225")]
+    [InlineData("top", "top", 200, -40, "25,0 25,-60 225,-60 225,-40")]
+    [InlineData("top", "top", 200, 40, "25,0 25,-20 225,-20 225,40")]
+    [InlineData("bottom", "bottom", 200, 40, "50,54 50,114 250,114 250,94")]
+    [InlineData("bottom", "bottom", 200, -40, "50,54 50,74 250,74 250,14")]
+    public void LinksBetweenPortsOfTheSameSideTurnBeyondBothElements(string source, string target, double x, double y, string expected)
+    {
+        var diagram = Pair(x, y);
+
+        diagram.Connect(Link("ab", "a", "b", source, target));
+
+        Assert.Equal(expected, Text(Route(diagram, "ab")));
+    }
+
+    [Theory]
+    [InlineData("out", "in", 107, 200, "100,25 103.5,25 103.5,225 107,225")]
+    [InlineData("out", "in", 110, 200, "100,25 105,25 105,225 110,225")]
+    [InlineData("out", "in", 120, 200, "100,25 110,25 110,225 120,225")]
+    [InlineData("bottom", "top", 200, 60, "50,54 50,57 225,57 225,60")]
+    public void LinksThroughANarrowGapTurnBetweenTheElements(string source, string target, double x, double y, string expected)
+    {
+        var diagram = Pair(x, y);
+
+        diagram.Connect(Link("ab", "a", "b", source, target));
+
+        Assert.Equal(expected, Text(Route(diagram, "ab")));
+    }
+
+    [Fact]
+    public void RoutesNeverRunAlongTheSidesTheyLeaveFrom()
+    {
+        var ports = new[] { ("in", DiagramSide.Left), ("out", DiagramSide.Right), ("top", DiagramSide.Top), ("bottom", DiagramSide.Bottom) };
+        var routes =
+            from source in ports
+            from target in ports
+            from x in new double[] { -250, -150, -140, -130, -125, -100, -75, -50, -25, 0, 25, 50, 75, 100, 130, 140, 150, 250 }
+            from y in new double[] { -200, -100, -90, -85, -75, -54, -50, -25, 0, 25, 29, 50, 54, 75, 85, 90, 100, 200 }
+            where (Math.Abs(x) >= 130) || (Math.Abs(y) >= 85)
+            select (source, target, x, y);
+
+        Assert.All(routes, static at =>
+        {
+            var (source, target, x, y) = at;
+            var diagram = Pair(x, y);
+
+            diagram.Connect(Link("ab", "a", "b", source.Item1, target.Item1));
+
+            var route = Route(diagram, "ab");
+            Assert.True((LinkEnds.Ahead(source.Item2, route[0], route[1]) > 0) && (LinkEnds.Ahead(target.Item2, route[^1], route[^2]) > 0), Text(route));
+            Assert.False(OrthogonalRouter.Crosses(route, Bounds(diagram, "a")) || OrthogonalRouter.Crosses(route, Bounds(diagram, "b")), Text(route));
+        });
+    }
+
+    [Theory]
+    [InlineData("out", "in", 100, 200, false)]
+    [InlineData("out", "in", 110, 200, true)]
+    [InlineData("out", "top", 75, 200, false)]
+    [InlineData("out", "top", 85, 200, true)]
+    [InlineData("bottom", "in", 50, 200, false)]
+    [InlineData("bottom", "in", 60, 200, true)]
+    public void RoutesOverTheBudgetWaitWhenTheSimpleRouteRunsAlongASide(string source, string target, double x, double y, bool isRouted)
+    {
+        RunWith(_ =>
+        {
+            var diagram = Pair(x, y);
+            diagram.RouteLimit = TimeSpan.Zero;
+
+            diagram.Connect(Link("ab", "a", "b", source, target));
+
+            Assert.Equal(isRouted ? DiagramRouteState.Routed : DiagramRouteState.Provisional, ((DiagramLink)diagram.Find("ab")!).RouteState);
+        });
+    }
+
     [Fact]
     public void RoutesAroundNodesTurnOnTheGrid()
     {
@@ -231,7 +309,7 @@ public sealed class RoutingTests
 
         diagram.Connect(Link("ab", "a", "b"));
         router.Error = "No way";
-        diagram.Connect(Link("ba", "b", "a"));
+        diagram.Connect(Link("bc", "b", "c"));
 
         var request = Assert.Single(router.Requests, x => x.Source.Position == new DiagramPoint(100, 25));
         Assert.Equal(DiagramSide.Right, request.Source.Direction);
@@ -241,10 +319,10 @@ public sealed class RoutingTests
         var ab = (DiagramLink)diagram.Find("ab")!;
         Assert.Equal(DiagramRouteState.Routed, ab.RouteState);
         Assert.Equal(FixedRouter.Points, ab.Route);
-        var ba = (DiagramLink)diagram.Find("ba")!;
-        Assert.Equal(DiagramRouteState.Failed, ba.RouteState);
-        Assert.Equal("No way", ba.RouteError);
-        Assert.Equal(2, ba.Route.Length);
+        var bc = (DiagramLink)diagram.Find("bc")!;
+        Assert.Equal(DiagramRouteState.Failed, bc.RouteState);
+        Assert.Equal("No way", bc.RouteError);
+        Assert.Equal(4, bc.Route.Length);
     }
 
     [Fact]
@@ -344,6 +422,54 @@ public sealed class RoutingTests
             Assert.False(diagram.Snapshot.Contains("ab"));
             diagram.Redo();
             Assert.Equal(3, LinkOf(diagram).Route.Length);
+        });
+    }
+
+    [Fact]
+    public void ARouteOfALayoutTakesThePlaceOfTheAnswerOfTheRouter()
+    {
+        RunWith(static context =>
+        {
+            var router = new ManualRouter();
+            var diagram = new Diagram(Schema with { Router = router });
+            diagram.Add(Node("a", 0, 0));
+            diagram.Add(Node("b", 400, 0));
+            diagram.Connect(Link("ab", "a", "b"));
+            var route = Route(diagram, "ab");
+
+            var arranging = diagram.ArrangeAsync(new RouteLayout(route), cancellationToken: TestContext.Current.CancellationToken);
+            router.Complete(0, [route[0], new DiagramPoint(250, 100), route[^1]]);
+            context.RunOne();
+
+            Assert.True(arranging.IsCompletedSuccessfully);
+            Assert.Equal(DiagramRouteState.Routed, LinkOf(diagram).RouteState);
+            Assert.Equal(route, Route(diagram, "ab"));
+        });
+    }
+
+    [Fact]
+    public void LinksThatWaitForTheirRoutesAreShiftedWhenTheRoutesArrive()
+    {
+        RunWith(static context =>
+        {
+            ImmutableArray<DiagramPoint> points = [new(100, 25), new(200, 25), new(200, 100), new(300, 100), new(300, 25), new(400, 25)];
+            var router = new ManualRouter();
+            var diagram = new Diagram(Schema with { Router = router });
+            diagram.Add(Node("a", 0, 0));
+            diagram.Add(Node("b", 400, 0));
+            diagram.Connect(Link("ab", "a", "b"));
+            diagram.Connect(Link("ba", "b", "a"));
+            Assert.Equal((3, true), (router.Count, router.Tokens[0].IsCancellationRequested));
+            Assert.Equal((DiagramRouteState.Provisional, new DiagramPoint(100, 20)), (LinkOf(diagram).RouteState, Route(diagram, "ab")[0]));
+
+            router.Complete(1, points);
+            router.Complete(2, points);
+            context.RunOne();
+            context.RunOne();
+
+            Assert.Equal(DiagramRouteState.Routed, LinkOf(diagram).RouteState);
+            Assert.Equal([new(100, 20), new(205, 20), new(205, 95), new(295, 95), new(295, 20), new(400, 20)], Route(diagram, "ab"));
+            Assert.Equal([new(400, 30), new(305, 30), new(305, 105), new(195, 105), new(195, 30), new(100, 30)], Route(diagram, "ba"));
         });
     }
 
@@ -720,6 +846,40 @@ public sealed class RoutingTests
         Assert.Equal(LinkRouting.Orthogonal(start, end, 20, 10), route);
     }
 
+    [Theory]
+    [InlineData(DiagramSide.Right, DiagramSide.Left, 20, 10, 0, "0,0,100,50 -300,0,100,50", "100,25 120,25 120,60 -320,60 -320,25 -300,25")]
+    [InlineData(DiagramSide.Right, DiagramSide.Left, 20, 0, 0, "0,0,100,50 -300,0,100,50", "100,25 120,25 120,50 -320,50 -320,25 -300,25")]
+    [InlineData(DiagramSide.Right, DiagramSide.Right, 20, 10, 0, "-10,-100,100,50 0,0,100,10 0,14,100,30", "90,-75 120,-75 120,5 100,5")]
+    [InlineData(DiagramSide.Right, DiagramSide.Top, 20, 10, 5, "0,0,100,50 130,-50,100,60", "100,25 120,25 120,-70 180,-70 180,-50")]
+    [InlineData(DiagramSide.Top, DiagramSide.Bottom, 20, 10, 0, "0,0,100,50 0,200,100,50", "50,0 50,-20 110,-20 110,270 50,270 50,250")]
+    [InlineData(DiagramSide.Bottom, DiagramSide.Left, 40, 10, 0, "0,0,100,50 -200,-150,100,50", "50,50 50,90 -240,90 -240,-125 -200,-125")]
+    [InlineData(DiagramSide.Left, DiagramSide.Right, 20, 10, 0, "0,0,100,50 300,0,100,50 180,-800,40,1650", "0,25 -20,25 -20,860 420,860 420,25 400,25")]
+    public void RoutesAroundElementsTurnAtTheEndsOfTheirStubs(DiagramSide source, DiagramSide target, double stub, double margin, double spread, string boxes, string expected) =>
+        Assert.Equal(expected, Text(Route(source, target, stub, margin, spread, boxes)));
+
+    [Theory]
+    [InlineData(DiagramSide.Right, DiagramSide.Left, 20, 10, 0, "0,0,100,50 -300,-200,100,50 125,-100,50,60", "100,25 110,25 110,-140 -320,-140 -320,-175 -300,-175")]
+    [InlineData(DiagramSide.Right, DiagramSide.Left, 20, 10, 0, "0,0,100,10 130,0,100,10 0,14,100,30", "100,5 130,5")]
+    [InlineData(DiagramSide.Right, DiagramSide.Left, 20, 10, 5, "0,0,100,50 -300,0,100,50 130,-100,50,250", "100,25 110,25 110,60 -320,60 -320,25 -300,25")]
+    [InlineData(DiagramSide.Right, DiagramSide.Top, 40, 10, 0, "0,0,100,50 -200,-150,100,50 120,-250,10,150", "100,25 110,25 110,-190 -150,-190 -150,-150")]
+    [InlineData(DiagramSide.Top, DiagramSide.Bottom, 40, 10, 0, "370,110,60,50 0,20,70,50 200,20,100,70", "400,110 400,100 35,100 35,70")]
+    [InlineData(DiagramSide.Bottom, DiagramSide.Top, 20, 10, 0, "100,0,10,50 0,80,60,50 114,0,60,50", "105,50 105,70 30,70 30,80")]
+    public void RoutesTurnBeforeTheEndOfAStubWithoutRoom(DiagramSide source, DiagramSide target, double stub, double margin, double spread, string boxes, string expected) =>
+        Assert.Equal(expected, Text(Route(source, target, stub, margin, spread, boxes)));
+
+    [Fact]
+    public void AShortStubStillGoesAroundANode()
+    {
+        var diagram = new Diagram(Schema with { LinkTypes = [new DiagramLinkType { Name = "arrow", StubLength = 5 }] });
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 0));
+        diagram.Add(Node("x", 200, -50) with { Bounds = new DiagramRect(200, -50, 50, 150) });
+
+        diagram.Connect(Link("ab", "a", "b"));
+
+        Assert.False(OrthogonalRouter.Crosses(Route(diagram, "ab"), Bounds(diagram, "x")));
+    }
+
     [Fact]
     public void RoutesOverTheBudgetFollowInSteps()
     {
@@ -827,6 +987,145 @@ public sealed class RoutingTests
             context.RunOne();
 
             Assert.All(diagram.Snapshot.Links, static x => Assert.True(x.Locked && (x.RouteState == DiagramRouteState.Routed) && (x.Route.Length > 2)));
+        });
+    }
+
+    [Theory]
+    [InlineData(400, 0, "in", null, true)]
+    [InlineData(400, 0, "in", 44d, false)]
+    [InlineData(400, 0, "in", 38d, false)]
+    [InlineData(0, 200, "out", null, true)]
+    [InlineData(40, 200, "out", null, true)]
+    [InlineData(105, 200, "top", null, true)]
+    [InlineData(95, 200, "top", null, false)]
+    public void ParallelLinksOverTheBudgetWaitWhereTheyNeedMoreRoom(double x, double y, string port, double? wall, bool isRouted)
+    {
+        var expected = new Diagram(Schema);
+        Connect(expected);
+        RunWith(context =>
+        {
+            var diagram = new Diagram(Schema) { RouteLimit = TimeSpan.Zero };
+
+            Connect(diagram);
+
+            Assert.All(diagram.Snapshot.Links, link => Assert.Equal(isRouted ? DiagramRouteState.Routed : DiagramRouteState.Provisional, link.RouteState));
+            while (context.Count > 0)
+            {
+                context.RunOne();
+            }
+
+            Assert.Equal(expected.Snapshot.Links.Select(static link => link.Route), diagram.Snapshot.Links.Select(static link => link.Route));
+        });
+
+        void Connect(Diagram diagram)
+        {
+            diagram.Add(Node("a", 0, 0, type: "service"));
+            diagram.Add(Node("b", x, y, type: "service"));
+            if (wall is { } top)
+            {
+                diagram.Add(Node("wall", 200, top));
+            }
+
+            using (diagram.BeginUpdate())
+            {
+                diagram.Connect(Link("1", "a", "b", "out", port));
+                diagram.Connect(Link("2", "a", "b", "out", port));
+                diagram.Connect(Link("3", "a", "b", "out", port));
+            }
+        }
+    }
+
+    [Fact]
+    public void AWaitingRouteIsLaidAgainWhenLinksComeBesideIt()
+    {
+        RunWith(static context =>
+        {
+            var expected = new Diagram(Schema);
+            AddNodes(expected);
+            expected.Connect(Link("ab", "a", "b", "out", "in"));
+            var alone = Route(expected, "ab");
+            expected.Connect(Link("beside", "a", "b"));
+            var diagram = new Diagram(Schema) { RouteLimit = TimeSpan.Zero, BackgroundRouteLimit = TimeSpan.Zero, PublishInterval = TimeSpan.FromHours(1) };
+            AddNodes(diagram);
+            using (diagram.BeginUpdate())
+            {
+                diagram.Connect(Link("ab", "a", "b", "out", "in"));
+                diagram.Connect(Link("cd", "c", "d"));
+            }
+
+            context.RunOne();
+            diagram.Connect(Link("beside", "a", "b"));
+            diagram.PublishInterval = TimeSpan.Zero;
+            while (context.Count > 0)
+            {
+                context.RunOne();
+            }
+
+            Assert.NotEqual(alone, Route(expected, "ab"));
+            Assert.All(expected.Snapshot.Links, x => Assert.Equal(x.Route, Route(diagram, x.Id)));
+        });
+
+        static void AddNodes(Diagram diagram)
+        {
+            diagram.Add(Node("a", 0, 0, type: "service"));
+            diagram.Add(Node("b", 400, 0, type: "service"));
+            diagram.Add(Node("x", 200, -50) with { Bounds = new DiagramRect(200, -50, 50, 150) });
+            diagram.Add(Node("c", 0, 300));
+            diagram.Add(Node("d", 400, 300));
+            diagram.Add(Node("y", 200, 250) with { Bounds = new DiagramRect(200, 250, 50, 150) });
+        }
+    }
+
+    [Fact]
+    public void AnAnswerForALinkThatNoLongerHasTheRouterIsNotUsed()
+    {
+        RunWith(static context =>
+        {
+            var router = new ManualRouter();
+            var diagram = new Diagram(Schema with { LinkTypes = [.. Schema.LinkTypes, new DiagramLinkType { Name = "asked", Router = router }] }) { RouteLimit = TimeSpan.Zero };
+            diagram.Add(Node("a", 0, 0));
+            diagram.Add(Node("b", 400, 0));
+            diagram.Add(Node("x", 200, -50) with { Bounds = new DiagramRect(200, -50, 50, 150) });
+            diagram.Connect(Link("ab", "a", "b", type: "asked"));
+            router.Complete(0, [new(100, 25), new(400, 25)]);
+            Assert.True(SpinWait.SpinUntil(() => context.Count > 0, TimeSpan.FromSeconds(10)));
+
+            diagram.Replace(LinkOf(diagram) with { Type = "arrow" });
+            while (context.Count > 0)
+            {
+                context.RunOne();
+            }
+
+            Assert.Equal(1, router.Count);
+            Assert.Equal(Route(CreateBlocked(), "ab"), Route(diagram, "ab"));
+        });
+    }
+
+    [Fact]
+    public void LinksThatComeBackAfterALaterRouteRunInParallel()
+    {
+        RunWith(static context =>
+        {
+            var diagram = new Diagram(Schema) { RouteLimit = TimeSpan.Zero };
+            diagram.Add(Node("a", 0, 0));
+            diagram.Add(Node("b", 400, 0));
+            diagram.Add(Node("c", 0, 300));
+            diagram.Add(Node("d", 400, 300));
+            diagram.Add(Node("y", 200, 250) with { Bounds = new DiagramRect(200, 250, 50, 150) });
+            diagram.Connect(Link("ab", "a", "b"));
+            diagram.Connect(Link("beside", "a", "b"));
+            diagram.Connect(Link("cd", "c", "d"));
+            using (diagram.BeginUpdate())
+            {
+                diagram.Replace((DiagramLink)diagram.Find("beside")! with { Target = new DiagramLinkEnd("d") });
+                diagram.Move(["y"], new DiagramPoint(0, 10));
+            }
+
+            context.RunOne();
+            diagram.Undo();
+            diagram.Move(["a", "b"], new DiagramPoint(0, 10));
+
+            Assert.Equal((30, 40), (Route(diagram, "ab")[0].Y, Route(diagram, "beside")[0].Y));
         });
     }
 
@@ -1042,7 +1341,29 @@ public sealed class RoutingTests
 
     private static DiagramLink LinkOf(Diagram diagram) => (DiagramLink)diagram.Find("ab")!;
 
+    private static Diagram Pair(double x, double y)
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0, type: "service"));
+        diagram.Add(Node("b", x, y, type: "service"));
+        return diagram;
+    }
+
     private static ImmutableArray<DiagramPoint> Route(Diagram diagram, string id) => ((DiagramLink)diagram.Find(id)!).Route;
+
+    private static ImmutableArray<DiagramPoint> Route(DiagramSide source, DiagramSide target, double stub, double margin, double spread, string boxes)
+    {
+        var nodes = boxes.Split(' ').Select(static (x, i) => Node($"{i}", 0, 0) with { Bounds = Rect(x) }).ToArray();
+        return OrthogonalRouter.Route(AnchorOn(source, nodes[0].Bounds), AnchorOn(target, nodes[1].Bounds), stub, margin, new ObstacleIndex(nodes), nodes[0].Id, nodes[1].Id, 10, spread);
+    }
+
+    private static LinkAnchor AnchorOn(DiagramSide side, DiagramRect box) => new(side switch
+    {
+        DiagramSide.Top => box.Center with { Y = box.Y },
+        DiagramSide.Right => box.Center with { X = box.Right },
+        DiagramSide.Bottom => box.Center with { Y = box.Bottom },
+        _ => box.Center with { X = box.X }
+    }, side, box);
 
     private static DiagramRect Bounds(Diagram diagram, string id) => ((DiagramBox)diagram.Find(id)!).Bounds;
 
@@ -1064,6 +1385,12 @@ public sealed class RoutingTests
     private sealed class AnsweringRouter(Func<ValueTask<DiagramRouteResult>> answer) : IDiagramRouter
     {
         public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken) => answer();
+    }
+
+    private sealed class RouteLayout(ImmutableArray<DiagramPoint> route) : IDiagramLayout
+    {
+        public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new DiagramLayoutResult { Routes = ImmutableDictionary.CreateRange(StringComparer.Ordinal, [new KeyValuePair<string, ImmutableArray<DiagramPoint>>("ab", route)]) });
     }
 
     private sealed class ManualRouter : IDiagramRouter

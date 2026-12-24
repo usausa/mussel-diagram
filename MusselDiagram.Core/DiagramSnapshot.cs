@@ -15,16 +15,20 @@ public sealed class DiagramSnapshot
         ImmutableArray<DiagramLink> links,
         ImmutableArray<DiagramSharedItem> sharedItems,
         ObstacleIndex? obstacles = null,
-        TreeIndex? trees = null)
+        TreeIndex? trees = null,
+        LinkLanes? lanes = null,
+        int manualLinks = 0)
     {
         CachedObstacles = obstacles;
         CachedTrees = trees;
+        CachedLanes = lanes;
         Version = version;
         Elements = elements;
         Nodes = nodes;
         Groups = groups;
         Links = links;
         SharedItems = sharedItems;
+        ManualLinks = manualLinks;
     }
 
     public long Version { get; }
@@ -47,9 +51,13 @@ public sealed class DiagramSnapshot
 
     internal ImmutableDictionary<string, DiagramElement> Elements { get; }
 
+    internal int ManualLinks { get; }
+
     internal ObstacleIndex? CachedObstacles { get; private set; }
 
     internal TreeIndex? CachedTrees { get; private set; }
+
+    internal LinkLanes? CachedLanes { get; private set; }
 
     private Lookup Index => field ??= new Lookup(this);
 
@@ -187,6 +195,17 @@ public sealed class DiagramSnapshot
         var hidden = TreesOf(index).Hidden;
         CachedObstacles = new ObstacleIndex(hidden.Count == 0 ? Nodes : [.. Nodes.Where(x => !hidden.Contains(x.Id))], index);
         return CachedObstacles;
+    }
+
+    internal LinkLanes LanesOf(SchemaIndex index)
+    {
+        if ((CachedLanes is { } cached) && ReferenceEquals(cached.Schema, index))
+        {
+            return cached;
+        }
+
+        CachedLanes = LinkLanes.Create(Links.AsSpan(), new LinkScene(index, TreesOf(index), Find, () => ObstaclesFor(index)));
+        return CachedLanes;
     }
 
     internal bool TryGetChildren(string id, [NotNullWhen(true)] out List<DiagramBox>? children) =>

@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using System.Text.Json;
+
 using MusselDiagram.Internal;
 
 public sealed class OperationCommitTests : BunitContext
@@ -488,6 +490,79 @@ public sealed class OperationCommitTests : BunitContext
         diagram.Undo();
         Assert.False(diagram.Snapshot.Contains(e.PlacedElement.Id));
         Assert.False(diagram.Snapshot.Contains(e.LinkId));
+    }
+
+    [Fact]
+    public async Task PlacingFromAnInPortMakesTheNewElementTheSource()
+    {
+        var diagram = CreateDiagram();
+        var connecting = new List<DiagramConnectingEventArgs>();
+        var connected = new List<DiagramConnectedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Connecting, connecting.Add)
+            .Add(p => p.Connected, connected.Add));
+        var version = diagram.Snapshot.Version;
+
+        var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(-200, 400, 120, 60), null, new DiagramLinkEnd("p1", "in"), "arrow", 0));
+        var full = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(-200, 600, 100, 50), null, new DiagramLinkEnd("p1", "in"), "arrow", placed.Rejections));
+        var whole = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(100, 600, 100, 50), null, new DiagramLinkEnd("p2", "in"), "arrow", full.Rejections));
+
+        Assert.True(placed.Accepted);
+        Assert.Equal(version + 2, diagram.Snapshot.Version);
+        var before = connecting[0];
+        var after = connected[0];
+        var ends = (new DiagramLinkEnd(after.PlacedElement!.Id, "out"), new DiagramLinkEnd("p1", "in"), "arrow");
+        Assert.Equal(ends, (before.Source, before.Target, before.LinkType));
+        Assert.Equal(ends, (after.Source, after.Target, after.LinkType));
+        var link = (DiagramLink)diagram.Find(after.LinkId)!;
+        Assert.Equal(ends, (link.Source, link.Target, link.Type));
+        Assert.False(full.Accepted);
+        Assert.True(whole.Accepted);
+        Assert.Equal((new DiagramLinkEnd(connected[1].PlacedElement!.Id), new DiagramLinkEnd("p2", "in")), (connected[1].Source, connected[1].Target));
+    }
+
+    [Fact]
+    public async Task PlacingFromAnInPortTakesTheLinkTypeOfThePortThatFits()
+    {
+        var diagram = new Diagram(new DiagramSchema
+        {
+            NodeTypes =
+            [
+                new DiagramNodeType { Name = "model", Ports = [new DiagramPortDefinition { Id = "in", Direction = DiagramPortDirection.In, LinkType = "unused" }] },
+                new DiagramNodeType
+                {
+                    Name = "agent",
+                    Ports =
+                    [
+                        new DiagramPortDefinition { Id = "main", Direction = DiagramPortDirection.Out },
+                        new DiagramPortDefinition { Id = "back", Direction = DiagramPortDirection.Out, LinkType = "inner" },
+                        new DiagramPortDefinition { Id = "model", Direction = DiagramPortDirection.Out, LinkType = "outer" }
+                    ]
+                }
+            ],
+            GroupTypes = [new DiagramGroupType { Name = "area" }],
+            LinkTypes =
+            [
+                new DiagramLinkType { Name = "inner", AllowCrossParent = false },
+                new DiagramLinkType { Name = "outer", DefaultData = JsonElement.Parse("1") },
+                new DiagramLinkType { Name = "unused" }
+            ]
+        });
+        diagram.Add(new DiagramGroup { Id = "area", Type = "area", Bounds = new DiagramRect(0, 0, 400, 300) });
+        diagram.Add(new DiagramNode { Id = "m", Type = "model", Bounds = new DiagramRect(100, 100, 100, 50), ParentId = "area" });
+        var connected = new List<DiagramConnectedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.Connected, connected.Add));
+
+        var outside = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("agent", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("m", "in"), "inner", 0));
+        var inside = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("agent", new DiagramRect(200, 200, 100, 50), "area", new DiagramLinkEnd("m", "in"), "inner", outside.Rejections));
+
+        Assert.True(outside.Accepted);
+        Assert.True(inside.Accepted);
+        Assert.Equal([("model", "outer"), ("main", "inner")], connected.Select(static x => (x.Source.PortId, x.LinkType)));
+        Assert.Equal(["1", null], connected.Select(x => ((DiagramLink)diagram.Find(x.LinkId)!).Data?.ToString()));
     }
 
     private static Diagram CreateDiagram()

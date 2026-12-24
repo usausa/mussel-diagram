@@ -40,7 +40,7 @@ public static class JapaneseTexts
             [DiagramIssueKind.InvalidSize] = "位置またはサイズが範囲外です",
             [DiagramIssueKind.UnreadableData] = "データを型「{0}」のデータとして読み込めません",
             [DiagramIssueKind.RemovedSvgContent] = "アイコン「{0}」から削除した内容: {1}",
-            [DiagramIssueKind.RejectedUrl] = "「{0}」で許可されていない URL を無視しました: {1}",
+            [DiagramIssueKind.RejectedUrl] = "「{0}」で使用できない URL を無視しました: {1}",
             [DiagramIssueKind.UnreadableIcon] = "アイコン「{0}」を SVG として読み込めません",
             [DiagramIssueKind.ImageNotEmbedded] = "画像「{0}」を埋め込めませんでした",
             [DiagramIssueKind.InvalidLook] = "使用できないスタイルの値を削除しました"
@@ -79,6 +79,7 @@ public static class JapaneseTexts
             ["DistributeVertically"] = "上下に等間隔",
             ["ToggleLock"] = "ロックの切り替え",
             ["ResetLabels"] = "ラベルの位置をリセット",
+            ["ResetRoutes"] = "経路をリセット",
             ["ToggleCollapse"] = "折りたたみ / 展開",
             ["ExpandAll"] = "すべて展開",
             ["CollapseAll"] = "すべて折りたたむ",
