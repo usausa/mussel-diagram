@@ -36,7 +36,7 @@ public sealed class MindMapViewTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "a1"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "a1"]));
         Assert.True(commands[DiagramCommands.ToggleCollapse].IsEnabled);
         Assert.False(commands[DiagramCommands.ToggleCollapse].IsChecked);
 
@@ -53,10 +53,10 @@ public sealed class MindMapViewTests : BunitContext
         Assert.True(button.HasAttribute("data-collapsed"));
         Assert.Equal("2", button.TextContent);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a1"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a1"]));
         Assert.Empty(cut.Instance.SelectedIds);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ToggleCollapse));
         Assert.False(Box(diagram, "a").Collapsed);
         Assert.NotEmpty(cut.FindAll("[data-id='a1']"));
@@ -90,13 +90,13 @@ public sealed class MindMapViewTests : BunitContext
 
         Assert.Equal((false, true, true), (Box(diagram, "r").Collapsed, Box(diagram, "a").Collapsed, Box(diagram, "c").Collapsed));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         Assert.False(commands[DiagramCommands.CollapseAll].IsEnabled);
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ExpandAll));
 
         Assert.Equal((false, true), (Box(diagram, "a").Collapsed, Box(diagram, "c").Collapsed));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync([]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync([]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ExpandAll));
 
         Assert.False(Box(diagram, "c").Collapsed);
@@ -110,7 +110,7 @@ public sealed class MindMapViewTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]));
         Assert.False(commands[DiagramCommands.MoveBranchDown].IsEnabled);
         Assert.False(commands[DiagramCommands.MoveBranchRight].IsEnabled);
 
@@ -124,7 +124,7 @@ public sealed class MindMapViewTests : BunitContext
         Assert.Equal(["b"], cut.Instance.SelectedIds);
 
         var lower = Bounds(diagram, "a1").Y > Bounds(diagram, "a2").Y ? "a1" : "a2";
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync([lower]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync([lower]));
         Assert.False(commands[DiagramCommands.MoveBranchLeft].IsEnabled);
         Assert.False(commands[DiagramCommands.MoveBranchDown].IsEnabled);
         Assert.True(commands[DiagramCommands.MoveBranchUp].IsEnabled);

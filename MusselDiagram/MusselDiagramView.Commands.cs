@@ -26,7 +26,7 @@ public sealed partial class MusselDiagramView
 
     private bool Editable => !ReadOnly;
 
-    public async ValueTask ZoomToSelectionAsync()
+    public async Task ZoomToSelectionAsync()
     {
         await WhenScriptSyncedAsync().ConfigureAwait(true);
         if (IsDisposed)
@@ -37,7 +37,7 @@ public sealed partial class MusselDiagramView
         await RunViewAsync("fitSelection", FitMargin).ConfigureAwait(true);
     }
 
-    public async ValueTask CenterOnAsync(string id)
+    public async Task CenterOnAsync(string id)
     {
         await WhenScriptSyncedAsync().ConfigureAwait(true);
         if (IsDisposed)
@@ -48,10 +48,10 @@ public sealed partial class MusselDiagramView
         await RunViewAsync("centerOn", id).ConfigureAwait(true);
     }
 
-    public ValueTask OpenTypePickerAsync(DiagramPoint? position = null) =>
+    public Task OpenTypePickerAsync(DiagramPoint? position = null) =>
         position is { } point ? RunViewAsync("quickAdd", point.X, point.Y) : RunViewAsync("quickAdd");
 
-    public ValueTask FocusAsync() => RunViewAsync("focus");
+    public Task FocusAsync() => RunViewAsync("focus");
 
     internal async Task ExecuteFromScriptAsync(string name, IEnumerable<string>? selection, DiagramPoint? pointer = null)
     {
@@ -88,10 +88,10 @@ public sealed partial class MusselDiagramView
         Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (CurrentClipboard.Content is not null), c => PasteAsync(false, c.Argument as DiagramPoint?));
         Register(DiagramCommands.PasteInPlace, ["Ctrl+Shift+V"], _ => Editable && (CurrentClipboard.Content is not null), _ => PasteAsync(true, null));
         Register(DiagramCommands.Duplicate, ["Ctrl+D"], c => Editable && Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds), DuplicateAsync);
-        Register(DiagramCommands.SelectAll, ["Ctrl+A"], _ => SelectionEnabled, _ => RunViewAsync("selectAll").AsTask(), true);
-        Register(DiagramCommands.ClearSelection, ["Ctrl+Shift+A"], c => c.SelectedIds.Count > 0, _ => ClearSelectionAsync().AsTask(), true);
+        Register(DiagramCommands.SelectAll, ["Ctrl+A"], _ => SelectionEnabled, _ => RunViewAsync("selectAll"), true);
+        Register(DiagramCommands.ClearSelection, ["Ctrl+Shift+A"], c => c.SelectedIds.Count > 0, _ => ClearSelectionAsync(), true);
         Register(DiagramCommands.EditText, ["F2", "Enter"], c => Editable && TextEditEnabled && (FirstEditableSlot(c.SelectedIds) is not null), EditTextAsync);
-        Register(DiagramCommands.QuickAdd, ["Ctrl+Enter"], c => Editable && DropEnabled && (c.SelectedIds.Count == 0), c => OpenTypePickerAsync(c.Argument as DiagramPoint?).AsTask());
+        Register(DiagramCommands.QuickAdd, ["Ctrl+Enter"], c => Editable && DropEnabled && (c.SelectedIds.Count == 0), c => OpenTypePickerAsync(c.Argument as DiagramPoint?));
         Register(DiagramCommands.Group, ["Ctrl+G"], c => Editable && Grouping.CanGroup(Snapshot, Diagram.Index, c.SelectedIds, c.Argument as string), c => GroupAsync(() => Grouping.Group(Snapshot, Diagram.Index, c.SelectedIds, c.Argument as string)));
         Register(DiagramCommands.Ungroup, ["Ctrl+Shift+U"], c => Editable && Grouping.CanUngroup(Snapshot, Diagram.Index, c.SelectedIds), c => GroupAsync(() => Grouping.Ungroup(Snapshot, Diagram.Index, c.SelectedIds)));
         Register(DiagramCommands.CreateOverlayGroup, [], c => Editable && Grouping.CanCreateOverlay(Snapshot, Diagram.Index, c.SelectedIds, c.Argument as string), c => GroupAsync(() => Grouping.CreateOverlay(Snapshot, Diagram.Index, c.SelectedIds, c.Argument as string)));
@@ -120,11 +120,11 @@ public sealed partial class MusselDiagramView
         });
         Register(DiagramCommands.ResetLabels, [], c => Editable && MoveEnabled && (MovedLabels(c.SelectedIds).Count > 0), c => ResetLabelsAsync(c.SelectedIds));
         Register(DiagramCommands.ResetRoutes, [], c => Editable && MoveEnabled && (ManualLinks(c.SelectedIds).Count > 0), c => ResetRoutesAsync(c.SelectedIds));
-        Register(DiagramCommands.ZoomIn, ["Ctrl+Plus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", 1).AsTask(), true);
-        Register(DiagramCommands.ZoomOut, ["Ctrl+Minus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", -1).AsTask(), true);
-        Register(DiagramCommands.ResetZoom, ["Ctrl+0"], _ => ZoomEnabled, _ => RunViewAsync("resetZoom").AsTask(), true);
-        Register(DiagramCommands.ZoomToFit, ["Ctrl+Shift+H"], _ => true, _ => ZoomToFitAsync().AsTask(), true);
-        Register(DiagramCommands.ZoomToSelection, [], c => c.SelectedIds.Count > 0, _ => ZoomToSelectionAsync().AsTask(), true);
+        Register(DiagramCommands.ZoomIn, ["Ctrl+Plus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", 1), true);
+        Register(DiagramCommands.ZoomOut, ["Ctrl+Minus"], _ => ZoomEnabled, _ => RunViewAsync("zoomStep", -1), true);
+        Register(DiagramCommands.ResetZoom, ["Ctrl+0"], _ => ZoomEnabled, _ => RunViewAsync("resetZoom"), true);
+        Register(DiagramCommands.ZoomToFit, ["Ctrl+Shift+H"], _ => true, _ => ZoomToFitAsync(), true);
+        Register(DiagramCommands.ZoomToSelection, [], c => c.SelectedIds.Count > 0, _ => ZoomToSelectionAsync(), true);
         Register(DiagramCommands.NextIssue, ["F8"], _ => SelectionEnabled && HasIssues(), _ => ShowIssueAsync(true));
         Register(DiagramCommands.PreviousIssue, ["Shift+F8"], _ => SelectionEnabled && HasIssues(), _ => ShowIssueAsync(false));
         RegisterMoves(DiagramCommands.MoveLeft, DiagramCommands.MoveLeftLarge, DiagramCommands.MoveLeftByPixel, "ArrowLeft", true);

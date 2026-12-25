@@ -881,11 +881,11 @@ public sealed class ParallelLinkTests
 
         public bool IsSquare { get; set; } = true;
 
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
+        public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             var (start, end) = (request.Source.Position, request.Target.Position);
             Requests.Add((start, end));
-            return ValueTask.FromResult(new DiagramRouteResult
+            return Task.FromResult(new DiagramRouteResult
             {
                 Points = IsSquare ? [start, start with { X = 200 }, new(200, 100), new(250, 100), end with { X = 250 }, end] : [start, new(200, 100), end]
             });

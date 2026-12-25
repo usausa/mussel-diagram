@@ -110,7 +110,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         Assert.Equal(("400", "40"), SizeOf(Group(cut, "g").QuerySelector(".mussel-diagram-shape")!));
         Assert.Empty(cut.FindAll(".mussel-diagram-collapse, .mussel-diagram-group-hit"));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]));
         await cut.InvokeAsync(() => new DiagramScriptBridge(cut.Instance).ToggleCollapseAsync("g"));
 
         Assert.True(Box(diagram, "g").Collapsed);
@@ -183,7 +183,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         diagram.Add(new DiagramGroup { Id = "g", Type = "vpc", Bounds = new DiagramRect(0, 0, 400, 300) });
         var cut = RenderView(diagram);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.EditText));
         await cut.InvokeAsync(() => Fold(diagram, "g"));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.EditText));
@@ -298,7 +298,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         var ahead = new List<bool>();
         foreach (var (id, name) in new[] { ("g", DiagramCommands.SelectDown), ("go", DiagramCommands.SelectDown), ("og", DiagramCommands.SelectDown), ("on", DiagramCommands.SelectDown), ("p", DiagramCommands.SelectUp) })
         {
-            await cut.InvokeAsync(() => cut.Instance.SelectAsync([id]).AsTask());
+            await cut.InvokeAsync(() => cut.Instance.SelectAsync([id]));
             ahead.Add(cut.Instance.Commands[name].IsEnabled);
         }
 
@@ -312,10 +312,10 @@ public sealed class CollapsedGroupViewTests : BunitContext
         var cut = RenderView(diagram);
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["s", "o"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["s", "o"]));
         Assert.False(commands[DiagramCommands.ToggleCollapse].IsEnabled);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g", "n", "r", "s"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g", "n", "r", "s"]));
         Assert.Equal((true, false), (commands[DiagramCommands.ToggleCollapse].IsEnabled, commands[DiagramCommands.ToggleCollapse].IsChecked));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ToggleCollapse));
 
@@ -340,7 +340,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         Assert.Equal("inner other outer topic", Folded());
         Assert.False(commands[DiagramCommands.CollapseAll].IsEnabled);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["outer"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["outer"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ExpandAll));
         Assert.Equal("other", Folded());
         Assert.False(commands[DiagramCommands.ExpandAll].IsEnabled);
@@ -348,11 +348,11 @@ public sealed class CollapsedGroupViewTests : BunitContext
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.CollapseAll));
         Assert.Equal("inner other root topic", Folded());
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync([]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync([]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ExpandAll));
         Assert.Empty(Folded());
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.CollapseAll));
         Assert.Equal("topic", Folded());
 
@@ -429,8 +429,8 @@ public sealed class CollapsedGroupViewTests : BunitContext
             .Add(static p => p.Overlays, new Dictionary<string, DiagramOverlay> { ["g"] = new() { Badges = [new DiagramBadge { Text = "1" }] }, ["n"] = new() { Badges = [new DiagramBadge { Text = "2" }] } })
             .AddChildContent<DiagramSelectionTemplate>(static template => template.Add(static p => p.ChildContent, static context => $"<i>{context.Bounds.Width} {context.Bounds.Height}</i>")));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]).AsTask());
-        await cut.InvokeAsync(() => cut.Instance.ZoomToFitAsync().AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]));
+        await cut.InvokeAsync(cut.Instance.ZoomToFitAsync);
 
         var badges = Assert.Single(cut.FindAll(".mussel-diagram-badge-set"));
         Assert.Equal(("g", "400", "40"), (badges.GetAttribute("data-for"), badges.GetAttribute("data-w"), badges.GetAttribute("data-h")));
@@ -450,7 +450,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         var open = Drawn();
         await cut.InvokeAsync(() => Fold(diagram, "g"));
         var folded = Drawn();
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]));
 
         Assert.Equal((1, 0, 1), (open, folded, Drawn()));
 

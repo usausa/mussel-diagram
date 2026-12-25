@@ -208,7 +208,7 @@ public sealed class CommitTests : BunitContext
         await cut.InvokeAsync(() => diagram.Delete(["a"]));
         Assert.Equal(["b"], cut.Instance.SelectedIds);
 
-        await cut.InvokeAsync(() => cut.Instance.ClearSelectionAsync().AsTask());
+        await cut.InvokeAsync(cut.Instance.ClearSelectionAsync);
         Assert.Empty(cut.Instance.SelectedIds);
         Assert.Equal(3, reported.Count);
     }
@@ -347,11 +347,11 @@ public sealed class CommitTests : BunitContext
         var diagram = CreateDiagram();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         await cut.InvokeAsync(() => cut.Instance.OnSelectionChangedAsync(["b"]));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
 
         var result = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
         var selected = cut.Instance.SelectedIds;
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
         await cut.InvokeAsync(() => cut.Instance.ExecuteFromScriptAsync(DiagramCommands.Delete, null));
 
         Assert.True(result.Accepted);

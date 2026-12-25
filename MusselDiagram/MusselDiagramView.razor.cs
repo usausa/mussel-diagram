@@ -192,10 +192,10 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         }
     };
 
-    public ValueTask SetViewportAsync(double zoom, DiagramPoint center) =>
+    public Task SetViewportAsync(double zoom, DiagramPoint center) =>
         RunViewAsync("setView", zoom, center.X, center.Y);
 
-    public async ValueTask ZoomToFitAsync()
+    public async Task ZoomToFitAsync()
     {
         await WhenScriptSyncedAsync().ConfigureAwait(true);
         var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Where(x => !IsHidden(x.Id)).Select(Diagram.Index.ShownBounds).ToList();
@@ -547,7 +547,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         return synced.Task;
     }
 
-    private async ValueTask RunViewAsync(string identifier, params object?[] args)
+    private async Task RunViewAsync(string identifier, params object?[] args)
     {
         if ((controller is null) || (pendingViews.Count > 0))
         {
@@ -627,7 +627,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         {
             SelectedIds = [];
             _ = NotifyAsync(SelectionChanged, SelectedIds);
-            _ = RunViewAsync("select", Array.Empty<string>(), SelectionNumber).AsTask();
+            _ = RunViewAsync("select", Array.Empty<string>(), SelectionNumber);
         }
 
         if (!ReferenceEquals(previous.EffectiveOptions, diagram.EffectiveOptions))

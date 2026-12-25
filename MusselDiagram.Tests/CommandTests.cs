@@ -106,7 +106,7 @@ public sealed class CommandTests : BunitContext
         var copied = 0;
         var changes = 0;
         commands.Changed += (_, _) => changes++;
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         Assert.True(commands[DiagramCommands.Delete].IsEnabled);
         Assert.True(changes > 0);
 
@@ -131,7 +131,7 @@ public sealed class CommandTests : BunitContext
         var diagram = CreateDiagram();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         var commands = cut.Instance.Commands;
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "b"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "b"]));
         var version = diagram.Snapshot.Version;
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.AlignTop));
@@ -165,7 +165,7 @@ public sealed class CommandTests : BunitContext
             .Add(p => p.Pasted, pasted.Add)
             .Add(p => p.CommitRejected, rejected.Add));
         var commands = cut.Instance.Commands;
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Delete));
         Assert.True(diagram.Snapshot.Contains("a"));
@@ -200,7 +200,7 @@ public sealed class CommandTests : BunitContext
         var commands = cut.Instance.Commands;
         Assert.Equal(["Ctrl+Delete"], commands[DiagramCommands.DeleteAndReconnect].Keys);
         Assert.Equal("Delete and reconnect", commands[DiagramCommands.DeleteAndReconnect].DisplayName);
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b", "c"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b", "c"]));
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
 
@@ -236,30 +236,30 @@ public sealed class CommandTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
         var joined = Assert.Single(diagram.Snapshot.Links);
         Assert.Equal((new DiagramLinkEnd("a", "out"), new DiagramLinkEnd("s", "in")), (joined.Source, joined.Target));
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c", "ac"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c", "ac"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
         joined = Assert.Single(diagram.Snapshot.Links);
         Assert.Equal((new DiagramLinkEnd("f", "out"), new DiagramLinkEnd("s", "in")), (joined.Source, joined.Target));
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c", "cs"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c", "cs"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
         Assert.Empty(diagram.Snapshot.Links);
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Delete));
         Assert.Empty(diagram.Snapshot.Links);
 
         cut.Render(static parameters => parameters.Add(static p => p.ConnectEnabled, false));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
         Assert.True(commands[DiagramCommands.Delete].IsEnabled);
         Assert.False(commands[DiagramCommands.DeleteAndReconnect].IsEnabled);
     }
@@ -280,7 +280,7 @@ public sealed class CommandTests : BunitContext
 
         diagram.ClearHistory();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b", "c", "d"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b", "c", "d"]));
 
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.DeleteAndReconnect));
 
@@ -302,9 +302,9 @@ public sealed class CommandTests : BunitContext
         Assert.Equal(["Ctrl+D"], commands[DiagramCommands.Duplicate].Keys);
         Assert.False(commands[DiagramCommands.Duplicate].IsEnabled);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Duplicate));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Duplicate));
 
@@ -331,7 +331,7 @@ public sealed class CommandTests : BunitContext
             .Add(static p => p.Diagram, diagram)
             .Add(p => p.Pasted, pasted.Add));
         var commands = cut.Instance.Commands;
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Paste, new DiagramPoint(300, 325)));
@@ -357,7 +357,7 @@ public sealed class CommandTests : BunitContext
             .Add(p => p.Pasted, pasted.Add));
         var commands = cut.Instance.Commands;
         Assert.Equal(["Ctrl+Shift+V"], commands[DiagramCommands.PasteInPlace].Keys);
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.PasteInPlace));
@@ -388,7 +388,7 @@ public sealed class CommandTests : BunitContext
         var separate = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, alone));
         Assert.False(pasting.Instance.Commands[DiagramCommands.Paste].IsEnabled);
 
-        await copying.InvokeAsync(() => copying.Instance.SelectAsync(["a"]).AsTask());
+        await copying.InvokeAsync(() => copying.Instance.SelectAsync(["a"]));
         await copying.InvokeAsync(() => copying.Instance.Commands.ExecuteAsync(DiagramCommands.Copy));
 
         await pasting.WaitForAssertionAsync(() => Assert.True(pasting.Instance.Commands[DiagramCommands.PasteInPlace].IsEnabled));
@@ -398,7 +398,7 @@ public sealed class CommandTests : BunitContext
         await pasting.InvokeAsync(() => pasting.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
         await copying.InvokeAsync(() => copying.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
         await pasting.InvokeAsync(() => pasting.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
-        await copying.InvokeAsync(() => copying.Instance.SelectAsync(["b"]).AsTask());
+        await copying.InvokeAsync(() => copying.Instance.SelectAsync(["b"]));
         await copying.InvokeAsync(() => copying.Instance.Commands.ExecuteAsync(DiagramCommands.Copy));
         await pasting.InvokeAsync(() => pasting.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
 
@@ -419,7 +419,7 @@ public sealed class CommandTests : BunitContext
         Assert.NotNull(Listeners(first));
 
         cut.Render(parameters => parameters.Add(p => p.Clipboard, second));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
 
         Assert.Null(Listeners(first));

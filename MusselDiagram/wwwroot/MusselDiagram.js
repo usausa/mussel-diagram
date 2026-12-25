@@ -4215,7 +4215,7 @@ function viewAt(x, y) {
     return root ? (controllers.get(root) ?? null) : null;
 }
 
-class DiagramController {
+export class DiagramController {
     constructor(root, dotnet, options, table, schema) {
         this.root = root;
         this.dotnet = dotnet;
@@ -9639,19 +9639,21 @@ class DiagramController {
     }
 
     async exportDiagram(options) {
-        this.exportCount = (this.exportCount ?? 0) + 1;
-        const id = this.exportCount;
+        const stored = { blob: null };
+        this.exports.set(options.number, stored);
         const result = await this.buildExport(options);
-        if (result.blob) {
-            this.exports.set(id, result.blob);
-        }
-        return JSON.stringify({ id, empty: !!result.empty, tooLarge: !!result.tooLarge, missing: result.missing ?? [] });
+        stored.blob = result.blob;
+        return JSON.stringify({ empty: !!result.empty, tooLarge: !!result.tooLarge, missing: result.missing ?? [] });
     }
 
-    takeExport(id) {
-        const blob = this.exports.get(id) ?? new Blob([]);
-        this.exports.delete(id);
+    takeExport(number) {
+        const blob = this.exports.get(number)?.blob ?? new Blob([]);
+        this.exports.delete(number);
         return blob;
+    }
+
+    dropExport(number) {
+        this.exports.delete(number);
     }
 
     async buildExport(options) {

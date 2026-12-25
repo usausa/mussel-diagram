@@ -51,13 +51,15 @@ public sealed partial class WorkflowPage : IDisposable
         diagram.Changed += OnDiagramChanged;
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && (view is not null))
         {
             StateHasChanged();
-            await view.ZoomToFitAsync();
+            return view.ZoomToFitAsync();
         }
+
+        return Task.CompletedTask;
     }
 
     private void OnDiagramChanged(object? sender, DiagramChangedEventArgs e)

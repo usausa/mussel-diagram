@@ -6,7 +6,7 @@ using MusselDiagram.Internal;
 
 public interface IDiagramLayout
 {
-    ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken);
+    Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken);
 }
 
 public interface IDiagramTreeLayout : IDiagramLayout
@@ -91,7 +91,7 @@ public sealed record DiagramLayeredLayout : IDiagramLayout, ILevelLayout
 
     public double LayerSpacing { get; init; } = 60;
 
-    public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+    public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
         LayoutDriver.ArrangeAsync(request, this, cancellationToken);
 
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
@@ -106,7 +106,7 @@ public sealed record DiagramTreeLayout : IDiagramTreeLayout, ILevelLayout
 
     public double LevelSpacing { get; init; } = 60;
 
-    public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+    public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
         LayoutDriver.ArrangeAsync(request, this, cancellationToken);
 
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
@@ -122,7 +122,7 @@ public sealed record DiagramMindMapLayout : IDiagramTreeLayout, ILevelLayout
 
     public double LevelSpacing { get; init; } = 60;
 
-    public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+    public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
         LayoutDriver.ArrangeAsync(request, this, cancellationToken);
 
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
@@ -138,7 +138,7 @@ public sealed record DiagramForceLayout : IDiagramLayout, ILevelLayout
 
     public double Spacing { get; init; } = 80;
 
-    public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+    public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
         LayoutDriver.ArrangeAsync(request, this, cancellationToken);
 
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>
@@ -155,7 +155,7 @@ public sealed record DiagramStackLayout : IDiagramLayout, ILevelLayout
 
     public DiagramStackAlignment Alignment { get; init; }
 
-    public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+    public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
         LayoutDriver.ArrangeAsync(request, this, cancellationToken);
 
     ValueTask<LevelPlacement> ILevelLayout.ArrangeLevelAsync(LayoutLevel level, LayoutBudget budget, CancellationToken cancellationToken) =>

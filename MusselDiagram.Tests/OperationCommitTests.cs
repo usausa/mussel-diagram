@@ -188,7 +188,7 @@ public sealed class OperationCommitTests : BunitContext
         var resized = await cut.InvokeAsync(() => cut.Instance.CommitResizeAsync("edge", new DiagramThickness(0, 0, 1, 0), cut.Instance.ScriptVersion, group.Rejections));
         var dropped = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("server", new DiagramRect(1e12, 0, 100, 50), null, null, null, cut.Instance.ScriptVersion, resized.Rejections));
         var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(1e12, 100, 100, 50), null, new DiagramLinkEnd("edge"), "arrow", dropped.Rejections));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["edge"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["edge"]));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Copy));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
 
@@ -239,7 +239,7 @@ public sealed class OperationCommitTests : BunitContext
         Assert.Equal(new DiagramRect(30, 100, 100, 10), ((DiagramBox)diagram.Find("rail")!).Bounds);
         Assert.Equal(new DiagramRect(20, 400, 100, 10), ((DiagramBox)diagram.Find("inner")!).Bounds);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["rail", "lift", "box"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["rail", "lift", "box"]));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.AlignTop));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.AlignLeft));
 
@@ -257,7 +257,7 @@ public sealed class OperationCommitTests : BunitContext
         diagram.Add(new DiagramNode { Id = "right", Type = "server", Bounds = new DiagramRect(0.06e12, 200, 100, 50) });
         var rejected = new List<DiagramCommitRejectedEventArgs>();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram).Add(p => p.CommitRejected, rejected.Add));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["left", "wide", "right"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["left", "wide", "right"]));
 
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.DistributeHorizontally));
 
@@ -299,7 +299,7 @@ public sealed class OperationCommitTests : BunitContext
         var diagram = CreateDiagram();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         cut.Render(parameters => parameters.Add(p => p.Moved, _ => cut.Instance.Commands.ExecuteAsync(DiagramCommands.ToggleLock)));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         var commit = cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
         var result = await commit.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -314,7 +314,7 @@ public sealed class OperationCommitTests : BunitContext
         var diagram = CreateDiagram();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         cut.Render(parameters => parameters.Add(p => p.Moving, _ => cut.Instance.Commands.ExecuteAsync(DiagramCommands.ToggleLock)));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         var commit = cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
         var result = await commit.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -331,7 +331,7 @@ public sealed class OperationCommitTests : BunitContext
         var diagram = CreateDiagram();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         cut.Render(parameters => parameters.Add(p => p.CommitRejected, _ => cut.Instance.Commands.ExecuteAsync(DiagramCommands.ToggleLock)));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         var commit = cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("a"), new DiagramLinkEnd("blocked"), "arrow", 0));
         var result = await commit.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -356,7 +356,7 @@ public sealed class OperationCommitTests : BunitContext
                     await cut.Instance.Commands.ExecuteAsync(DiagramCommands.ToggleLock).ConfigureAwait(true);
                 }
             }));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         var delete = cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Delete));
         var move = cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
@@ -377,7 +377,7 @@ public sealed class OperationCommitTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
         cut.Render(parameters => parameters.Add(p => p.Deleting, _ => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Undo)));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["p1"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["p1"]));
 
         var delete = cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Delete));
         await delete.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -397,7 +397,7 @@ public sealed class OperationCommitTests : BunitContext
             _ = cut.Instance.Commands.ExecuteAsync(DiagramCommands.ToggleLock);
             lockedInHandler = ((DiagramBox)diagram.Find("a")!).Locked;
         }));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         var commit = cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
         var result = await commit.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);

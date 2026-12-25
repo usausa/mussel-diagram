@@ -561,7 +561,7 @@ public sealed class JsonTests
     {
         public int Calls { get; private set; }
 
-        public async ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
+        public async Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             Calls++;
             await Task.Delay(1, cancellationToken).ConfigureAwait(false);

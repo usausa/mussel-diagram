@@ -1034,7 +1034,7 @@ public sealed class ManualRouteTests
 
     private sealed class FixedLayout(ImmutableArray<(string Id, double X, double Y)> places) : IDiagramLayout
     {
-        public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(new DiagramLayoutResult { Positions = ImmutableDictionary.CreateRange(StringComparer.Ordinal, places.Select(static x => new KeyValuePair<string, DiagramPoint>(x.Id, new DiagramPoint(x.X, x.Y)))) });
+        public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new DiagramLayoutResult { Positions = ImmutableDictionary.CreateRange(StringComparer.Ordinal, places.Select(static x => new KeyValuePair<string, DiagramPoint>(x.Id, new DiagramPoint(x.X, x.Y)))) });
     }
 }

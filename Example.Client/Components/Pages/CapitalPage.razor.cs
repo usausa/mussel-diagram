@@ -24,13 +24,15 @@ public sealed partial class CapitalPage
     [CascadingParameter]
     private DiagramClipboard? Clipboard { get; set; }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && (view is not null))
         {
             StateHasChanged();
-            await view.ZoomToFitAsync();
+            return view.ZoomToFitAsync();
         }
+
+        return Task.CompletedTask;
     }
 
     private void OnViewportChanged(DiagramViewport viewport) => zoom = viewport.Zoom;

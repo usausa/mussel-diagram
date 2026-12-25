@@ -7,7 +7,7 @@ import {
     canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
     parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint, nextLoop,
-    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace,
+    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace, DiagramController,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -1811,4 +1811,20 @@ test('typing starts, waits or stays off as the text command allows', () => {
     assert.equal(typingState({ enabled: false, appCanExecute: true }, false, false), null);
     assert.equal(typingState({ enabled: false, appCanExecute: true }, true, false), 'wait');
     assert.equal(typingState({ enabled: true, appCanExecute: true }, true, false), 'wait');
+});
+
+test('an image dropped while it is built is not kept', async () => {
+    const controller = Object.create(DiagramController.prototype);
+    controller.exports = new Map();
+    controller.buildExport = async () => ({ blob: new Blob(['image']) });
+
+    const kept = controller.exportDiagram({ number: 1 });
+    const dropped = controller.exportDiagram({ number: 2 });
+    controller.dropExport(2);
+    await Promise.all([kept, dropped]);
+
+    assert.equal(controller.takeExport(2).size, 0);
+    assert.equal(controller.takeExport(1).size, 5);
+    assert.equal(controller.takeExport(1).size, 0);
+    assert.equal(controller.exports.size, 0);
 });

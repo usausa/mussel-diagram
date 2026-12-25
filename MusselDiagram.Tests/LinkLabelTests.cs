@@ -216,7 +216,7 @@ public sealed class LinkLabelTests : BunitContext
         Assert.Equal("Reset label positions", commands[DiagramCommands.ResetLabels].DisplayName);
         Assert.False(commands[DiagramCommands.ResetLabels].IsEnabled);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["relation", "plain"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["relation", "plain"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ResetLabels));
 
         Assert.Empty(((DiagramLink)diagram.Find("relation")!).LabelPositions);
@@ -256,9 +256,9 @@ public sealed class LinkLabelTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["relation"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["relation"]));
         Assert.True(commands[DiagramCommands.EditText].IsEnabled);
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["plain"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["plain"]));
         Assert.False(commands[DiagramCommands.EditText].IsEnabled);
     }
 

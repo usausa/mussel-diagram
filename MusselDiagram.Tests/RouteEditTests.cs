@@ -151,10 +151,10 @@ public sealed class RouteEditTests : BunitContext
         var commands = cut.Instance.Commands;
         Assert.Empty(commands[DiagramCommands.ResetRoutes].Keys);
         Assert.Equal("Reset routes", commands[DiagramCommands.ResetRoutes].DisplayName);
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "held", "an"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "held", "an"]));
         Assert.False(commands[DiagramCommands.ResetRoutes].IsEnabled);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["ab", "held"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["ab", "held"]));
         Assert.True(commands[DiagramCommands.ResetRoutes].IsEnabled);
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.ResetRoutes));
 

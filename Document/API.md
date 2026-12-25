@@ -311,7 +311,7 @@ An immutable record.
 
 ### Routing
 
-`IDiagramRouter.RouteAsync(request, cancellationToken)` returns a `ValueTask<DiagramRouteResult>`. A router that finishes synchronously gives the route at commit; one that does not gives a simple route first. The token is canceled when the result is no longer needed.  
+`IDiagramRouter.RouteAsync(request, cancellationToken)` returns a `Task<DiagramRouteResult>`. A router that finishes synchronously gives the route at commit; one that does not gives a simple route first. The token is canceled when the result is no longer needed.  
 `DiagramRouteRequest`: `Source` and `Target` (`DiagramRouteEnd` with `Position` and `Direction`), `Obstacles` (rectangles), `LinkType`, `Form` (of the link, after its `Look`) and `GridSize` (of the schema). `DiagramRouteResult`: `Points`, or `Error` with a reason. The points start at the position of `Source` and end at that of `Target`; loading and undo or redo compute other routes again. For links between the same two elements, the ends are the ones before the links are shifted, in the direction of the first of these links. Loops of an element to itself and hand-made routes are not asked for. When the router throws or is canceled, or the result is `null`, has fewer than two points or has a point that is not finite or lies beyond ±2e12, the link keeps the simple route as `Failed`.  
 
 ## 📐 Layout
@@ -331,7 +331,7 @@ The built-in layouts compute in slices so the view keeps responding, and snap no
 
 `DiagramNodeType.TreeArrangement` takes `DiagramTreeLayout` or `DiagramMindMapLayout` (`IDiagramTreeLayout`, which an app cannot implement). A node of that type without an incoming tree link is a root, and what its tree links reach is arranged again in every change to the tree, in the same undo step; the root keeps its position.  
 `DiagramGroupType.Arrangement` places the children of its groups again in every change that adds, deletes, moves, resizes, collapses or expands them. Only moving changes the order: dragging a child past another does, and resizing or collapsing it does not. With `Stretch`, the cross size of a line follows the child resized in the change, or else the largest child, and is not less than its children need: a node sized by its text needs the size of the text, and a group that of its children and its `MinSize`.  
-`IDiagramLayout.ArrangeAsync(request, cancellationToken)` returns a `ValueTask<DiagramLayoutResult>`, so an app can add a layout.  
+`IDiagramLayout.ArrangeAsync(request, cancellationToken)` returns a `Task<DiagramLayoutResult>`, so an app can add a layout.  
 `DiagramLayoutRequest`: `Nodes`, `Links` and `GridSize`. `DiagramLayoutNode`: `Id`, `Type`, `Bounds` (relative to the top-left of the parent, with outside labels), `IsGroup`, `Ports` (`DiagramLayoutPort`: `Id`, `Position` relative to the node and `Side`), `Children`, `Padding`, `MinSize` and `Layout` (of the group type). `DiagramLayoutLink`: `Id`, `Type`, `Source`, `SourcePort`, `Target`, `TargetPort` and `LabelSize`.  
 `DiagramLayoutResult`: `Positions` (top-left, relative to the parent) and `Sizes` by ID, `Routes` by link ID, or `Error`. Elements not in `Positions` keep their place in their parent.  
 

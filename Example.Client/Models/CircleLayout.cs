@@ -6,12 +6,12 @@ public sealed class CircleLayout : IDiagramLayout
 {
     private const double Spacing = 40;
 
-    public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
+    public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
     {
         var nodes = request.Nodes;
         if (nodes.IsDefault || (nodes.Length < 2))
         {
-            return ValueTask.FromResult(new DiagramLayoutResult());
+            return Task.FromResult(new DiagramLayoutResult());
         }
 
         var centerX = nodes.Average(static x => x.Bounds.Center.X);
@@ -28,7 +28,7 @@ public sealed class CircleLayout : IDiagramLayout
             positions[ordered[i].Id] = new DiagramPoint(radius + (radius * Math.Cos(angle)) - (bounds.Width / 2), radius + (radius * Math.Sin(angle)) - (bounds.Height / 2));
         }
 
-        return ValueTask.FromResult(new DiagramLayoutResult { Positions = positions.ToImmutable() });
+        return Task.FromResult(new DiagramLayoutResult { Positions = positions.ToImmutable() });
     }
 
     private static double AngleOf(DiagramLayoutNode node, double centerX, double centerY) =>

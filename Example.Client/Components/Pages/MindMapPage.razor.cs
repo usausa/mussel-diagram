@@ -32,7 +32,7 @@ public sealed partial class MindMapPage
     [CascadingParameter]
     private DiagramClipboard? Clipboard { get; set; }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && (view is not null))
         {
@@ -58,8 +58,10 @@ public sealed partial class MindMapPage
             }
 
             StateHasChanged();
-            await view.ZoomToFitAsync();
+            return view.ZoomToFitAsync();
         }
+
+        return Task.CompletedTask;
     }
 
     private static async Task EditAsync(MusselDiagramView view, string id)

@@ -78,10 +78,10 @@ public sealed class TreeLinkViewTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "child"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "child"]));
         Assert.False(commands[DiagramCommands.AlignLeft].IsEnabled);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "free"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "free"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.AlignBottom));
 
         Assert.Equal(new DiagramRect(0, 200, 100, 50), Bounds(diagram, "root"));
@@ -100,7 +100,7 @@ public sealed class TreeLinkViewTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "second"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "second"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.AlignMiddle));
 
         Assert.Equal(new DiagramRect(0, 50, 100, 50), Bounds(diagram, "root"));
@@ -108,7 +108,7 @@ public sealed class TreeLinkViewTests : BunitContext
         Assert.Equal(new DiagramRect(200, 150, 100, 50), Bounds(diagram, "rail"));
 
         await cut.InvokeAsync(diagram.Undo);
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "other"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "other"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.AlignMiddle));
 
         Assert.Equal(new DiagramRect(0, 275, 100, 50), Bounds(diagram, "root"));
@@ -123,7 +123,7 @@ public sealed class TreeLinkViewTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         var commands = cut.Instance.Commands;
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "free"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["root", "free"]));
 
         Assert.True(commands[DiagramCommands.AlignLeft].IsEnabled);
         Assert.False(commands[DiagramCommands.DistributeHorizontally].IsEnabled);

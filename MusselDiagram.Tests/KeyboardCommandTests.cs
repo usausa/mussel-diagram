@@ -67,7 +67,7 @@ public sealed class KeyboardCommandTests : BunitContext
         Assert.Equal("Move right by 1 px", commands[DiagramCommands.MoveRightByPixel].DisplayName);
         Assert.All([.. Horizontal, .. Vertical], x => Assert.False(commands[x].IsEnabled));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.MoveLeftLarge));
 
         Assert.All([.. Horizontal, .. Vertical], x => Assert.True(commands[x].IsEnabled));
@@ -110,11 +110,11 @@ public sealed class KeyboardCommandTests : BunitContext
         var controller = module.SetupModule("attach", static _ => true);
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
         var commands = cut.Instance.Commands;
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         commands.SetCanExecute(DiagramCommands.MoveRight, static c => !c.SelectedIds.Contains("b"));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.MoveRight));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.MoveRight));
 
         Assert.False(commands[DiagramCommands.MoveRight].IsEnabled);
@@ -129,7 +129,7 @@ public sealed class KeyboardCommandTests : BunitContext
         var controller = module.SetupModule("attach", static _ => true);
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
         var commands = cut.Instance.Commands;
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         var sent = (JsonElement)controller.Invocations["setCommands"][^1].Arguments[0]!;
         var edit = sent.EnumerateArray().Single(static x => x.GetProperty("name").GetString() == DiagramCommands.EditText);
@@ -139,7 +139,7 @@ public sealed class KeyboardCommandTests : BunitContext
 
         commands.SetKeys(DiagramCommands.EditText, []);
         commands.SetCanExecute(DiagramCommands.EditText, static c => !c.SelectedIds.Contains("b"));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]));
 
         sent = (JsonElement)controller.Invocations["setCommands"][^1].Arguments[0]!;
         edit = sent.EnumerateArray().Single(static x => x.GetProperty("name").GetString() == DiagramCommands.EditText);
@@ -199,7 +199,7 @@ public sealed class KeyboardCommandTests : BunitContext
         Assert.Equal(["Ctrl+Shift+ArrowRight"], commands[DiagramCommands.SelectNextSibling].Keys);
         Assert.Equal("Select neighbor on the left", commands[DiagramCommands.SelectLeft].DisplayName);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid1"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid1"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.SelectNext));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.SelectParent));
 
@@ -217,9 +217,9 @@ public sealed class KeyboardCommandTests : BunitContext
 
         commands.SetKeys(DiagramCommands.SelectLeft, ["ArrowLeft", .. commands[DiagramCommands.SelectLeft].Keys]);
         commands.SetCanExecute(DiagramCommands.SelectRight, static c => !c.SelectedIds.Contains("kid1"));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid2"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid2"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.SelectRight));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid1"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid1"]));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.SelectRight));
 
         Assert.Equal(["ArrowLeft", "Ctrl+ArrowLeft"], commands[DiagramCommands.SelectLeft].Keys);
@@ -248,7 +248,7 @@ public sealed class KeyboardCommandTests : BunitContext
             commands.SetCanExecute(DiagramCommands.SelectPrevious, static _ => true);
             commands.SetExecute(DiagramCommands.SelectPrevious, static _ => Task.CompletedTask);
         });
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid1"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["kid1"]));
 
         var sent = Sent(controller);
         Assert.False(sent[DiagramCommands.SelectNext].GetProperty("local").GetBoolean());
@@ -329,7 +329,7 @@ public sealed class KeyboardCommandTests : BunitContext
 
     private static async Task<string> EnabledAsync(IRenderedComponent<MusselDiagramView> cut, params string[] ids)
     {
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(ids).AsTask()).ConfigureAwait(true);
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(ids)).ConfigureAwait(true);
         var commands = cut.Instance.Commands;
         var names = new[] { "next", "previous", "left", "right", "up", "down", "parent", "child", "previous-sibling", "next-sibling" };
         return String.Join(' ', Selects.Select((x, i) => commands[x].IsEnabled ? names[i] : null).OfType<string>());
@@ -352,7 +352,7 @@ public sealed class KeyboardCommandTests : BunitContext
 
     private static async Task<(bool Horizontal, bool Vertical)> DirectionsAsync(IRenderedComponent<MusselDiagramView> cut, params string[] ids)
     {
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(ids).AsTask()).ConfigureAwait(true);
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(ids)).ConfigureAwait(true);
         var commands = cut.Instance.Commands;
         var horizontal = Horizontal.Select(x => commands[x].IsEnabled).Distinct().Single();
         var vertical = Vertical.Select(x => commands[x].IsEnabled).Distinct().Single();

@@ -13,6 +13,10 @@ public sealed class MusselDiagramViewTests : BunitContext
 {
     private const string EmptyExport = "{\"missing\":[],\"empty\":true}";
 
+    private const string DrawnExport = """{"empty":false,"tooLarge":false,"missing":[]}""";
+
+    private const string TooLargeExport = """{"empty":false,"tooLarge":true,"missing":[]}""";
+
     private static readonly DiagramSchema Schema = new()
     {
         NodeTypes =
@@ -598,7 +602,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         {
             export = cut.Instance.ExportSvgAsync();
         });
-        await cut.InvokeAsync(() => cut.Instance.SetViewportAsync(1, new DiagramPoint(0, 0)).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SetViewportAsync(1, new DiagramPoint(0, 0)));
         var result = await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         Assert.Null(result.Content);
@@ -620,11 +624,128 @@ public sealed class MusselDiagramViewTests : BunitContext
         });
         await cut.WaitForAssertionAsync(() => controller.VerifyInvoke("exportDiagram"));
         await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
-        await cut.InvokeAsync(() => exporting.SetResult("{\"missing\":[],\"empty\":false,\"tooLarge\":false,\"id\":1}"));
+        await cut.InvokeAsync(() => exporting.SetResult(DrawnExport));
         var result = await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         Assert.Null(result.Content);
         Assert.Empty(controller.Invocations["takeExport"]);
+    }
+
+    [Fact]
+    public async Task CancellingAnExportWhileItsImageIsBuiltDropsTheImage()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportDiagram", static _ => true);
+        controller.SetupVoid("dropExport", static _ => true);
+        var cut = Render<MusselDiagramView>(static parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        using var cancellation = new CancellationTokenSource();
+        Task<DiagramExportResult>? pending = null;
+        await cut.InvokeAsync(() =>
+        {
+            pending = cut.Instance.ExportImageAsync(null, cancellation.Token);
+        });
+        await cut.WaitForAssertionAsync(() => controller.VerifyInvoke("exportDiagram"));
+
+        await cut.InvokeAsync(export.SetCanceled);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken));
+        var sent = Assert.Single(controller.Invocations["exportDiagram"]);
+        Assert.Equal(cancellation.Token, sent.CancellationToken);
+        Assert.Equal(((JsonElement)sent.Arguments[0]!).GetProperty("number").GetInt32(), Assert.Single(controller.Invocations["dropExport"]).Arguments[0]);
+        Assert.Empty(controller.Invocations["takeExport"]);
+    }
+
+    [Fact]
+    public async Task CancellingAnExportWhileItsImageIsTakenReleasesTheImage()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportDiagram", static _ => true).SetResult(DrawnExport);
+        var take = controller.Setup<IJSStreamReference>("takeExport", static _ => true);
+        var cut = Render<MusselDiagramView>(static parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        using var cancellation = new CancellationTokenSource();
+        Task<DiagramExportResult>? pending = null;
+        await cut.InvokeAsync(() =>
+        {
+            pending = cut.Instance.ExportSvgAsync(null, cancellation.Token);
+        });
+        await cut.WaitForAssertionAsync(() => controller.VerifyInvoke("takeExport"));
+
+        var reference = new StreamReference([1, 2, 3]);
+        await using (reference)
+        {
+            await cut.InvokeAsync(cancellation.CancelAsync);
+            await cut.InvokeAsync(() => take.SetResult(reference));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken));
+            Assert.True(reference.IsDisposed);
+        }
+
+        Assert.False(Assert.Single(controller.Invocations["takeExport"]).CancellationToken is { CanBeCanceled: true });
+        Assert.Empty(controller.Invocations["dropExport"]);
+    }
+
+    [Fact]
+    public async Task AConnectionLostWhileTheImageIsTakenEndsTheExportWithoutContent()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportDiagram", static _ => true).SetResult(DrawnExport);
+        controller.Setup<IJSStreamReference>("takeExport", static _ => true).SetException(new JSDisconnectedException("gone"));
+        var cut = Render<MusselDiagramView>(static parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        Task<DiagramExportResult>? pending = null;
+
+        await cut.InvokeAsync(() =>
+        {
+            pending = cut.Instance.ExportSvgAsync();
+        });
+        var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal((null, null), (result.Content, result.Error));
+        controller.VerifyInvoke("takeExport");
+    }
+
+    [Fact]
+    public async Task EveryExportIsTakenByItsOwnNumberOrDropped()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var answers = new Queue<string>([DrawnExport, TooLargeExport, DrawnExport]);
+        var cut = Render<MusselDiagramView>(static parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        var numbers = new List<int>();
+        var reference = new StreamReference([1, 2, 3]);
+        await using (reference)
+        {
+            while (answers.TryDequeue(out var answer))
+            {
+                controller.Setup<string>("exportDiagram", static _ => true).SetResult(answer);
+                controller.Setup<IJSStreamReference>("takeExport", static _ => true).SetResult(reference);
+                Task<DiagramExportResult>? pending = null;
+                await cut.InvokeAsync(() =>
+                {
+                    pending = cut.Instance.ExportSvgAsync();
+                });
+                var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+                Assert.Equal(answer != TooLargeExport, result.Content is not null);
+                numbers.Add(((JsonElement)controller.Invocations["exportDiagram"][^1].Arguments[0]!).GetProperty("number").GetInt32());
+            }
+        }
+
+        Assert.Equal(3, numbers.Distinct().Count());
+        Assert.Equal([numbers[0], numbers[2]], controller.Invocations["takeExport"].Select(static x => (int)x.Arguments[0]!));
+        Assert.Equal([numbers[1]], controller.Invocations["dropExport"].Select(static x => (int)x.Arguments[0]!));
+    }
+
+    [Fact]
+    public async Task AnImageThatTheBrowserCannotDropIsLeft()
+    {
+        foreach (var error in new Exception[] { new JSException("failed"), new JSDisconnectedException("gone"), new OperationCanceledException(), new ObjectDisposedException("view") })
+        {
+            var controller = module.SetupModule("attach", static _ => true);
+            controller.SetupVoid("dropExport", static _ => true).SetException(error);
+            var target = await JSInterop.JSRuntime.InvokeAsync<IJSObjectReference>("import", MusselDiagramView.ModulePath);
+
+            await ScriptCalls.DropExportAsync(await target.InvokeAsync<IJSObjectReference>("attach"), 1);
+
+            controller.VerifyInvoke("dropExport");
+        }
     }
 
     [Fact]
@@ -637,7 +758,7 @@ public sealed class MusselDiagramViewTests : BunitContext
             .Add(p => p.SelectionChanged, ids => ids is ["a"] ? release.Task : Task.CompletedTask));
         await cut.WaitForAssertionAsync(() => Assert.NotEmpty(controller.Invocations["ready"]));
 
-        var selecting = cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        var selecting = cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         await cut.InvokeAsync(() => new DiagramScriptBridge(cut.Instance).OnSelectionChangedAsync(["b"], 1));
         release.SetResult();
         await selecting.ConfigureAwait(true);
@@ -655,10 +776,10 @@ public sealed class MusselDiagramViewTests : BunitContext
         var bridge = new DiagramScriptBridge(cut.Instance);
 
         await cut.InvokeAsync(() => bridge.OnSelectionChangedAsync(["a"], 4));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]));
         var afterSelection = controller.Invocations["select"][^1].Arguments[1];
         await cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Copy, null, 7, null, null));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         Assert.Equal(4, afterSelection);
         Assert.Equal(7, controller.Invocations["select"][^1].Arguments[1]);
@@ -789,9 +910,9 @@ public sealed class MusselDiagramViewTests : BunitContext
         Services.AddSingleton<IJSRuntime>(runtime);
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
-        await cut.InvokeAsync(() => cut.Instance.ZoomToFitAsync().AsTask());
-        await cut.InvokeAsync(() => cut.Instance.CenterOnAsync("b").AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
+        await cut.InvokeAsync(cut.Instance.ZoomToFitAsync);
+        await cut.InvokeAsync(() => cut.Instance.CenterOnAsync("b"));
         await cut.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
 
         await cut.WaitForAssertionAsync(() => Assert.Contains("ready", runtime.Module.Calls));
@@ -805,8 +926,8 @@ public sealed class MusselDiagramViewTests : BunitContext
         Services.AddSingleton<IJSRuntime>(runtime);
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
 
-        await cut.InvokeAsync(() => cut.Instance.ZoomToFitAsync().AsTask());
-        await cut.InvokeAsync(() => cut.Instance.CenterOnAsync("b").AsTask());
+        await cut.InvokeAsync(cut.Instance.ZoomToFitAsync);
+        await cut.InvokeAsync(() => cut.Instance.CenterOnAsync("b"));
         await cut.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
 
         await cut.WaitForAssertionAsync(() => Assert.Contains("ready", runtime.Module.Calls));
@@ -821,11 +942,11 @@ public sealed class MusselDiagramViewTests : BunitContext
         Services.AddSingleton<IJSRuntime>(runtime);
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
-        await cut.InvokeAsync(() => cut.Instance.ZoomToFitAsync().AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
+        await cut.InvokeAsync(cut.Instance.ZoomToFitAsync);
         await cut.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
         await cut.WaitForAssertionAsync(() => Assert.Contains("select", runtime.Module.Calls));
-        await cut.InvokeAsync(() => cut.Instance.CenterOnAsync("b").AsTask());
+        await cut.InvokeAsync(() => cut.Instance.CenterOnAsync("b"));
         await cut.InvokeAsync(runtime.Module.Resume.SetResult);
 
         await cut.WaitForAssertionAsync(() => Assert.Contains("ready", runtime.Module.Calls));
@@ -1249,7 +1370,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         await using (reference.ConfigureAwait(true))
         {
             var controller = module.SetupModule("attach", static _ => true);
-            controller.Setup<string>("exportDiagram", static _ => true).SetResult("""{"id":1,"empty":false,"tooLarge":false,"missing":[]}""");
+            controller.Setup<string>("exportDiagram", static _ => true).SetResult(DrawnExport);
             controller.Setup<IJSStreamReference>("takeExport", static _ => true).SetResult(reference);
             var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
             Task<DiagramExportResult>? export = null;
@@ -1270,23 +1391,29 @@ public sealed class MusselDiagramViewTests : BunitContext
 
     private sealed class StreamReference(byte[] data) : IJSStreamReference
     {
+        public bool IsDisposed { get; private set; }
+
         public long Length => data.Length;
 
         public ValueTask<Stream> OpenReadStreamAsync(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<Stream>(new MemoryStream(data));
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class HeldRouter : IDiagramRouter
     {
         private readonly List<(TaskCompletionSource<DiagramRouteResult> Completion, DiagramRouteRequest Request)> held = [];
 
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
+        public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             var completion = new TaskCompletionSource<DiagramRouteResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             held.Add((completion, request));
-            return new ValueTask<DiagramRouteResult>(completion.Task);
+            return completion.Task;
         }
 
         public void Answer()
@@ -1344,8 +1471,8 @@ public sealed class MusselDiagramViewTests : BunitContext
             await (Call switch
             {
                 "editText" => view.Commands.ExecuteAsync(DiagramCommands.EditText),
-                "centerOn" => view.CenterOnAsync("added").AsTask(),
-                _ => view.ZoomToSelectionAsync().AsTask()
+                "centerOn" => view.CenterOnAsync("added"),
+                _ => view.ZoomToSelectionAsync()
             }).ConfigureAwait(true);
         }
     }

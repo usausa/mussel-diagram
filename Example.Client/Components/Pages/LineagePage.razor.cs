@@ -36,7 +36,7 @@ public sealed partial class LineagePage
 
     protected override void OnInitialized() => overlays = LineageDiagrams.Overlays(diagram.Snapshot, null);
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && (view is not null))
         {
@@ -46,8 +46,10 @@ public sealed partial class LineagePage
             }
 
             StateHasChanged();
-            await view.ZoomToFitAsync();
+            return view.ZoomToFitAsync();
         }
+
+        return Task.CompletedTask;
     }
 
     private static IEnumerable<(string Title, string List, IReadOnlyList<LineagePoint> Points)> Lists(LineageTrace trace) =>

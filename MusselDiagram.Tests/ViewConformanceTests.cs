@@ -84,7 +84,7 @@ public sealed class ViewConformanceTests : BunitContext
         Assert.Empty(cut.FindAll("g[data-id='far']"));
         Assert.Empty(cut.FindAll("g[data-id='m']"));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["vpc", "o"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["vpc", "o"]));
 
         Assert.Single(cut.FindAll("g[data-id='far']"));
         Assert.Single(cut.FindAll("g[data-id='m']"));
@@ -151,7 +151,7 @@ public sealed class ViewConformanceTests : BunitContext
     {
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["settings", "p1"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["settings", "p1"]));
         Assert.Equal(["p1"], cut.Instance.SelectedIds);
 
         await cut.InvokeAsync(() => cut.Instance.OnSelectionChangedAsync(["p2", "settings"]));
@@ -191,16 +191,16 @@ public sealed class ViewConformanceTests : BunitContext
         diagram.ClearHistory();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
         await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["p1"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["p3"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["p3"]));
 
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Undo));
         Assert.Equal(["p1"], cut.Instance.SelectedIds);
 
-        await cut.InvokeAsync(() => cut.Instance.ClearSelectionAsync().AsTask());
+        await cut.InvokeAsync(cut.Instance.ClearSelectionAsync);
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Redo));
         Assert.Equal(["p1"], cut.Instance.SelectedIds);
 
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["p2"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["p2"]));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Delete));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Undo));
         Assert.Equal(["p2"], cut.Instance.SelectedIds);
@@ -262,7 +262,7 @@ public sealed class ViewConformanceTests : BunitContext
             .Add(static p => p.Diagram, diagram)
             .Add(p => p.Moving, _ => release.Task));
         var second = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
-        await second.InvokeAsync(() => second.Instance.SelectAsync(["p3"]).AsTask());
+        await second.InvokeAsync(() => second.Instance.SelectAsync(["p3"]));
 
         var waiting = first.InvokeAsync(() => first.Instance.CommitMoveAsync(["p1"], new DiagramPoint(10, 0), false, null, null, first.Instance.ScriptVersion, 0));
         var queued = second.InvokeAsync(() => second.Instance.Commands.ExecuteAsync(DiagramCommands.Delete));

@@ -82,6 +82,8 @@ internal sealed record ScriptSize(double Width, double Height);
 
 internal sealed record ScriptExportOptions
 {
+    public int Number { get; init; }
+
     public required string Format { get; init; }
 
     public required double Margin { get; init; }

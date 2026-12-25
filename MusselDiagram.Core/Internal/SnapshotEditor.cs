@@ -1400,7 +1400,7 @@ internal sealed partial class SnapshotEditor
     private static DiagramRouteResult ResultOf(Task<DiagramRouteResult> task) =>
         task.IsCompletedSuccessfully ? task.Result : new DiagramRouteResult { Error = task.Exception?.GetBaseException().Message ?? "The route was canceled." };
 
-    private static async Task<DiagramRouteResult> RequestAsync(IDiagramRouter router, DiagramRouteRequest request, CancellationToken cancellationToken) =>
+    private static async ValueTask<DiagramRouteResult> RequestAsync(IDiagramRouter router, DiagramRouteRequest request, CancellationToken cancellationToken) =>
         await router.RouteAsync(request, cancellationToken).ConfigureAwait(false);
 
     private static bool SameRequest(DiagramRouteRequest x, DiagramRouteRequest y) =>
@@ -1620,7 +1620,13 @@ internal sealed partial class SnapshotEditor
         try
         {
             cancellation = new CancellationTokenSource();
-            var task = RequestAsync(router, request, cancellation.Token);
+            var answer = RequestAsync(router, request, cancellation.Token);
+            if (answer.IsCompletedSuccessfully)
+            {
+                return (Routed(link, answer.Result, course), null);
+            }
+
+            var task = answer.AsTask();
             if (task.IsCompleted)
             {
                 return (Routed(link, ResultOf(task), course), null);

@@ -20,6 +20,8 @@ public sealed partial class MusselDiagramView
 
     private int exporting;
 
+    private int exportCount;
+
     private bool exportRendered;
 
     public Task<DiagramExportResult> ExportSvgAsync(DiagramSvgExportOptions? options = null, CancellationToken cancellationToken = default)
@@ -86,6 +88,7 @@ public sealed partial class MusselDiagramView
         exporting++;
         exportRendered = false;
         StateHasChanged();
+        var pending = 0;
         try
         {
             await rendered.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
@@ -101,7 +104,8 @@ public sealed partial class MusselDiagramView
             }
 
             var data = embed ? EmbeddedDiagram.ToJson(Snapshot, Diagram.Index, options.Ids) : null;
-            var json = await current.InvokeAsync<string>("exportDiagram", cancellationToken, ScriptJson.ToElement(options)).ConfigureAwait(true);
+            pending = ++exportCount;
+            var json = await current.InvokeAsync<string>("exportDiagram", cancellationToken, ScriptJson.ToElement(options with { Number = pending })).ConfigureAwait(true);
             if (IsDisposed)
             {
                 return new DiagramExportResult(null, null, []);
@@ -120,7 +124,12 @@ public sealed partial class MusselDiagramView
                 return new DiagramExportResult(null, Options.Localize(new DiagramReason(DiagramReasonKind.TooLarge)), issues);
             }
 
-            var reference = await current.InvokeAsync<IJSStreamReference>("takeExport", cancellationToken, root.GetProperty("id").GetInt32()).ConfigureAwait(true);
+            if (await ScriptCalls.TakeExportAsync(current, pending).ConfigureAwait(true) is not { } reference)
+            {
+                return new DiagramExportResult(null, null, []);
+            }
+
+            pending = 0;
             await using (reference.ConfigureAwait(true))
             {
                 if (IsDisposed)
@@ -152,6 +161,11 @@ public sealed partial class MusselDiagramView
             exporting--;
             if (!IsDisposed)
             {
+                if (pending > 0)
+                {
+                    _ = ScriptCalls.DropExportAsync(current, pending);
+                }
+
                 StateHasChanged();
             }
         }

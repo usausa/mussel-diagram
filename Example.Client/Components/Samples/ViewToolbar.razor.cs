@@ -128,13 +128,7 @@ public sealed partial class ViewToolbar
         }
     }
 
-    private async Task SetZoomAsync(double level)
-    {
-        if (View is not null)
-        {
-            await View.SetViewportAsync(level, View.Center);
-        }
-    }
+    private Task SetZoomAsync(double level) => View?.SetViewportAsync(level, View.Center) ?? Task.CompletedTask;
 
     private string RangeIcon(ExportRange value) =>
         Range == value ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;

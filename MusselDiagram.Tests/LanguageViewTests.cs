@@ -67,7 +67,7 @@ public sealed class LanguageViewTests : BunitContext
         var cut = Render<MusselDiagramView>(parameters => parameters
             .Add(static p => p.Diagram, first)
             .Add(p => p.SelectionChanged, selections.Add));
-        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]).AsTask());
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
         var before = cut.Instance.Commands[DiagramCommands.BringToFront].DisplayName;
 
         cut.Render(parameters => parameters.Add(static p => p.Diagram, second));

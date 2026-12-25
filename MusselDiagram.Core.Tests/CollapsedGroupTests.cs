@@ -1068,11 +1068,11 @@ public sealed class CollapsedGroupTests
 
     private sealed class Recorder(List<DiagramLayoutRequest> requests, Action? change = null) : IDiagramLayout
     {
-        public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
+        public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
         {
             requests.Add(request);
             change?.Invoke();
-            return ValueTask.FromResult(new DiagramLayoutResult());
+            return Task.FromResult(new DiagramLayoutResult());
         }
     }
 }

@@ -6,7 +6,7 @@ internal static class LayoutDriver
 {
     private static readonly TimeSpan Slice = TimeSpan.FromMilliseconds(16);
 
-    public static async ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, IDiagramLayout layout, CancellationToken cancellationToken)
+    public static async Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, IDiagramLayout layout, CancellationToken cancellationToken)
     {
         var run = new Run(request, new LayoutBudget(Slice));
         if (!request.Nodes.IsDefaultOrEmpty)

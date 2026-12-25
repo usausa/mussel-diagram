@@ -832,10 +832,10 @@ public sealed class LayoutTests
     {
         public DiagramLayoutRequest? Request { get; private set; }
 
-        public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
+        public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
         {
             Request = request;
-            return ValueTask.FromResult(result);
+            return Task.FromResult(result);
         }
     }
 
@@ -845,7 +845,7 @@ public sealed class LayoutTests
 
         public void Release() => released.TrySetResult();
 
-        public async ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
+        public async Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken)
         {
             await released.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             return new DiagramLayoutResult { Positions = ImmutableDictionary.CreateRange(StringComparer.Ordinal, request.Nodes.Select(static x => new KeyValuePair<string, DiagramPoint>(x.Id, default))) };

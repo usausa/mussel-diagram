@@ -236,10 +236,10 @@ public sealed class LookTests
     {
         public List<DiagramLineForm> Forms { get; } = [];
 
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
+        public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             Forms.Add(request.Form);
-            return ValueTask.FromResult(new DiagramRouteResult { Points = [request.Source.Position, request.Target.Position] });
+            return Task.FromResult(new DiagramRouteResult { Points = [request.Source.Position, request.Target.Position] });
         }
     }
 }

@@ -50,13 +50,10 @@ public sealed partial class DiagramMenu
         }
     }
 
-    private async Task OnOpenChangedAsync(bool value)
+    private Task OnOpenChangedAsync(bool value)
     {
         open = value;
-        if (!value && !ran && (View is not null))
-        {
-            await View.FocusAsync();
-        }
+        return !value && !ran && (View is not null) ? View.FocusAsync() : Task.CompletedTask;
     }
 
     private sealed record Request(IReadOnlyList<string> SelectedIds, DiagramPoint Position);

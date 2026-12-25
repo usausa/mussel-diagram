@@ -4,7 +4,7 @@ using System.Collections.Immutable;
 
 public interface IDiagramRouter
 {
-    ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken);
+    Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken);
 }
 
 public enum DiagramLinkEndSide

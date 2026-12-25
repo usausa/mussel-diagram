@@ -62,7 +62,7 @@ public sealed partial class MusselDiagramView
 
     private SemaphoreSlim Gate => Gates.GetValue(Diagram, static _ => new SemaphoreSlim(1, 1));
 
-    public async ValueTask SelectAsync(IEnumerable<string> ids)
+    public async Task SelectAsync(IEnumerable<string> ids)
     {
         string[] list = [.. ids.Where(IsSelectable).Distinct(StringComparer.Ordinal)];
         await SetSelectionAsync(list).ConfigureAwait(true);
@@ -80,7 +80,7 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    public ValueTask ClearSelectionAsync() => SelectAsync([]);
+    public Task ClearSelectionAsync() => SelectAsync([]);
 
     internal async Task OnSelectionChangedAsync(IEnumerable<string> ids)
     {

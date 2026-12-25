@@ -331,11 +331,12 @@ public sealed class RoutingTests
         IDiagramRouter[] routers =
         [
             new AnsweringRouter(static () => throw new InvalidOperationException("Broken")),
-            new AnsweringRouter(static () => ValueTask.FromException<DiagramRouteResult>(new InvalidOperationException("Broken"))),
-            new AnsweringRouter(static () => ValueTask.FromResult<DiagramRouteResult>(null!)),
-            new AnsweringRouter(static () => ValueTask.FromResult(new DiagramRouteResult())),
-            new AnsweringRouter(static () => ValueTask.FromResult(new DiagramRouteResult { Points = [new DiagramPoint(Double.NaN, 25), new DiagramPoint(400, 25)] })),
-            new AnsweringRouter(static () => ValueTask.FromResult(new DiagramRouteResult { Points = [new DiagramPoint(100, 25), new DiagramPoint(1e308, 25), new DiagramPoint(400, 25)] }))
+            new AnsweringRouter(static () => Task.FromException<DiagramRouteResult>(new InvalidOperationException("Broken"))),
+            new AnsweringRouter(static () => null!),
+            new AnsweringRouter(static () => Task.FromResult<DiagramRouteResult>(null!)),
+            new AnsweringRouter(static () => Task.FromResult(new DiagramRouteResult())),
+            new AnsweringRouter(static () => Task.FromResult(new DiagramRouteResult { Points = [new DiagramPoint(Double.NaN, 25), new DiagramPoint(400, 25)] })),
+            new AnsweringRouter(static () => Task.FromResult(new DiagramRouteResult { Points = [new DiagramPoint(100, 25), new DiagramPoint(1e308, 25), new DiagramPoint(400, 25)] }))
         ];
 
         var errors = new List<string?>();
@@ -360,7 +361,7 @@ public sealed class RoutingTests
     [InlineData(2.000001e12, DiagramRouteState.Failed)]
     public void ARouterPointIsKeptUpToTheEdgeOfTheRouteRange(double x, DiagramRouteState expected)
     {
-        var diagram = new Diagram(Schema with { Router = new AnsweringRouter(() => ValueTask.FromResult(new DiagramRouteResult { Points = [new DiagramPoint(100, 25), new DiagramPoint(x, 25), new DiagramPoint(400, 25)] })) });
+        var diagram = new Diagram(Schema with { Router = new AnsweringRouter(() => Task.FromResult(new DiagramRouteResult { Points = [new DiagramPoint(100, 25), new DiagramPoint(x, 25), new DiagramPoint(400, 25)] })) });
         diagram.Add(Node("a", 0, 0));
         diagram.Add(Node("b", 400, 0));
 
@@ -1375,22 +1376,22 @@ public sealed class RoutingTests
 
         public string? Error { get; set; }
 
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
+        public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            return ValueTask.FromResult(Error is null ? new DiagramRouteResult { Points = Points } : new DiagramRouteResult { Error = Error });
+            return Task.FromResult(Error is null ? new DiagramRouteResult { Points = Points } : new DiagramRouteResult { Error = Error });
         }
     }
 
-    private sealed class AnsweringRouter(Func<ValueTask<DiagramRouteResult>> answer) : IDiagramRouter
+    private sealed class AnsweringRouter(Func<Task<DiagramRouteResult>> answer) : IDiagramRouter
     {
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken) => answer();
+        public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken) => answer();
     }
 
     private sealed class RouteLayout(ImmutableArray<DiagramPoint> route) : IDiagramLayout
     {
-        public ValueTask<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(new DiagramLayoutResult { Routes = ImmutableDictionary.CreateRange(StringComparer.Ordinal, [new KeyValuePair<string, ImmutableArray<DiagramPoint>>("ab", route)]) });
+        public Task<DiagramLayoutResult> ArrangeAsync(DiagramLayoutRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new DiagramLayoutResult { Routes = ImmutableDictionary.CreateRange(StringComparer.Ordinal, [new KeyValuePair<string, ImmutableArray<DiagramPoint>>("ab", route)]) });
     }
 
     private sealed class ManualRouter : IDiagramRouter
@@ -1401,12 +1402,12 @@ public sealed class RoutingTests
 
         public List<CancellationToken> Tokens { get; } = [];
 
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
+        public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             var completion = new TaskCompletionSource<DiagramRouteResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             calls.Add(completion);
             Tokens.Add(cancellationToken);
-            return new ValueTask<DiagramRouteResult>(completion.Task);
+            return completion.Task;
         }
 
         public void Complete(int call, ImmutableArray<DiagramPoint> points) => calls[call].SetResult(new DiagramRouteResult { Points = points });
@@ -1420,7 +1421,7 @@ public sealed class RoutingTests
 
         public int Gather { get; set; } = 1;
 
-        public ValueTask<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
+        public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             var completion = new TaskCompletionSource<DiagramRouteResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             waiting.Add((completion, request));
@@ -1440,7 +1441,7 @@ public sealed class RoutingTests
                     CancellationToken.None);
             }
 
-            return new ValueTask<DiagramRouteResult>(completion.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken));
+            return completion.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         }
     }
 }

@@ -31,13 +31,15 @@ public sealed partial class LargePage
     [CascadingParameter]
     private DiagramClipboard? Clipboard { get; set; }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && (view is not null))
         {
             StateHasChanged();
-            await view.ZoomToFitAsync();
+            return view.ZoomToFitAsync();
         }
+
+        return Task.CompletedTask;
     }
 
     private string CountText => matches.Count > 0 ? String.Create(CultureInfo.InvariantCulture, $"{current + 1} / {matches.Count}") : (String.IsNullOrWhiteSpace(query) ? string.Empty : "0");
