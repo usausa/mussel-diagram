@@ -4,6 +4,7 @@ on:
     push:
         tags:
             - 'v*'
+    workflow_dispatch:
 
 permissions:
     contents: write
@@ -33,6 +34,21 @@ jobs:
                   touch .nojekyll
                   find . -name '*.br' -delete
                   find . -name '*.gz' -delete
+
+            - name: Add the AWS icons
+              continue-on-error: true
+              shell: bash
+              run: |
+                  url=$(curl -fsSL --compressed --retry 3 https://aws.amazon.com/architecture/icons/ | grep -oE 'https://[^"]+/Icon-package_[^"]+\.zip' | sed -n 1p)
+                  echo "$url"
+                  curl -fsSL --retry 3 -o "$RUNNER_TEMP/aws-icons.zip" "$url"
+                  python3 -m zipfile -e "$RUNNER_TEMP/aws-icons.zip" "$RUNNER_TEMP/aws-icons"
+                  site="$GITHUB_WORKSPACE/publish/wwwroot/api/aws-icons"
+                  mkdir -p "$site"
+                  cd "$RUNNER_TEMP/aws-icons"
+                  find . -path ./__MACOSX -prune -o -type f \( -name 'Arch_*_64.svg' -o -name 'Res_*_48.svg' -o -name 'Res_*_48_Light.svg' -o -name 'Res_*_48_Dark.svg' -o -path '*Group-Icons*/*_32.svg' -o -path '*Group-Icons*/*_32_Dark.svg' \) -print0 | xargs -0 cp --parents -t "$site"
+                  cd "$site"
+                  find . -name '*.svg' -printf '%P\n' | sort | jq -Rn '[inputs]' > index.html
 
             - uses: peaceiris/actions-gh-pages@v4
               with:

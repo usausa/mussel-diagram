@@ -1551,7 +1551,7 @@ The AWS page makes a diagram from a list of resources in JSON, typed in its pane
 ### Documentation and images
 
 - The documentation explains how to download the official package and read it in the Example
-- No official icons are in the repository, the Example or the images of the documentation
+- No official icons are in the repository, the Example or the images of the documentation. Only the published demo includes them: the Demo workflow downloads the official package each time and places the files the Example reads
 
 ## 🌐 Languages
 
