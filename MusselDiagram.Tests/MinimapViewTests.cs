@@ -31,11 +31,11 @@ public sealed class MinimapViewTests : BunitContext
         var cut = Render<MusselDiagramMinimap>(parameters => parameters.Add(p => p.View, first.Instance));
         await first.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
         await first.WaitForAssertionAsync(() => Assert.Single(Attached(runtime)));
+        var root = cut.Find(".mussel-diagram-minimap").GetAttribute("blazor:elementReference");
 
         cut.Render(parameters => parameters.Add(p => p.View, second.Instance));
 
         await first.WaitForAssertionAsync(() => Assert.Equal(2, Attached(runtime).Count));
-        var root = cut.Find(".mussel-diagram-minimap").GetAttribute("blazor:elementReference");
         Assert.Equal([(root, first.Instance.Root.Id), (root, second.Instance.Root.Id)], Attached(runtime));
         Assert.Equal(["dispose"], instance.Calls);
         Assert.True(instance.Released);
