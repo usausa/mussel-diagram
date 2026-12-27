@@ -126,6 +126,24 @@ public sealed class JsonTests
         Assert.Contains(diagram.Validate(), static x => (x.Kind == DiagramIssueKind.UnregisteredType) && (x.ElementIds[0] == "kind"));
     }
 
+    [Theory]
+    [InlineData("stack", true)]
+    [InlineData("TREE", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void AnUnknownGroupKindIsReadAsATreeGroupWithAnIssue(string? kind, bool reported)
+    {
+        var json = JsonNode.Parse(CreateDiagram().ToJson())!;
+        json["groups"]![0]!["kind"] = kind;
+        json["nodes"]![0]!["kind"] = kind;
+        var loaded = new Diagram(JsonSchema);
+
+        var issues = loaded.LoadJson(json.ToJsonString());
+
+        Assert.Equal(DiagramGroupKind.Tree, ((DiagramGroup)loaded.Find("vpc")!).Kind);
+        Assert.Equal(reported ? [(DiagramIssueKind.KindMismatch, "vpc")] : [], issues.Select(static x => (x.Kind, x.ElementIds[0])));
+    }
+
     [Fact]
     public void ALabelPositionOutsideTheRangeIsLeftOut()
     {
@@ -219,6 +237,43 @@ public sealed class JsonTests
         Assert.Empty(issues);
         Assert.Equal(["n1", "n2"], ((DiagramGroup)diagram.Snapshot.Find("a")!).MemberIds);
         Assert.Equal(["n2", "n1"], ((DiagramGroup)diagram.Snapshot.Find("b")!).MemberIds);
+    }
+
+    [Theory]
+    [InlineData(Double.NaN, 0, 0)]
+    [InlineData(3e12, 0, 0)]
+    [InlineData(0.5, Double.PositiveInfinity, 0)]
+    [InlineData(0.5, 0, -3e12)]
+    public void ALabelPositionTheJsonCannotKeepIsRefused(double along, double x, double y)
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 300, 0));
+        diagram.Connect(Link("ab", "a", "b"));
+        var positions = ImmutableDictionary<string, DiagramLinkLabelPosition>.Empty.Add("label", new DiagramLinkLabelPosition(along, new DiagramPoint(x, y)));
+        var link = (DiagramLink)diagram.Find("ab")!;
+
+        Assert.Throws<DiagramException>(() => diagram.Replace(link with { LabelPositions = positions }));
+        Assert.Throws<DiagramException>(() => diagram.Connect(Link("ba", "b", "a") with { LabelPositions = positions }));
+
+        Assert.Empty(new Diagram(Schema).LoadJson(diagram.ToJson()));
+    }
+
+    [Theory]
+    [InlineData(Double.NaN, 20)]
+    [InlineData(40, 3e12)]
+    [InlineData(40, 0)]
+    public void ALabelSizeTheJsonCannotKeepIsRefused(double width, double height)
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        var sizes = ImmutableDictionary<string, DiagramSize>.Empty.Add("label", new DiagramSize(width, height));
+        var node = (DiagramNode)diagram.Find("a")!;
+
+        Assert.Throws<DiagramException>(() => diagram.Replace(node with { LabelSizes = sizes }));
+        Assert.Throws<DiagramException>(() => diagram.Add(Node("b", 300, 0) with { LabelSizes = sizes }));
+
+        Assert.Empty(new Diagram(Schema).LoadJson(diagram.ToJson()));
     }
 
     [Fact]

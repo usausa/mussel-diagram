@@ -8,6 +8,12 @@ using MusselDiagram.Internal;
 
 public sealed partial class MusselDiagramView
 {
+    private const double DefaultGridMajorLineWidth = 1;
+    private const double DefaultSnapTolerance = 8;
+    private const double DefaultConnectionRadius = 20;
+    private const double DefaultLinkHitWidth = 10;
+    private const double DefaultQuickAddSpacing = 80;
+
     [Parameter]
     public bool BoxSelectionEnabled { get; set; } = true;
 
@@ -30,7 +36,7 @@ public sealed partial class MusselDiagramView
     public int GridMajorInterval { get; set; } = 4;
 
     [Parameter]
-    public double GridMajorLineWidth { get; set; } = 1;
+    public double GridMajorLineWidth { get; set; } = DefaultGridMajorLineWidth;
 
     [Parameter]
     public bool SnapToGrid { get; set; } = true;
@@ -39,16 +45,16 @@ public sealed partial class MusselDiagramView
     public bool SnapToElements { get; set; } = true;
 
     [Parameter]
-    public double SnapTolerance { get; set; } = 8;
+    public double SnapTolerance { get; set; } = DefaultSnapTolerance;
 
     [Parameter]
-    public double ConnectionRadius { get; set; } = 20;
+    public double ConnectionRadius { get; set; } = DefaultConnectionRadius;
 
     [Parameter]
-    public double LinkHitWidth { get; set; } = 10;
+    public double LinkHitWidth { get; set; } = DefaultLinkHitWidth;
 
     [Parameter]
-    public double QuickAddSpacing { get; set; } = 80;
+    public double QuickAddSpacing { get; set; } = DefaultQuickAddSpacing;
 
     [Parameter]
     public EventCallback<DiagramResizingEventArgs> Resizing { get; set; }

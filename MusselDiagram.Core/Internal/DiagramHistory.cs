@@ -154,6 +154,6 @@ internal sealed class DiagramHistory(ContentSizes contents)
             undo.RemoveRange(0, undo.Count - count);
         }
 
-        return limit;
+        return count;
     }
 }

@@ -189,6 +189,7 @@ Changing parents:
   - The data is the data type registered for the type, or `JsonElement`
   - Boxes lie inside ±1e12 (their left, top, right and bottom edges), and sizes are greater than 0
   - Colors of a look are CSS colors (`#` hex, color names, color functions such as `rgb()`, or `var(--…)`), and widths are finite and 0 or more
+  - Positions of labels lie inside ±1e12, and sizes of labels are greater than 0 and at most 1e12
 - A frame that a group takes from its contents (a growing group, a group sized to its contents, an overlay group, a new group from grouping) stops at the limits of ±1e12
 - In the view, an operation that would put a box outside ±1e12 (a move, a resize, a drop, adding a connected element, a paste, aligning, distributing) is rejected with `Nesting`, as other rejections of a position are, and nothing is written
 - Route points lie inside ±2e12. A route with a point outside is not taken: a route read from JSON or given to `Replace` is routed again, and a router result with such a point fails
@@ -391,6 +392,7 @@ From back to front:
 
 - `WheelMode` makes the plain wheel zoom instead. A wheel the view does not use goes to the page and the browser: with `PanEnabled` false the page scrolls, and with `ZoomEnabled` false Ctrl+wheel zooms the browser
 - The zoom goes from `MinZoom` (default 0.05, greater than 0) to `MaxZoom` (default 8). Command zoom moves in steps that pass 100% and sit on a 5% grid. Wheel and pinch use a 1% grid. A zoom below 5%, which a smaller `MinZoom` allows, is not rounded to a grid. The view starts at 100% brought inside the limits. When the limits change, a zoom outside them comes inside around the center of the view
+- A number given to the view that is not finite (the zoom limits, the distances and widths in screen pixels) counts as its default
 - While zooming with the wheel or a pinch, the drawn diagram is scaled as it is, and it is drawn again at the new zoom when the zoom stops
 - Below `DetailZoom` (default 0, never), the view sets `mussel-diagram-low-detail` on `.mussel-diagram-stage` and hides the labels of nodes, groups and links, ports and badges. Shapes, lines, end markers, icons and templates stay, and the CSS of the app can use the same class. Exports draw everything
 - The API of the view reads the zoom and the center (`Zoom`, `Center`) and sets them (`SetViewportAsync`), fits the whole diagram or the selected elements, and centers an element. When panning and zooming stop, `ViewportChanged` reports it
@@ -923,7 +925,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - Items are disabled when the view is `ReadOnly` or `DropEnabled` is false
 - The types placed recently show newest first under the header "Recently used" (the texts are in Languages), before the categories and after the types without a category. They also stay in their own categories. They do not show while searching, in a palette without categories, or when the palette does not show the type (with `Categories`, only the types of those categories show). The header opens and closes as the others do, and starts open
 - The view keeps the recently used types. A type counts when the user adds an element of it from the palette, a drag source or the type picker. Pasting, duplicating, `PlaceAsync`, writes of the app, undo and redo, and rejected or canceled drops do not count. `RecentTypeCount` (default 5, 0 turns it off) is how many are kept. `RecentTypes` and `RecentTypesChanged` bind the type names (`@bind-RecentTypes`), so that the app can keep them, in local storage for example
-- Large previews and items the user adds are planned for the next version
+- Large previews and items the user adds are planned for a later version
 
 ### Search
 
@@ -950,7 +952,7 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - Auto-scrolling at the edges, Esc and a second finger work as for moving (Selection and moving), and after Esc and a second finger the icon moves back as well. The conditions of auto-scrolling are counted again each time the pointer comes into the view, so passing an edge on the way in does not scroll
 - With reduced motion (Accessibility), when the item is no longer shown and when the palette or the drag source goes away, the icon goes away at once without moving back
 - When the diagram is replaced during a drag, the view lets the drag go, the icon keeps following the pointer, and the view takes the drag again at the next move. When the view goes away, it lets the drag go in the same way
-- Placing by click, placing repeatedly, and dropping files, images and text from the OS are planned for the next version
+- Placing by click, placing repeatedly, and dropping files, images and text from the OS are planned for a later version
 
 ### Parent and where an element can be placed
 
@@ -994,7 +996,7 @@ A small list that opens over the view to find and choose a type. It has a search
 - While the list is open, a preview frame with the size of the chosen type is drawn at the position. When it was opened from a link, an arrow or a port, a preview line from the connection point is drawn too. The list opens where it fits in the view
 - The placed element is snapped to the grid, passes the checks of Parent and where an element can be placed, and is selected as a dropped one (Placing). When the list was opened from a link, an arrow or a port, the element is connected at its first declared connection point that can connect, and adding and connecting are one change (`Connecting`, `Connected`). When it was opened by the command, `Dropping` and `Dropped` report it
 - The app can open it too, at a position it gives (on a double-click on the background, for example). It does not open during a drag, including a drag from a palette or a drag source
-- It places one element at a time. Adding several in a row is planned for the next version
+- It places one element at a time. Adding several in a row is planned for a later version
 
 ### Adding a connected element
 
@@ -1021,7 +1023,7 @@ A small list that opens over the view to find and choose a type. It has a search
 - Imported SVG is sanitized (Saving and export). The IDs inside an icon get a prefix per icon
 - When the app passes a base type (shape, default size, label slots, ports, rules), a type is made for each chosen icon. The type name is `prefix:ID` of the icon by default, and the display name, the category and the search words come from the icon. The app adds the types to the schema and replaces it
 - An icon is placed in the document once, the first time something shows it (Rendering). The view, the palette and the type picker reference the same one
-- Two versions of a set can be compared (`Compare`): the core gives the references (`prefix:ID`) added and removed, each once and in ordinal order. Only the prefixes and the IDs are compared, not the content, so sets taken as a list are not read. An icon whose name changed is both removed and added. Replacing the types and the `Icon` of elements with a map of the app is planned for the next version
+- Two versions of a set can be compared (`Compare`): the core gives the references (`prefix:ID`) added and removed, each once and in ordinal order. Only the prefixes and the IDs are compared, not the content, so sets taken as a list are not read. An icon whose name changed is both removed and added. Replacing the types and the `Icon` of elements with a map of the app is planned for a later version
 - How to read the official AWS package and make its IDs is in AWS architecture diagrams
 
 ## 🗺️ Minimap
@@ -1124,7 +1126,7 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 
 ### Whole-diagram check
 
-- `Validate` returns the list of issues (`DiagramIssue`) for a snapshot and a schema. It never throws, and works the same without a view (on a server, for example)
+- `Validate` returns the list of issues (`DiagramIssue`) for a snapshot and a schema. It throws nothing itself (an exception from a function of the app in the schema reaches the caller), and works the same without a view (on a server, for example)
 - An issue has a severity (error or warning), a kind, a text, and element IDs (with a port or a slot)
 
 | Checked | Severity |
@@ -1171,7 +1173,7 @@ The diagram (`Diagram`) holds one undo history, which every view of the diagram 
 - A step includes the dependent changes (descendants, group sizes, deleting attached links, routes, splicing into a link, connecting a placed element). The result of an asynchronous router joins the step of its operation (Link routes)
 - Changes with nothing different before and after are not recorded. The selection, and the position and zoom of the view, are not in the diagram, so they are not recorded
 - Recording a step clears the steps to redo. `Skip` changes do not clear them
-- The history keeps up to `UndoLimit` steps (default 100), dropping the oldest
+- The history keeps up to `UndoLimit` steps (default 100, a negative number counts as 0), dropping the oldest
 - Code that builds a diagram writes with `Skip`, or clears the history with `ClearHistory` when it is done
 - The sizes JS measures (of nodes sized by their text and of labels outside elements) join the last step when it was the last change and added the element or changed its type, size or text. Otherwise they leave the history as it is (the steps to redo stay). They do not turn `IsModified` on
 
@@ -1271,7 +1273,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 
 ### Copy, cut and paste
 
-- Copy keeps a copy of the selected elements in the clipboard of the view. Views given the same `DiagramClipboard` in `Clipboard` share it: a copy or a cut in one can be pasted in any of them and enables their paste. Without it, each view has its own. The OS clipboard is planned for the next version
+- Copy keeps a copy of the selected elements in the clipboard of the view. Views given the same `DiagramClipboard` in `Clipboard` share it: a copy or a cut in one can be pasted in any of them and enables their paste. Without it, each view has its own. The OS clipboard is planned for a later version
 - The copy holds the selected nodes and groups, the descendants of tree groups, what the tree links of the selected elements reach, the links with both ends in the copy, and the shared items the data of the copied elements refers to. An overlay group keeps only the members in the copy, and is left out when it has none
 - Cut is a copy and a delete in one change (`Deleting`, `Deleted`)
 - Paste adds the copied elements with new IDs and selects them
@@ -1361,6 +1363,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 | A parent that does not exist or is not a tree group, and parent cycles | The element goes to the top level, off any frame |
 | Members referring to elements that do not exist, or that are not nodes or tree groups | Those members are removed. An overlay group with no members left is dropped. A member listed twice keeps its first place, without an issue |
 | A group whose kind does not match its type | Treated like an unregistered type |
+| An unknown group kind | Read as a tree group (a warning) |
 | A box outside ±1e12, or a size of 0 or less | A size of 0 or less or larger than 2e12 becomes the default size of the type, and the box moves inside the limits |
 | Data the data type cannot read | Kept as `JsonElement` (a warning) |
 | Values of a look that cannot be used (color syntax, widths, names of markers and so on) | Those values are removed (a warning) |
@@ -1406,7 +1409,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - When an area is chosen, it is written as it is, without the margin, and what sticks out is cut with a clip path, so other tools cut it too. Elements more than 32 away from it are left out. An area that is not finite or has no width or height is ignored. The visible bounds of the view and its zoom as the scale export what the view shows at its size on the screen
 - The background is transparent by default, and can be filled with the background color. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes of the elements as computed values, so the SVG looks the same without CSS and in apps such as Word. Colors are written in hex with their alpha as the opacity, text is placed on the alphabetic baseline, and the paths of `DiagramShape.Path` are written in pixels
-- Export waits for the icons in use that are still being read, and up to 5 seconds for the routes still being computed (links still waiting after that keep their simple routes). Each `<use>` of an icon is replaced with a copy of its content, with the IDs inside made unique per copy. An icon from an image URL is embedded as a data URL when it can be fetched, and otherwise left out and reported as an issue (because of CORS, for example). End markers are written in the color of the link's look or type, not as `context-stroke`, so a state color that an overlay gives the line does not reach them
+- Export waits for the icons in use that are still being read, and up to 5 seconds for the routes still being computed (links still waiting after that keep their simple routes). Each `<use>` of an icon is replaced with a copy of its content, with the IDs inside made unique per copy. An icon from an image URL is embedded as a data URL when it can be fetched, and otherwise left out and reported as an issue (because of CORS or an HTML page in its place, for example). End markers are written in the color of the link's look or type, not as `context-stroke`, so a state color that an overlay gives the line does not reach them
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs. The language of the page (the nearest `lang` around the view) is written as `xml:lang` of the root, because the browser picks generic fonts such as `sans-serif` by the language
 - Tooltips, classes, styles and the hit areas of links are left out. `data-id` and `data-type` are kept
 - PDF is planned for a later version
@@ -1423,7 +1426,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - When chosen (not by default), SVG and PNG export put the JSON of the diagram into the file, the same as `Save` writes, so that `Load` opens the file again. JPEG does not get it
 - What is put is what is written. With chosen elements, it is those elements and the shared items they refer to; links whose ends are not both written are left out, and an element whose parent is not written comes out of it (without the parent and the attachment). Otherwise it is the whole diagram, also when an area is chosen
 - PNG gets it as a compressed `iTXt` chunk with the keyword `mussel-diagram` right after `IHDR`, and SVG as `<metadata id="mussel-diagram">`, the first child of the root
-- `Load` and `DiagramJson.Read` tell PNG, SVG and JSON apart by the first bytes. An image without the diagram, and a diagram larger than 64 MiB after decompression, throw as text that is not a diagram does
+- `Load` and `DiagramJson.Read` tell PNG, SVG and JSON apart by the first bytes. An image without the diagram, and a diagram larger than 64 MiB after decompression, throw as text that is not a diagram does. The limit is against small files that grow when they are decompressed. JSON and SVG are read at the size they arrive in, so the app that receives the stream decides how large it may be
 
 ### Sending large data
 

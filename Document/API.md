@@ -42,6 +42,8 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `BadgeKinds` | `IReadOnlyList<DiagramBadgeKind>?` | `null` | Badge kinds of the overlays |
 | `ChildContent` | `RenderFragment?` | `null` | `DiagramTemplate` and `DiagramSelectionTemplate` elements |
 
+A `double` that is not finite counts as its default.
+
 ### Events
 
 | Name | Arguments | Description |
@@ -189,7 +191,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `UndoLimit`, `ClearHistory()` | Undo; `UndoLimit` is 100 by default |
 | `Validate()` | The issues (`DiagramIssue`) of the current snapshot |
 | `Save(stream)`, `SaveAsync(stream)`, `ToJson()` | Writes the current snapshot as JSON |
-| `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. A stream may also be a PNG or SVG exported with `EmbedDiagram`. Throws `DiagramException` when the text is not a diagram, its version is missing, less than 1 or newer, or an image has no diagram or one over 64 MiB |
+| `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. A stream may also be a PNG or SVG exported with `EmbedDiagram`. Throws `DiagramException` when the text is not a diagram, its version is missing, less than 1 or newer, or an image has no diagram or one over 64 MiB after decompression. The size of JSON and SVG is not limited: limit the stream in the app when it comes from outside |
 | `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved`; routes the router gives later and sizes the view measures do not set it |
 | `GetPorts(id)` | The ports of an element (`DiagramPort`) with their positions |
 | `GetLinkGeometry(id)` | `DiagramLinkGeometry`: `Points`, `SourcePoint`, `TargetPoint`, `SourceAngle` and `TargetAngle` (the direction each end marker points, in degrees: 0 right, 90 down), and `Path` (shortened at ends with markers, rounded at bends by the corner radius, and with the jumps over crossing links) |

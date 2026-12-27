@@ -3972,7 +3972,7 @@ async function readDataUrl(url, base, cache) {
     return cache.get(key);
 }
 
-async function embedImages(clone, cache) {
+export async function embedImages(clone, cache) {
     const missing = new Map();
     for (const image of [...clone.querySelectorAll('image')]) {
         const href = image.getAttribute('href') ?? image.getAttribute('xlink:href') ?? '';
@@ -3980,7 +3980,7 @@ async function embedImages(clone, cache) {
             continue;
         }
         const data = await readDataUrl(href, document.baseURI, cache);
-        if (data) {
+        if (data && !data.startsWith('data:text/html')) {
             image.removeAttribute('xlink:href');
             image.setAttribute('href', data);
             continue;

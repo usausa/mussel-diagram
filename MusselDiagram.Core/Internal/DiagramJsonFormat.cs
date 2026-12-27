@@ -419,13 +419,14 @@ internal static class DiagramJsonFormat
                     continue;
                 }
 
-                if ((Math.Abs(position.Along) > SnapshotEditor.Limit) || (Math.Abs(position.X) > SnapshotEditor.Limit) || (Math.Abs(position.Y) > SnapshotEditor.Limit))
+                var place = new DiagramLinkLabelPosition(position.Along, new DiagramPoint(position.X, position.Y));
+                if (!SnapshotEditor.IsInside(place))
                 {
                     invalid = true;
                     continue;
                 }
 
-                builder[slot] = new DiagramLinkLabelPosition(position.Along, new DiagramPoint(position.X, position.Y));
+                builder[slot] = place;
             }
 
             if (invalid)
@@ -594,7 +595,8 @@ internal static class DiagramJsonFormat
             DiagramBox box = isGroup
                 ? new DiagramGroup { Id = id, Type = type, Kind = kind, MemberIds = kind == DiagramGroupKind.Overlay ? [.. (json.Members ?? []).Where(static x => !String.IsNullOrEmpty(x))] : [] }
                 : new DiagramNode { Id = id, Type = type };
-            if (isGroup && (index.FindGroupType(type) is { } groupType) && (groupType.Kind != kind))
+            var known = String.IsNullOrEmpty(json.Kind) || (kind == DiagramGroupKind.Overlay) || String.Equals(json.Kind, "tree", StringComparison.OrdinalIgnoreCase);
+            if (isGroup && (!known || ((index.FindGroupType(type) is { } groupType) && (groupType.Kind != kind))))
             {
                 Report(DiagramIssueSeverity.Warning, DiagramIssueKind.KindMismatch, id, type);
             }

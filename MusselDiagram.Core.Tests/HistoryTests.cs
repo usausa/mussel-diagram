@@ -233,6 +233,16 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void ANegativeUndoLimitIsZero()
+    {
+        var diagram = new Diagram(Schema) { UndoLimit = -5 };
+        diagram.Add(Node("a", 0, 0));
+
+        Assert.Equal(0, diagram.UndoLimit);
+        Assert.False(diagram.CanUndo);
+    }
+
+    [Fact]
     public void RedoKeepsTheUndoLimit()
     {
         var diagram = new Diagram(Schema);

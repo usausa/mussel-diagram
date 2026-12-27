@@ -1198,6 +1198,9 @@ internal sealed partial class SnapshotEditor
         return new DiagramRect(left, top, Math.Min(bounds.Right, Limit) - left, Math.Min(bounds.Bottom, Limit) - top);
     }
 
+    internal static bool IsInside(DiagramLinkLabelPosition position) =>
+        (Math.Abs(position.Along) <= Limit) && (Math.Abs(position.Offset.X) <= Limit) && (Math.Abs(position.Offset.Y) <= Limit);
+
     internal static bool IsInRouteRange(DiagramPoint point) => (Math.Abs(point.X) <= RouteRange) && (Math.Abs(point.Y) <= RouteRange);
 
     private static void CheckBounds(string id, DiagramRect bounds)
@@ -1216,6 +1219,14 @@ internal sealed partial class SnapshotEditor
         }
 
         ValidateLook(box.Id, box.Look);
+        foreach (var (slot, size) in box.LabelSizes)
+        {
+            if (!OutsideLabels.IsSize(size))
+            {
+                throw new DiagramException($"The size of the label '{slot}' of '{box.Id}' is not greater than 0 and at most 1e12.");
+            }
+        }
+
         if (box is DiagramGroup group)
         {
             ValidateGroup(group);
@@ -1375,6 +1386,14 @@ internal sealed partial class SnapshotEditor
     private void ValidateLink(DiagramLink link)
     {
         ValidateLook(link.Id, link.Look);
+        foreach (var (slot, position) in link.LabelPositions)
+        {
+            if (!IsInside(position))
+            {
+                throw new DiagramException($"The position of the label '{slot}' of '{link.Id}' is outside -1e12 to 1e12.");
+            }
+        }
+
         ValidateEnd(link, link.Source);
         ValidateEnd(link, link.Target);
     }

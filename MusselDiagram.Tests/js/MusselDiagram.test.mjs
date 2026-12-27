@@ -4,7 +4,7 @@ import {
     wrapLabel, firstLineOffset, zoomAround, limitFactor, fitView, roundZoom, limitView, wheelDelta, wheelAction, routeLink, toPath, DiagramTable, elementBounds,
     collectLines, snapAxis, matchingLines, gridSnap, gridAnchor, keyStep, readingOrder, neighborInDirection, revealShift, followShift, aimAxis, startLongPress, typedCharacter, typingState, gridMiddle, gridTile, dashPeriod, pagePath, resizeEdges, limitResize, moveLock, axisLock, aspectAxis, aspectResize, checkConnection, linkBetween, canNest, searchTypes, recentFirst, placeBeside,
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, markWritten, restoreUnchanged, firstById, commandKey,
-    canDrawAt, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
+    canDrawAt, embedImages, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
     parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint, nextLoop,
     fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace, DiagramController,
@@ -1427,6 +1427,27 @@ test('a canvas beyond the limits of the browser is too large, whether the probe 
     const context = (getImageData) => ({ fillStyle: '', fillRect() { }, clearRect() { }, getImageData });
     assert.equal(canDrawAt(context(() => ({ data: [0, 0, 0, 0] })), 70000, 0), false);
     assert.equal(canDrawAt(context(() => { throw new Error('NS_ERROR_FAILURE'); }), 70000, 0), false);
+});
+
+test('an image whose address answers with a page is left out and reported with the elements that show it', async (t) => {
+    globalThis.document = { baseURI: 'http://localhost/app/' };
+    t.after(() => delete globalThis.document);
+    const removed = [];
+    const images = [['a', 'image'], ['b', 'untyped'], ['c', 'page'], ['d', 'page'], ['e', 'gone']].map(([id, href]) => ({
+        ...fakeElement([['href', href]]),
+        closest: () => fakeElement([['data-id', id]]),
+        remove() { removed.push(id); },
+    }));
+    const cache = new Map([
+        ['http://localhost/app/image', 'data:image/png;base64,AA=='],
+        ['http://localhost/app/untyped', 'data:application/octet-stream;base64,AA=='],
+        ['http://localhost/app/page', 'data:text/html; charset=utf-8;base64,AA=='],
+        ['http://localhost/app/gone', null],
+    ]);
+    assert.deepEqual(await embedImages({ querySelectorAll: () => images }, cache), [{ url: 'page', ids: ['c', 'd'] }, { url: 'gone', ids: ['e'] }]);
+    assert.deepEqual(removed, ['c', 'd', 'e']);
+    assert.equal(images[0].getAttribute('href'), 'data:image/png;base64,AA==');
+    assert.equal(images[1].getAttribute('href'), 'data:application/octet-stream;base64,AA==');
 });
 
 test('a point along a route is measured from the end of its placement', () => {

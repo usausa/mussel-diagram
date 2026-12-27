@@ -11,6 +11,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     internal const string ModulePath = "./_content/MusselDiagram/MusselDiagram.js";
 
     private const double FitMargin = 20;
+    private const double DefaultMinZoom = 0.05;
+    private const double DefaultMaxZoom = 8;
 
     private readonly string viewId = DiagramIds.Create()[..8];
 
@@ -72,10 +74,10 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     public DiagramTool Tool { get; set; }
 
     [Parameter]
-    public double MinZoom { get; set; } = 0.05;
+    public double MinZoom { get; set; } = DefaultMinZoom;
 
     [Parameter]
-    public double MaxZoom { get; set; } = 8;
+    public double MaxZoom { get; set; } = DefaultMaxZoom;
 
     [Parameter]
     public double DetailZoom { get; set; }
@@ -671,9 +673,9 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     private ScriptOptions CreateOptions() => new()
     {
-        MinZoom = MinZoom,
-        MaxZoom = MaxZoom,
-        DetailZoom = DetailZoom,
+        MinZoom = FiniteOr(MinZoom, DefaultMinZoom),
+        MaxZoom = FiniteOr(MaxZoom, DefaultMaxZoom),
+        DetailZoom = FiniteOr(DetailZoom, 0),
         PanBounds = BoundsOf(PanBounds),
         PageSize = SizeOf(PageSize),
         WheelMode = WheelMode == DiagramWheelMode.Zoom ? "zoom" : "pan",
@@ -701,14 +703,14 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         GridVisible = GridVisible,
         GridStyle = GridStyle == DiagramGridStyle.Lines ? "lines" : "dots",
         GridMajorInterval = GridMajorInterval,
-        GridMajorLineWidth = GridMajorLineWidth,
+        GridMajorLineWidth = FiniteOr(GridMajorLineWidth, DefaultGridMajorLineWidth),
         GridSize = Diagram.Schema.GridSize,
         SnapToGrid = SnapToGrid,
         SnapToElements = SnapToElements,
-        SnapTolerance = SnapTolerance,
-        ConnectionRadius = ConnectionRadius,
-        LinkHitWidth = LinkHitWidth,
-        QuickAddSpacing = QuickAddSpacing,
+        SnapTolerance = FiniteOr(SnapTolerance, DefaultSnapTolerance),
+        ConnectionRadius = FiniteOr(ConnectionRadius, DefaultConnectionRadius),
+        LinkHitWidth = FiniteOr(LinkHitWidth, DefaultLinkHitWidth),
+        QuickAddSpacing = FiniteOr(QuickAddSpacing, DefaultQuickAddSpacing),
         LinkType = LinkType,
         DropEnabled = DropEnabled && !ReadOnly,
         TextEditEnabled = TextEditEnabled && !ReadOnly,
@@ -717,6 +719,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         ContextMenu = ContextMenuRequested.HasDelegate,
         SelectionBar = SelectionTemplate is not null
     };
+
+    private static double FiniteOr(double value, double defaultValue) => Double.IsFinite(value) ? value : defaultValue;
 
     private Task ReleaseAsync()
     {

@@ -1340,6 +1340,25 @@ public sealed class MusselDiagramViewTests : BunitContext
         await export!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
 
+    [Theory]
+    [InlineData(nameof(MusselDiagramView.MinZoom), Double.NaN)]
+    [InlineData(nameof(MusselDiagramView.MaxZoom), Double.PositiveInfinity)]
+    [InlineData(nameof(MusselDiagramView.DetailZoom), Double.NaN)]
+    [InlineData(nameof(MusselDiagramView.GridMajorLineWidth), Double.NaN)]
+    [InlineData(nameof(MusselDiagramView.SnapTolerance), Double.NegativeInfinity)]
+    [InlineData(nameof(MusselDiagramView.ConnectionRadius), Double.NaN)]
+    [InlineData(nameof(MusselDiagramView.LinkHitWidth), Double.PositiveInfinity)]
+    [InlineData(nameof(MusselDiagramView.QuickAddSpacing), Double.NaN)]
+    public void ANumberThatIsNotFiniteCountsAsItsDefault(string name, double value)
+    {
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, new Diagram(Schema)));
+        Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, new Diagram(Schema)).TryAdd(name, value));
+
+        var options = module.Invocations["attach"].Select(static x => ((JsonElement)x.Arguments[2]!).GetRawText()).ToList();
+        Assert.Equal(2, options.Count);
+        Assert.Equal(options[0], options[1]);
+    }
+
     private static Diagram CreateExportDiagram()
     {
         var diagram = new Diagram(Schema with { GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "team", Kind = DiagramGroupKind.Overlay }] });
