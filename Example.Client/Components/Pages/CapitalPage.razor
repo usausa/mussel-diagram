@@ -8,7 +8,7 @@
     </aside>
     <div class="diagram-area">
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
-        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" LinkType="@linkType" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" class="example-capital">
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" @bind-Tool="tool" LinkType="@linkType" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" class="example-capital">
             <SelectionButtons />
         </MusselDiagramView>
         <DiagramMenu @ref="menu" View="view" />

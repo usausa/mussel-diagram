@@ -25,10 +25,7 @@ public sealed partial class ScriptBridgeTests
     {
         var script = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.js"));
         var names = Calls().Matches(script).Select(static x => x.Groups["name"].Value).Distinct().ToList();
-        var entryPoints = typeof(DiagramScriptBridge).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(static x => x.IsDefined(typeof(JSInvokableAttribute), false))
-            .Select(static x => x.Name)
-            .ToList();
+        var entryPoints = EntryPoints().Select(static x => x.Name).ToList();
 
         Assert.NotEmpty(names);
         Assert.All(names, name => Assert.Contains(name, entryPoints));
@@ -38,14 +35,17 @@ public sealed partial class ScriptBridgeTests
     public void EveryCallFromTheScriptPassesAsManyArgumentsAsItsEntryPointTakes()
     {
         var script = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.js"));
-        var counts = typeof(DiagramScriptBridge).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(static x => x.IsDefined(typeof(JSInvokableAttribute), false))
-            .ToDictionary(static x => x.Name, static x => x.GetParameters().Length, StringComparer.Ordinal);
+        var counts = EntryPoints().ToDictionary(static x => x.Name, static x => x.GetParameters().Length, StringComparer.Ordinal);
         var calls = Calls().Matches(script).Select(x => (Name: x.Groups["name"].Value, Count: ArgumentCount(script, x.Index + x.Length))).ToList();
 
         Assert.NotEmpty(calls);
         Assert.All(calls, call => Assert.Equal((call.Name, counts[call.Name]), (call.Name, call.Count)));
     }
+
+    private static IEnumerable<MethodInfo> EntryPoints() =>
+        new[] { typeof(DiagramScriptBridge), typeof(PaletteScriptBridge) }
+            .SelectMany(static x => x.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            .Where(static x => x.IsDefined(typeof(JSInvokableAttribute), false));
 
     private static int ArgumentCount(string script, int start)
     {

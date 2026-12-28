@@ -101,7 +101,7 @@ public sealed class CommandTests : BunitContext
     public async Task ChecksAndActionsCanBeChanged()
     {
         var diagram = CreateDiagram();
-        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram).Add(static p => p.OsClipboardEnabled, false));
         var commands = cut.Instance.Commands;
         var copied = 0;
         var changes = 0;
@@ -383,9 +383,10 @@ public sealed class CommandTests : BunitContext
             .Add(p => p.Pasted, copied.Add));
         var pasting = Render<MusselDiagramView>(parameters => parameters
             .Add(static p => p.Diagram, target)
+            .Add(static p => p.OsClipboardEnabled, false)
             .Add(p => p.Clipboard, clipboard)
             .Add(p => p.Pasted, pasted.Add));
-        var separate = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, alone));
+        var separate = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, alone).Add(static p => p.OsClipboardEnabled, false));
         Assert.False(pasting.Instance.Commands[DiagramCommands.Paste].IsEnabled);
 
         await copying.InvokeAsync(() => copying.Instance.SelectAsync(["a"]));
@@ -414,7 +415,7 @@ public sealed class CommandTests : BunitContext
     {
         var first = new DiagramClipboard();
         var second = new DiagramClipboard();
-        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(p => p.Clipboard, first));
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.OsClipboardEnabled, false).Add(p => p.Clipboard, first));
         var commands = cut.Instance.Commands;
         Assert.NotNull(Listeners(first));
 
@@ -745,6 +746,42 @@ public sealed class CommandTests : BunitContext
         view.Render(static parameters => parameters.Add(static p => p.RecentTypeCount, 3));
 
         Assert.Equal(["Note", "Recently used", "VPC", "Database", "Network"], PaletteRows(palette).Take(5));
+    }
+
+    [Fact]
+    public async Task RecentTypesAreShownByTheirNewNames()
+    {
+        var controller = JSInterop.SetupModule(MusselDiagramView.ModulePath).SetupModule("attach", static _ => true);
+        var changes = new List<IReadOnlyList<string>>();
+        var diagram = new Diagram(Schema with { Renames = ImmutableDictionary<string, string>.Empty.Add("host", "server").Add("net", "vpc") });
+        var view = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(static p => p.RecentTypes, ["host", "net", "server", "store"])
+            .Add(p => p.RecentTypesChanged, changes.Add));
+        var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
+
+        Assert.Equal(["Note", "Recently used", "Server", "VPC", "Network"], PaletteRows(palette).Take(5));
+        await view.WaitForAssertionAsync(() => Assert.Equal("[\"server\",\"vpc\",\"store\"]", ((JsonElement)controller.Invocations["setRecentTypes"][^1].Arguments[0]!).GetRawText()));
+
+        await view.InvokeAsync(() => diagram.Schema = Schema with { Renames = ImmutableDictionary<string, string>.Empty.Add("store", "database") });
+
+        await palette.WaitForAssertionAsync(() => Assert.Equal(["Note", "Recently used", "Server", "VPC", "Database", "Network"], PaletteRows(palette).Take(6)));
+        await view.WaitForAssertionAsync(() => Assert.Equal("[\"server\",\"vpc\",\"database\"]", ((JsonElement)controller.Invocations["setRecentTypes"][^1].Arguments[0]!).GetRawText()));
+        Assert.Empty(changes);
+
+        await view.InvokeAsync(() => view.Instance.CommitDropAsync("note", new DiagramRect(180, 300, 100, 50), null, null, null, view.Instance.ScriptVersion, 0));
+
+        Assert.Equal(["note", "server", "vpc", "database"], Assert.Single(changes));
+
+        await view.InvokeAsync(() => diagram.Schema = Schema with
+        {
+            GroupTypes = [new DiagramGroupType { Name = "subnet", DisplayName = "Subnet", Category = "network" }],
+            DefaultGroupType = "subnet",
+            Renames = ImmutableDictionary<string, string>.Empty.Add("vpc", "subnet")
+        });
+
+        await view.WaitForAssertionAsync(() => Assert.Equal("[\"note\",\"server\",\"subnet\",\"database\"]", ((JsonElement)controller.Invocations["setRecentTypes"][^1].Arguments[0]!).GetRawText()));
+        Assert.Single(changes);
     }
 
     [Fact]

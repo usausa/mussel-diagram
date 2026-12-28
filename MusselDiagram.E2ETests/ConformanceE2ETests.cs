@@ -422,7 +422,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ClickAsync(250, 300);
 
         await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
-        await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M274,'][d$='L330,190']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M250,276'][d$='L330,190']")).ToHaveCountAsync(1);
     }
 
     [Theory]

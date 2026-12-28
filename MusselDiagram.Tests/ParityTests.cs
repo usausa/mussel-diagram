@@ -163,14 +163,14 @@ public sealed class ParityTests
         }
 
         var searches = new JsonArray();
-        var boxTypes = Schema.NodeTypes.Cast<DiagramBoxType>().Concat(Schema.GroupTypes).ToList();
+        var entries = Schema.NodeTypes.Cast<DiagramBoxType>().Concat(Schema.GroupTypes).Select(static x => new PaletteEntry(x, null)).ToList();
         foreach (var query in new[] { "server", "SERVER", "ec2", "comp", "net zone", "web serv", "db", " ", "x", "οδοσ", "groß", "strasse", "k", "server\u0085", "\uFEFFserver" })
         {
             searches.Add(new JsonObject
             {
                 ["query"] = query,
-                ["names"] = new JsonArray([.. boxTypes.Select(static x => JsonValue.Create(x.Name))]),
-                ["expected"] = new JsonArray([.. TypeSearch.Search(boxTypes, query, index, null).Select(static x => JsonValue.Create(x.Name))])
+                ["names"] = new JsonArray([.. entries.Select(static x => JsonValue.Create(x.Type!.Name))]),
+                ["expected"] = new JsonArray([.. TypeSearch.Search(entries, query, index, null).Select(static x => JsonValue.Create(x.Type!.Name))])
             });
         }
 

@@ -49,6 +49,19 @@ internal static class Svg
         return new DiagramRect(12 - (width / 2), 12 - (height / 2), width, height);
     }
 
+    public static string Outline(IEnumerable<DiagramRect> boxes)
+    {
+        var all = boxes.ToList();
+        var left = all.Min(static x => x.X);
+        var top = all.Min(static x => x.Y);
+        var width = all.Max(static x => x.Right) - left;
+        var height = all.Max(static x => x.Bottom) - top;
+        var scale = 20 / Math.Max(1, Math.Max(width, height));
+        var x = 12 - (width * scale / 2);
+        var y = 12 - (height * scale / 2);
+        return String.Concat(all.Select(box => $"M{Number(x + ((box.X - left) * scale))},{Number(y + ((box.Y - top) * scale))}h{Number(Math.Max(1, box.Width * scale))}v{Number(Math.Max(1, box.Height * scale))}h{Number(-Math.Max(1, box.Width * scale))}z"));
+    }
+
     public static double PreviewRadius(double radius, DiagramSize size)
     {
         var box = PreviewBox(size);

@@ -81,6 +81,11 @@ internal sealed record HistoryStep(ImmutableArray<ElementChange> Elements, Immut
         }
     }
 
+    public HistoryStep Rename(ElementRenames renames) => this with
+    {
+        Elements = [.. Elements.Select(x => new ElementChange(x.Id, x.From is { } from ? renames.Rename(from) : null, x.To is { } to ? renames.Rename(to) : null))]
+    };
+
     public HashSet<string> Reshaped() => Elements
         .Where(static x => (x.From is not DiagramBox from) || (x.To is not DiagramBox to) || !SnapshotContent.SameShape(from, to))
         .Select(static x => x.Id)

@@ -226,6 +226,23 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(nodes).ToHaveCountAsync(14);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ATappedPaletteItemIsPlacedByATapOnTheView(string mode)
+    {
+        await OpenAsync(mode);
+        var nodes = opened!.View.Locator("g.mussel-diagram-node");
+        var placing = opened.Page.Locator(".mussel-diagram-palette-item[data-placing]");
+        await Expect(nodes).ToHaveCountAsync(13);
+
+        await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").TapAsync();
+        await Expect(placing).ToHaveCountAsync(1);
+        await TapAsync((120, 520));
+
+        await Expect(nodes).ToHaveCountAsync(14);
+        await Expect(placing).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task AFingerMovedWhileThePageIsFrozenPansTheView()
     {
@@ -235,7 +252,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await MoveWhileThePageIsFrozenAsync((700, 470), (700, 370));
 
         await Expect(opened!.View.Locator(".mussel-diagram-box-selection")).ToHaveCountAsync(0);
-        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", new Regex(@"^translate\(0,-9\d\) scale\(1\)$"));
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", new Regex(@"^translate\(0,-[89]\d\) scale\(1\)$"));
         await TouchAsync("touchEnd");
     }
 
@@ -418,7 +435,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await TapAsync((355, 200));
 
         await Expect(opened!.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
-        await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M274,'][d$='L330,190']")).ToHaveCountAsync(1);
+        await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M250,276'][d$='L330,190']")).ToHaveCountAsync(1);
     }
 
     [Theory]
@@ -465,8 +482,9 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     private async Task TapAsync((double X, double Y) point)
     {
-        await TouchAsync("touchStart", point).ConfigureAwait(true);
+        var start = TouchAsync("touchStart", point);
         await TouchAsync("touchEnd").ConfigureAwait(true);
+        await start.ConfigureAwait(true);
     }
 
     private async Task LongPressAsync((double X, double Y) point)

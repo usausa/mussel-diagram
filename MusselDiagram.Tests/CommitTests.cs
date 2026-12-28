@@ -214,6 +214,26 @@ public sealed class CommitTests : BunitContext
     }
 
     [Fact]
+    public async Task TheCommandsMatchTheSelectionWhenItIsReported()
+    {
+        var diagram = CreateDiagram();
+        var reported = new List<bool>();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var view = cut.Instance;
+        cut.Render(parameters => parameters.Add(p => p.SelectionChanged, _ => reported.Add(view.Commands[DiagramCommands.Copy].IsEnabled)));
+
+        await cut.InvokeAsync(() => view.OnSelectionChangedAsync(["a"]));
+        Assert.Equal([true], reported);
+
+        await cut.InvokeAsync(() => diagram.Delete(["a"]));
+        Assert.Equal([true, false], reported);
+
+        await cut.InvokeAsync(() => view.OnSelectionChangedAsync(["b"]));
+        cut.Render(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        Assert.Equal([true, false, true, false], reported);
+    }
+
+    [Fact]
     public async Task WhatTheLastCommitChangedDoesNotRejectTheNextOne()
     {
         var diagram = CreateDiagram();

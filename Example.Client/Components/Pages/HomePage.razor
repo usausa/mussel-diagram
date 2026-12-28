@@ -4,12 +4,18 @@
 
 <div class="diagram-page diagram-with-palette">
     <aside class="diagram-sidebar">
-        <MusselDiagramPalette View="view" />
+        <MusselDiagramPalette View="view" Items="items" />
         <MusselDiagramDragSource Type="star" Value="外部の項目" class="diagram-source">外部の項目</MusselDiagramDragSource>
     </aside>
     <div class="diagram-area">
-        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" @bind-SnapToElements="snapToElements" Zoom="zoom" />
-        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" GridMajorInterval="5" GridMajorLineWidth="2" BackgroundDragMode="@dragMode" Tool="@tool" SnapToElements="@snapToElements" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Moving="OnMoving" SelectionChanged="OnSelectionChanged" CommitMode="@(Wait ? DiagramCommitMode.Wait : DiagramCommitMode.Optimistic)">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" @bind-SnapToElements="snapToElements" @bind-ToolLocked="toolLocked" Zoom="zoom">
+            <MudIconButton Icon="@Icons.Material.Filled.BookmarkAdd" Size="Size.Small" Disabled="@(!CanRegister)" aria-label="パレットに登録" title="パレットに登録" data-action="register-item" OnClick="Register" />
+        </ViewToolbar>
+        @if (message is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" ShowCloseIcon="true" CloseIconClicked="@(() => message = null)" Class="mb-1">@message</MudAlert>
+        }
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" GridMajorInterval="5" GridMajorLineWidth="2" BackgroundDragMode="@dragMode" @bind-Tool="tool" ToolLocked="@toolLocked" ExternalDataReceived="ReceiveAsync" SnapToElements="@snapToElements" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Moving="OnMoving" SelectionChanged="OnSelectionChanged" CommitMode="@(Wait ? DiagramCommitMode.Wait : DiagramCommitMode.Optimistic)">
             <CardTemplate />
             <SelectionButtons />
         </MusselDiagramView>

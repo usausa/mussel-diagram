@@ -33,7 +33,32 @@ public sealed class PresetTests
         Assert.Equal("#00a4a6", subnetLook.Stroke);
         Assert.Equal(DiagramDash.Dotted, subnetLook.Dash);
 
-        Assert.Same(plain.Look, index.LookOf(plain));
+        var plainLook = index.LookOf(plain);
+        Assert.Equal("#000000", plainLook.Stroke);
+        Assert.Equal((DiagramShape.Rectangle, 0d, DiagramDash.Solid), (plainLook.Shape, plainLook.CornerRadius, plainLook.Dash));
         Assert.Equal("var(--app-line)", index.LookOf(arrow).Stroke);
+    }
+
+    [Fact]
+    public void ATypeTurnsTheValuesOfItsPresetBackToTheDefaults()
+    {
+        var shaped = new DiagramNodeType { Name = "shaped", Look = new DiagramLook { Preset = "ellipse" } };
+        var square = new DiagramNodeType { Name = "square", Look = new DiagramLook { Preset = "ellipse", Shape = DiagramShape.Rectangle, CornerRadius = 0, Dash = DiagramDash.Solid, Icon = string.Empty } };
+        var bare = new DiagramNodeType { Name = "bare", Look = new DiagramLook { Preset = "bare" } };
+        var index = SchemaIndex.For(new DiagramSchema
+        {
+            NodeTypes = [shaped, square, bare],
+            Presets =
+            [
+                new DiagramPreset { Name = "ellipse", Look = new DiagramLook { Shape = DiagramShape.Ellipse, CornerRadius = 8, Dash = DiagramDash.Dashed, Icon = "aws:vpc" } },
+                new DiagramPreset { Name = "bare", Look = new DiagramLook { Icon = string.Empty } }
+            ]
+        });
+
+        var shapedLook = index.LookOf(shaped);
+        Assert.Equal((DiagramShape.Ellipse, 8d, DiagramDash.Dashed, "aws:vpc"), (shapedLook.Shape, shapedLook.CornerRadius, shapedLook.Dash, shapedLook.Icon));
+        var squareLook = index.LookOf(square);
+        Assert.Equal((DiagramShape.Rectangle, 0d, DiagramDash.Solid, null), (squareLook.Shape, squareLook.CornerRadius, squareLook.Dash, squareLook.Icon));
+        Assert.Null(index.LookOf(bare).Icon);
     }
 }

@@ -1,5 +1,6 @@
 namespace MusselDiagram;
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 public sealed partial class StyleSheetTests
@@ -75,6 +76,20 @@ public sealed partial class StyleSheetTests
         Assert.Contains("cursor: default;", BodyOf(css, unconnectable), StringComparison.Ordinal);
         Assert.True(css.IndexOf(crosshair, StringComparison.Ordinal) > css.IndexOf(":where(.mussel-diagram-no-move .mussel-diagram-node", StringComparison.Ordinal));
         Assert.True(css.IndexOf(unconnectable, StringComparison.Ordinal) > css.IndexOf(crosshair, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ThePickerAndTheEditorLieOverTheCoverOfThePlaceTool()
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
+
+        var rules = Rule().Matches(css);
+        var raised = rules.Single(static x => x.Groups["selector"].Value.Contains(".mussel-diagram-placing > .mussel-diagram-picker", StringComparison.Ordinal));
+
+        Assert.Contains(".mussel-diagram-placing > .mussel-diagram-text-editor", raised.Groups["selector"].Value, StringComparison.Ordinal);
+        Assert.True(LayerOf(raised) > LayerOf(rules.First(static x => x.Groups["selector"].Value.Trim() == ".mussel-diagram-cursor")));
+
+        static int LayerOf(Match rule) => Int32.Parse(Layer().Match(rule.Groups["body"].Value).Groups[1].Value, CultureInfo.InvariantCulture);
     }
 
     [Fact]
@@ -247,6 +262,9 @@ public sealed partial class StyleSheetTests
 
     [GeneratedRegex(@"(?<name>--[a-z0-9-]+)\s*:\s*(?<value>[^;]+);")]
     private static partial Regex Variable();
+
+    [GeneratedRegex(@"z-index:\s*(\d+)")]
+    private static partial Regex Layer();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();

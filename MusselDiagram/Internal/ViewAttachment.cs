@@ -17,7 +17,7 @@ internal sealed class ViewAttachment(string identifier)
 
     private bool disposed;
 
-    public async Task AttachAsync(IJSRuntime runtime, Func<(ElementReference Element, ElementReference View)?> target)
+    public async Task AttachAsync(IJSRuntime runtime, Func<(ElementReference Element, ElementReference View)?> target, object? owner = null)
     {
         if (disposed || attaching || ((module is null) && importStarted) || IsCurrent(target()))
         {
@@ -37,7 +37,8 @@ internal sealed class ViewAttachment(string identifier)
                 await ScriptCalls.ReleaseAsync(previous, null).ConfigureAwait(true);
                 if (next is { } found)
                 {
-                    attached = await module.InvokeAsync<IJSObjectReference>(identifier, found.Element, found.View).ConfigureAwait(true);
+                    object[] args = owner is null ? [found.Element, found.View] : [found.Element, found.View, owner];
+                    attached = await module.InvokeAsync<IJSObjectReference>(identifier, args).ConfigureAwait(true);
                 }
             }
 
@@ -52,6 +53,22 @@ internal sealed class ViewAttachment(string identifier)
         finally
         {
             attaching = false;
+        }
+    }
+
+    public async Task InvokeAsync(string method, params object?[] args)
+    {
+        if (attached is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await attached.InvokeVoidAsync(method, args).ConfigureAwait(true);
+        }
+        catch (JSDisconnectedException)
+        {
         }
     }
 

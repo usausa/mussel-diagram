@@ -16,8 +16,6 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     private readonly string viewId = DiagramIds.Create()[..8];
 
-    private readonly DiagramTemplateSet templates = new();
-
     private readonly Queue<(string Identifier, object?[] Args)> pendingViews = new();
 
     private readonly List<TaskCompletionSource> scriptSyncs = [];
@@ -71,9 +69,6 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     public DiagramBackgroundDragMode BackgroundDragMode { get; set; }
 
     [Parameter]
-    public DiagramTool Tool { get; set; }
-
-    [Parameter]
     public double MinZoom { get; set; } = DefaultMinZoom;
 
     [Parameter]
@@ -110,6 +105,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     internal RenderContext RenderContext { get; private set; } = default!;
 
+    internal DiagramTemplateSet Templates { get; } = new();
+
     internal ElementReference Root { get; private set; }
 
     internal bool IsDisposed { get; private set; }
@@ -126,7 +123,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     private MusselDiagramOptions? RegisteredOptions => Services.GetService(typeof(MusselDiagramOptions)) as MusselDiagramOptions;
 
-    private string RootClass => AdditionalAttributes?.GetValueOrDefault("class") is { } extra ? $"mussel-diagram {extra}" : "mussel-diagram";
+    internal string RootClass => AdditionalAttributes?.GetValueOrDefault("class") is { } extra ? $"mussel-diagram {extra}" : "mussel-diagram";
 
     private RenderFragment Defs => builder =>
     {
@@ -227,7 +224,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     internal void SetTemplate(DiagramTemplate template)
     {
-        if (templates.Set(template))
+        if (Templates.Set(template))
         {
             OnTemplatesChanged();
         }
@@ -235,7 +232,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     internal void RemoveTemplate(DiagramTemplate template)
     {
-        if (templates.Remove(template))
+        if (Templates.Remove(template))
         {
             OnTemplatesChanged();
         }
@@ -287,6 +284,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         RefreshContext();
         RefreshOverlays();
         RefreshRecentTypes();
+        RefreshTool();
         WantIcons(null);
         if (replaced)
         {
@@ -318,8 +316,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
                 replacedDiagram = false;
                 schemaChanged = false;
                 pendingChanges.Clear();
-                var table = ScriptJson.ToElement(ScriptTables.Build(++ScriptVersion, Snapshot, Diagram.Index, templates));
-                var schema = ScriptJson.ToElement(ScriptTables.Schema(RenderContext, Options, templates));
+                var table = ScriptJson.ToElement(ScriptTables.Build(++ScriptVersion, Snapshot, Diagram.Index, Templates));
+                var schema = ScriptJson.ToElement(ScriptTables.Schema(RenderContext, Options, Templates));
                 controller = await module.InvokeAsync<IJSObjectReference>("attach", Root, self, attachOptions, table, schema).ConfigureAwait(true);
                 await SyncCommandsAsync(controller).ConfigureAwait(true);
                 if (IsDisposed)
@@ -375,7 +373,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             if (schemaChanged)
             {
                 schemaChanged = false;
-                await current.InvokeVoidAsync("setSchema", ScriptJson.ToElement(ScriptTables.Schema(RenderContext, Options, templates))).ConfigureAwait(true);
+                await current.InvokeVoidAsync("setSchema", ScriptJson.ToElement(ScriptTables.Schema(RenderContext, Options, Templates))).ConfigureAwait(true);
                 if (IsDisposed)
                 {
                     return;
@@ -572,7 +570,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         builder.SetKey(box.Id);
         builder.AddComponentParameter(1, nameof(DiagramBoxView.Box), box);
         builder.AddComponentParameter(2, nameof(DiagramBoxView.Context), RenderContext);
-        builder.AddComponentParameter(3, nameof(DiagramBoxView.Templates), templates);
+        builder.AddComponentParameter(3, nameof(DiagramBoxView.Templates), Templates);
         builder.AddComponentParameter(4, nameof(DiagramBoxView.Look), overlays.Looks.GetValueOrDefault(box.Id));
         builder.AddComponentParameter(5, nameof(DiagramBoxView.Collapse), ReadOnly ? null : CollapseButton.Of(Snapshot, Diagram.Index, Snapshot.TreesOf(Diagram.Index), box));
         builder.CloseComponent();
@@ -628,7 +626,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         if (SelectedIds.Count > 0)
         {
             SelectedIds = [];
-            _ = NotifyAsync(SelectionChanged, SelectedIds);
+            _ = NotifyAsync(RaiseSelectionChangedAsync);
             _ = RunViewAsync("select", Array.Empty<string>(), SelectionNumber);
         }
 
@@ -643,6 +641,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         _ = InvokeAsync(() =>
         {
             RefreshContext();
+            RefreshRecentTypes();
             WantIcons(null);
             StateHasChanged();
         });
@@ -671,7 +670,9 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             ? new ScriptSize(page.Width, page.Height)
             : null;
 
-    private ScriptOptions CreateOptions() => new()
+    private ScriptOptions CreateOptions() => CreateOptions(ShowPlacingItem());
+
+    private ScriptOptions CreateOptions(PaletteContent? placing) => new()
     {
         MinZoom = FiniteOr(MinZoom, DefaultMinZoom),
         MaxZoom = FiniteOr(MaxZoom, DefaultMaxZoom),
@@ -685,12 +686,17 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             DiagramBackgroundDragMode.None => "none",
             _ => "boxSelect"
         },
-        Tool = Tool switch
+        Tool = CurrentTool switch
         {
             DiagramTool.Pan => "pan",
             DiagramTool.Connect => "connect",
+            DiagramTool.Place => "place",
             _ => "select"
         },
+        PlacingType = placing is { Script: null } ? null : CurrentPlacingType,
+        PlacingItem = placing?.Script,
+        ToolLocked = ToolLocked,
+        ToolNumber = toolNumber,
         PanEnabled = PanEnabled,
         ZoomEnabled = ZoomEnabled,
         SelectionEnabled = SelectionEnabled,
@@ -713,6 +719,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         QuickAddSpacing = FiniteOr(QuickAddSpacing, DefaultQuickAddSpacing),
         LinkType = LinkType,
         DropEnabled = DropEnabled && !ReadOnly,
+        ExternalDrop = DropEnabled && !ReadOnly && ExternalDataReceived.HasDelegate,
+        ExternalPaste = !ReadOnly && ExternalDataReceived.HasDelegate,
         TextEditEnabled = TextEditEnabled && !ReadOnly,
         TooltipEnabled = TooltipEnabled,
         HostSearch = SearchNormalizer is not null,

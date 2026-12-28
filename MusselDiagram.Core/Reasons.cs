@@ -16,6 +16,7 @@ public enum DiagramReasonKind
     Changed,
     Canceled,
     TooLarge,
+    Clipboard,
     App
 }
 

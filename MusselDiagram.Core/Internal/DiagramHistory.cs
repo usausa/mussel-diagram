@@ -27,6 +27,20 @@ internal sealed class DiagramHistory(ContentSizes contents)
         recorded = false;
     }
 
+    public void Rename(ElementRenames renames)
+    {
+        RenameSteps(undo);
+        RenameSteps(redo);
+
+        void RenameSteps(List<HistoryStep> steps)
+        {
+            for (var i = 0; i < steps.Count; i++)
+            {
+                steps[i] = steps[i].Rename(renames);
+            }
+        }
+    }
+
     public void Add(DiagramSnapshot before, DiagramSnapshot after, ChangeSet changes, DiagramHistoryMode mode, SchemaIndex index)
     {
         switch (mode)

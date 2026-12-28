@@ -19,7 +19,8 @@ public static class JapaneseTexts
             [DiagramReasonKind.Nesting] = "ここには配置できません",
             [DiagramReasonKind.Changed] = "図が変更されました。再実行してください",
             [DiagramReasonKind.Canceled] = "変更はキャンセルされました",
-            [DiagramReasonKind.TooLarge] = "画像が大きすぎるため、ブラウザーで描画できません"
+            [DiagramReasonKind.TooLarge] = "画像が大きすぎるため、ブラウザーで描画できません",
+            [DiagramReasonKind.Clipboard] = "画像をコピーできませんでした"
         },
         Issues = new Dictionary<DiagramIssueKind, string>
         {
@@ -43,7 +44,8 @@ public static class JapaneseTexts
             [DiagramIssueKind.RejectedUrl] = "「{0}」で使用できない URL を無視しました: {1}",
             [DiagramIssueKind.UnreadableIcon] = "アイコン「{0}」を SVG として読み込めません",
             [DiagramIssueKind.ImageNotEmbedded] = "画像「{0}」を埋め込めませんでした",
-            [DiagramIssueKind.InvalidLook] = "使用できないスタイルの値を削除しました"
+            [DiagramIssueKind.InvalidLook] = "使用できないスタイルの値を削除しました",
+            [DiagramIssueKind.InvalidPermissions] = "不明な許可を無視しました: {0}"
         },
         Commands = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -53,6 +55,7 @@ public static class JapaneseTexts
             ["DeleteAndReconnect"] = "削除と再接続",
             ["Cut"] = "切り取り",
             ["Copy"] = "コピー",
+            ["CopyImage"] = "画像としてコピー",
             ["Paste"] = "貼り付け",
             ["PasteInPlace"] = "元の位置に貼り付け",
             ["Duplicate"] = "複製",

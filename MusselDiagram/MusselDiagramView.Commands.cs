@@ -85,7 +85,8 @@ public sealed partial class MusselDiagramView
         Register(DiagramCommands.DeleteAndReconnect, ["Ctrl+Delete"], c => Editable && ConnectEnabled && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds, false), c => DeleteAsync(c.SelectedIds, false, true));
         Register(DiagramCommands.Cut, ["Ctrl+X"], c => Editable && Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds) && Deletion.Any(Snapshot, Diagram.Index, c.SelectedIds, true), CutAsync);
         Register(DiagramCommands.Copy, ["Ctrl+C"], c => Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds), CopyAsync);
-        Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (CurrentClipboard.Content is not null), c => PasteAsync(false, c.Argument as DiagramPoint?));
+        Register(DiagramCommands.CopyImage, [], _ => OsClipboardEnabled && ((Snapshot.Nodes.Length > 0) || (Snapshot.Groups.Length > 0)), CopyImageAsync);
+        Register(DiagramCommands.Paste, ["Ctrl+V"], _ => Editable && (OsClipboardEnabled || (CurrentClipboard.Content is not null)), c => PasteAsync(false, c.Argument as DiagramPoint?));
         Register(DiagramCommands.PasteInPlace, ["Ctrl+Shift+V"], _ => Editable && (CurrentClipboard.Content is not null), _ => PasteAsync(true, null));
         Register(DiagramCommands.Duplicate, ["Ctrl+D"], c => Editable && Internal.Clipboard.CanCopy(Snapshot, c.SelectedIds), DuplicateAsync);
         Register(DiagramCommands.SelectAll, ["Ctrl+A"], _ => SelectionEnabled, _ => RunViewAsync("selectAll"), true);
@@ -148,7 +149,7 @@ public sealed partial class MusselDiagramView
     }
 
     private void Register(string name, string[] keys, Func<DiagramCommandContext, bool> canExecute, Func<DiagramCommandContext, Task> execute, bool local = false) =>
-        commands!.Register(new DiagramCommand { Name = name, DefaultName = CommandName, Keys = keys, CanExecute = c => (subscribed is not null) && canExecute(c), Execute = execute, Local = local });
+        commands!.Register(new DiagramCommand { Name = name, DefaultName = CommandName, Keys = keys, CanExecute = c => (subscribed is not null) && canExecute(c), Execute = execute, Local = local, Builtin = true });
 
     private string CommandName(string name) => Options.Command(name);
 
@@ -279,7 +280,7 @@ public sealed partial class MusselDiagramView
 
         Commands.Refresh();
         var map = JsonSerializer.Serialize(
-            Commands.All.Where(static x => (x.Keys.Count > 0) || String.Equals(x.Name, DiagramCommands.EditText, StringComparison.Ordinal)).Select(static x => new ScriptCommand { Name = x.Name, Keys = [.. x.Keys], Enabled = x.IsEnabled, Local = x.RunsLocally, AppCanExecute = x.HasAppCanExecute, Builtin = x.Local && (x.Replacement is null) }).ToList(),
+            Commands.All.Where(static x => (x.Keys.Count > 0) || String.Equals(x.Name, DiagramCommands.EditText, StringComparison.Ordinal)).Select(x => new ScriptCommand { Name = x.Name, Keys = [.. x.Keys], Enabled = x.IsEnabled, Local = x.RunsLocally, AppCanExecute = x.HasAppCanExecute, Builtin = x.Local && (x.Replacement is null), UsesPasteEvent = UsesClipboard(x) && (x.Name is DiagramCommands.Paste), WritesClipboard = UsesClipboard(x) && (x.Name is DiagramCommands.Copy or DiagramCommands.Cut) }).ToList(),
             ScriptJsonContext.Default.ListScriptCommand);
         try
         {
@@ -316,6 +317,8 @@ public sealed partial class MusselDiagramView
         {
         }
     }
+
+    private bool UsesClipboard(DiagramCommand command) => OsClipboardEnabled && command.Builtin && (command.Replacement is null);
 
     private async Task RefreshCommandsAsync()
     {

@@ -99,7 +99,8 @@ public enum DiagramIssueKind
     RejectedUrl,
     UnreadableIcon,
     ImageNotEmbedded,
-    InvalidLook
+    InvalidLook,
+    InvalidPermissions
 }
 
 public sealed record DiagramIssue(DiagramIssueSeverity Severity, DiagramIssueKind Kind, string? Message)

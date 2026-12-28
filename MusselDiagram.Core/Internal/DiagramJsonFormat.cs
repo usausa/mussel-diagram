@@ -10,7 +10,7 @@ internal static class DiagramJsonFormat
 
     public const int CurrentVersion = 1;
 
-    private static readonly (DiagramPermissions Flag, string Name)[] PermissionNames =
+    private static readonly (DiagramPermissions Value, string Name)[] PermissionNames =
     [
         (DiagramPermissions.Select, "select"),
         (DiagramPermissions.Move, "move"),
@@ -32,6 +32,9 @@ internal static class DiagramJsonFormat
 
     public static string ToJson(DiagramSnapshot snapshot, SchemaIndex index) =>
         JsonSerializer.Serialize(ToDocument(snapshot, index), DocumentInfo);
+
+    public static string ToJson(ImmutableArray<DiagramElement> elements, SchemaIndex index) =>
+        JsonSerializer.Serialize(ToElements(elements, index) with { Format = FormatName, Version = CurrentVersion }, DocumentInfo);
 
     public static DiagramJsonDocument Parse(Stream stream)
     {
@@ -83,6 +86,24 @@ internal static class DiagramJsonFormat
         return [.. elements.Select(x => reader.Convert(x, source))];
     }
 
+    public static object ConvertData(DiagramElement element, SchemaIndex source, JsonTypeInfo dataType)
+    {
+        var json = WriteData(element, source)!.Value;
+        return ReadData(json, dataType) ?? json;
+    }
+
+    private static object? ReadData(JsonElement json, JsonTypeInfo dataType)
+    {
+        try
+        {
+            return json.Deserialize(dataType);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     private static DiagramJsonDocument Check(DiagramJsonDocument? document)
     {
         if ((document is null) || !String.Equals(document.Format, FormatName, StringComparison.Ordinal))
@@ -102,6 +123,14 @@ internal static class DiagramJsonFormat
 
         return document;
     }
+
+    public static DiagramJsonDocument ToElements(ImmutableArray<DiagramElement> elements, SchemaIndex index) => new()
+    {
+        Groups = [.. elements.OfType<DiagramGroup>().Select(x => ToJson(x, index))],
+        Nodes = [.. elements.OfType<DiagramNode>().Select(x => ToJson(x, index))],
+        Links = [.. elements.OfType<DiagramLink>().Select(x => ToJson(x, index))],
+        SharedItems = [.. elements.OfType<DiagramSharedItem>().Select(x => ToJson(x, index))]
+    };
 
     private static DiagramJsonDocument ToDocument(DiagramSnapshot snapshot, SchemaIndex index) => new()
     {
@@ -360,28 +389,6 @@ internal static class DiagramJsonFormat
             }
         }
 
-        private static DiagramPermissions? ReadPermissions(IReadOnlyList<string>? names)
-        {
-            if (names is null)
-            {
-                return null;
-            }
-
-            var value = DiagramPermissions.None;
-            foreach (var name in names)
-            {
-                foreach (var (flag, text) in PermissionNames)
-                {
-                    if (String.Equals(name, text, StringComparison.OrdinalIgnoreCase))
-                    {
-                        value |= flag;
-                    }
-                }
-            }
-
-            return value;
-        }
-
         private static ImmutableArray<DiagramPoint> ReadRoute(IReadOnlyList<IReadOnlyList<double>>? route)
         {
             if (route is null)
@@ -590,7 +597,8 @@ internal static class DiagramJsonFormat
 
         private DiagramBox ReadBox(DiagramJsonBox json, string id, bool isGroup)
         {
-            var type = json.Type ?? string.Empty;
+            var name = json.Type ?? string.Empty;
+            var type = isGroup ? index.GroupTypeNameOf(name) : index.NodeTypeNameOf(name);
             var kind = isGroup && String.Equals(json.Kind, "overlay", StringComparison.OrdinalIgnoreCase) ? DiagramGroupKind.Overlay : DiagramGroupKind.Tree;
             DiagramBox box = isGroup
                 ? new DiagramGroup { Id = id, Type = type, Kind = kind, MemberIds = kind == DiagramGroupKind.Overlay ? [.. (json.Members ?? []).Where(static x => !String.IsNullOrEmpty(x))] : [] }
@@ -621,11 +629,11 @@ internal static class DiagramJsonFormat
                 Label = json.Label,
                 Texts = ReadTexts(json.Texts) ?? box.Texts,
                 LabelSizes = ReadLabelSizes(json.LabelSizes),
-                Icon = NullIfEmpty(json.Icon),
+                Icon = json.Icon is { } icon ? index.IconNameOf(icon) : null,
                 Look = ReadLook(json.Look, id),
                 Data = ReadData(json.Data, id, type, boxType),
                 Locked = json.Locked,
-                Permissions = ReadPermissions(json.Permissions),
+                Permissions = ReadPermissions(json.Permissions, id),
                 Collapsed = json.Collapsed
             };
             return (read is DiagramNode node) && (json.Attachment is { } attachment) ? node with { Attachment = ReadAttachment(attachment, id) } : read;
@@ -658,7 +666,7 @@ internal static class DiagramJsonFormat
                 return null;
             }
 
-            var type = json.Type ?? string.Empty;
+            var type = index.LinkTypeNameOf(json.Type ?? string.Empty);
             return new DiagramLink
             {
                 Id = id,
@@ -673,13 +681,47 @@ internal static class DiagramJsonFormat
                 Look = ReadLook(json.Look, id),
                 Data = ReadData(json.Data, id, type, index.FindLinkType(type)),
                 Locked = json.Locked,
-                Permissions = ReadPermissions(json.Permissions)
+                Permissions = ReadPermissions(json.Permissions, id)
             };
+        }
+
+        private DiagramPermissions? ReadPermissions(IReadOnlyList<string?>? names, string id)
+        {
+            if (names is null)
+            {
+                return null;
+            }
+
+            var value = DiagramPermissions.None;
+            var unknown = new List<string>();
+            foreach (var name in names)
+            {
+                if (name is null)
+                {
+                    continue;
+                }
+
+                if (LookValues.TryRead(name, PermissionNames, out var flag))
+                {
+                    value |= flag;
+                }
+                else
+                {
+                    unknown.Add(name);
+                }
+            }
+
+            if (unknown.Count > 0)
+            {
+                Report(DiagramIssueSeverity.Warning, DiagramIssueKind.InvalidPermissions, id, String.Join(", ", unknown));
+            }
+
+            return value;
         }
 
         private DiagramSharedItem ReadSharedItem(DiagramJsonSharedItem json, string id)
         {
-            var type = json.Type ?? string.Empty;
+            var type = index.SharedItemTypeNameOf(json.Type ?? string.Empty);
             return new DiagramSharedItem
             {
                 Id = id,
@@ -701,15 +743,13 @@ internal static class DiagramJsonFormat
                 return value;
             }
 
-            try
+            if (DiagramJsonFormat.ReadData(value, dataType) is { } data)
             {
-                return value.Deserialize(dataType);
+                return data;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                Report(DiagramIssueSeverity.Warning, DiagramIssueKind.UnreadableData, id, typeName);
-                return value;
-            }
+
+            Report(DiagramIssueSeverity.Warning, DiagramIssueKind.UnreadableData, id, typeName);
+            return value;
         }
 
         private void FixParents(List<DiagramBox> boxes, Dictionary<string, DiagramBox> byId)

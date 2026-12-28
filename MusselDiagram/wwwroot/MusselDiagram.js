@@ -2379,6 +2379,135 @@ export function typingState(command, asking, waiting) {
     return waiting || (command.appCanExecute && asking) ? 'wait' : 'start';
 }
 
+export function keepsTool(locked, keys, mac) {
+    return locked || (mac ? keys.meta : keys.ctrl);
+}
+
+export function currentTool(options, current, number) {
+    return options.toolNumber < number ? { ...options, tool: current.tool, placingType: current.placingType, placingItem: current.placingItem } : options;
+}
+
+export function itemType(item) {
+    return { name: null, item, w: item.w, h: item.h, group: true };
+}
+
+export function samePlacement(a, b) {
+    return (a === b) || (!!a?.item && !!b?.item && (JSON.stringify(a.item) === JSON.stringify(b.item)));
+}
+
+export function placementAnchor(type, bounds) {
+    return type.item ? { x: bounds.x - type.item.x, y: bounds.y - type.item.y } : gridAnchor(bounds, !type.group);
+}
+
+export function canNestAll(schema, type, parent) {
+    return (type.item?.types ?? [type.name]).every((name) => canNest(schema, name, parent));
+}
+
+export function isFull(schema, type, countOf) {
+    return Object.entries(type.item?.counts ?? { [type.name]: 1 }).some(([name, count]) => {
+        const max = schema.types.get(name)?.max ?? null;
+        return (max !== null) && (countOf(name) + count > max);
+    });
+}
+
+const EXTERNAL_URL_LENGTH = 8192;
+
+export function externalKinds(types) {
+    const list = Array.from(types ?? []);
+    return { files: list.includes('Files'), url: list.includes('text/uri-list'), text: list.includes('text/plain') };
+}
+
+export function externalUrl(list) {
+    const url = (list ?? '').split(/\r?\n/).map((line) => line.trim()).find((line) => (line !== '') && !line.startsWith('#')) ?? null;
+    return url && (url.length <= EXTERNAL_URL_LENGTH) ? url : null;
+}
+
+export function addressOf(text) {
+    const address = (text ?? '').trim();
+    return /^https?:\/\/\S+$/i.test(address) && (address.length <= EXTERNAL_URL_LENGTH) ? address : null;
+}
+
+export function externalContent(data) {
+    const items = Array.from(data.items ?? []);
+    const files = items.length > 0
+        ? items.filter((item) => !item.webkitGetAsEntry?.()?.isDirectory).map((item) => item.getAsFile()).filter(Boolean)
+        : Array.from(data.files ?? []);
+    const text = data.getData('text/plain') || null;
+    return { files, text, url: externalUrl(data.getData('text/uri-list')) ?? addressOf(text) };
+}
+
+export async function clipboardContent(items) {
+    const files = [];
+    const texts = new Map();
+    for (const item of items) {
+        for (const type of item.types) {
+            if (type.startsWith('image/')) {
+                files.push(new File([await item.getType(type)], `image.${type.slice(6).split('+')[0]}`, { type }));
+            } else if (((type === 'text/plain') || (type === 'text/html')) && !texts.has(type)) {
+                texts.set(type, await (await item.getType(type)).text());
+            }
+        }
+    }
+    const text = texts.get('text/plain') || null;
+    return { files, text, url: addressOf(text), html: texts.get('text/html') ?? '' };
+}
+
+export function copiedElements(html) {
+    if (!html?.includes('data-mussel-diagram')) {
+        return null;
+    }
+    const copied = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-mussel-diagram]');
+    const json = copied?.getAttribute('data-mussel-diagram');
+    return json ? { json, id: copied.getAttribute('data-mussel-copy') ?? '' } : null;
+}
+
+export function openClipboardWrite(types) {
+    if (!navigator.clipboard?.write || (typeof ClipboardItem === 'undefined')) {
+        return null;
+    }
+    const write = {};
+    const ready = new Promise((resolve, reject) => {
+        write.resolve = resolve;
+        write.reject = () => reject(new Error('Nothing to copy'));
+    });
+    ready.catch(() => { });
+    try {
+        const parts = types.map((type) => [type, ready.then((content) => new Blob([content[type]], { type }))]);
+        write.done = navigator.clipboard.write([new ClipboardItem(Object.fromEntries(parts))]).then(() => true, () => false);
+    } catch {
+        write.done = Promise.resolve(false);
+    }
+    return write;
+}
+
+export function dropEffectOf(allowed) {
+    if (/^(copy|all|uninitialized)/.test(allowed)) {
+        return 'copy';
+    }
+    return /^link/.test(allowed) ? 'link' : 'move';
+}
+
+const PREVIEW_DELAY = 400;
+const PREVIEW_NEXT_DELAY = 100;
+const PREVIEW_MAX_WIDTH = 280;
+const PREVIEW_MAX_HEIGHT = 200;
+const PREVIEW_MARGIN = 8;
+const PREVIEW_GAP = 8;
+
+export function previewSize(content) {
+    const width = content.width + (2 * PREVIEW_MARGIN);
+    const height = content.height + (2 * PREVIEW_MARGIN);
+    const scale = Math.min(1, PREVIEW_MAX_WIDTH / width, PREVIEW_MAX_HEIGHT / height);
+    return { viewBox: [content.x - PREVIEW_MARGIN, content.y - PREVIEW_MARGIN, width, height], width: width * scale, height: height * scale };
+}
+
+export function previewPosition(palette, row, size, width, height) {
+    const right = palette.right + PREVIEW_GAP;
+    const left = right + size.width <= width ? right : palette.left - PREVIEW_GAP - size.width;
+    const top = row.top + ((row.height - size.height) / 2);
+    return { left: Math.max(0, Math.min(left, width - size.width)), top: Math.max(0, Math.min(top, height - size.height)) };
+}
+
 export function revealShift(view, width, height, rect, margin, center) {
     const axis = (offset, size, start, length) => {
         const low = (start * view.zoom) + offset;
@@ -4246,6 +4375,10 @@ export class DiagramController {
         this.press = null;
         this.drag = null;
         this.linking = null;
+        this.placing = null;
+        this.placed = false;
+        this.placedBefore = false;
+        this.toolNumber = options.toolNumber ?? 0;
         this.nudge = null;
         this.hover = null;
         this.picker = null;
@@ -4284,6 +4417,11 @@ export class DiagramController {
         this.editor = null;
         this.external = null;
         this.externalFrame = 0;
+        this.received = new Map();
+        this.receivedNumber = 0;
+        this.pasted = null;
+        this.copyWrite = null;
+        this.copies = 0;
         this.paletteTypes = null;
         this.recentTypes = [];
         this.selectWhenAdded = null;
@@ -4319,6 +4457,11 @@ export class DiagramController {
             this.pointerInput = false;
             this.showRing();
         }, true);
+        this.listen(window, 'keydown', (e) => {
+            if ((e.key === 'Escape') && this.placing && !e.defaultPrevented && !root.contains(e.target)) {
+                this.setTool('select');
+            }
+        });
         this.listen(window, 'scroll', () => this.followScroll(), { capture: true, passive: true });
         this.listen(root, 'wheel', (e) => this.onWheel(e), { passive: false });
         this.listen(root, 'pointerdown', (e) => this.onPointerDown(e));
@@ -4335,6 +4478,7 @@ export class DiagramController {
                 this.lastPointer = null;
                 this.clearHover();
                 this.aimLinking(e);
+                this.aimPlacing(e, false);
             }
         });
         this.listen(root, 'keydown', (e) => this.onKeyDown(e));
@@ -4352,6 +4496,15 @@ export class DiagramController {
         });
         this.listen(root, 'dblclick', (e) => this.onDoubleClick(e));
         this.listen(root, 'contextmenu', (e) => this.onContextMenu(e));
+        this.listen(document, 'paste', (e) => this.onPaste(e));
+        this.listen(window, 'dragenter', (e) => this.onDragOver(e));
+        this.listen(window, 'dragover', (e) => this.onDragOver(e));
+        this.listen(window, 'dragleave', (e) => {
+            if (!root.contains(e.relatedTarget)) {
+                this.setReceiving(false);
+            }
+        });
+        this.listen(window, 'drop', (e) => this.onDrop(e));
         this.versionObserver = new MutationObserver(() => {
             this.settlePending();
             if (this.nudge?.live) {
@@ -4370,6 +4523,7 @@ export class DiagramController {
         this.resizeObserver.observe(root);
         this.connectBar();
         this.applyView();
+        this.applyTool();
         this.notifyViewport();
         controllers.set(root, this);
         this.labels.flushFits();
@@ -4434,7 +4588,7 @@ export class DiagramController {
             this.labels.writeAll(true);
         }
         const bounds = this.options.panBounds;
-        this.options = options;
+        this.options = currentTool(options, this.options, this.toolNumber);
         this.connectBar();
         this.syncSink();
         this.applyDetail();
@@ -4457,6 +4611,7 @@ export class DiagramController {
         if (!this.connectTool()) {
             this.endLinking();
         }
+        this.applyTool();
         this.refreshDrag();
         this.applyOptionClasses();
         this.gridKey = '';
@@ -4481,6 +4636,129 @@ export class DiagramController {
 
     connectTool() {
         return this.options.tool === 'connect';
+    }
+
+    placeType() {
+        const { tool, placingType, placingItem, dropEnabled } = this.options;
+        if ((tool !== 'place') || !dropEnabled) {
+            return null;
+        }
+        if (placingItem) {
+            return itemType(placingItem);
+        }
+        const type = this.schema.types.get(placingType);
+        return type && !type.overlay ? type : null;
+    }
+
+    applyTool() {
+        const type = this.placeType();
+        const placed = this.placing?.type ?? null;
+        if (samePlacement(type, placed)) {
+            return;
+        }
+        if (type?.item && (type.item.id === placed?.item?.id)) {
+            this.placing.type = type;
+            this.requestFrame();
+        } else {
+            this.endPlacing();
+            if (type) {
+                this.startPlacing(type);
+            }
+        }
+    }
+
+    setTool(tool, placingType = this.options.placingType, placingItem = this.options.placingItem ?? null) {
+        this.toolNumber++;
+        this.options = { ...this.options, tool, placingType, placingItem };
+        this.applyTool();
+        if (this.dotnet) {
+            this.track(this.answered(this.dotnet.invokeMethodAsync('OnToolChangedAsync', tool === 'place', placingType, placingItem?.id ?? null, this.toolNumber)).catch(() => { }));
+        }
+    }
+
+    pickPlacing(typeName, item = null) {
+        const type = item ? itemType(item) : this.schema.types.get(typeName);
+        if (this.placing && samePlacement(this.placing.type, type)) {
+            this.setTool('select');
+        } else if (type && this.options.dropEnabled) {
+            this.setTool('place', typeName, item);
+        }
+        this.focusRoot();
+    }
+
+    startPlacing(type) {
+        this.finishEdit(true);
+        this.closePicker();
+        this.endLinking();
+        this.clearHover();
+        this.placing = this.newPlacement({ touch: false }, type, null);
+        this.watchDrawn(this.placing);
+        this.root.classList.add('mussel-diagram-placing');
+        this.placeSelectionBar();
+    }
+
+    aimPlacing(event, inside = true) {
+        const placing = this.placing;
+        if (!placing || this.external) {
+            return;
+        }
+        placing.client = { x: event.clientX, y: event.clientY };
+        placing.alt = event.altKey;
+        placing.inside = inside;
+        this.requestFrame();
+    }
+
+    renderPlacing() {
+        const placing = this.placing;
+        if (!placing || this.external) {
+            return;
+        }
+        if (placing.inside && !this.waiting) {
+            const { left, top } = this.root.getBoundingClientRect();
+            placing.point = { x: placing.client.x - left, y: placing.client.y - top };
+            this.updateExternal(placing);
+        } else if (placing.bounds) {
+            this.clearExternalMarks(placing);
+        }
+    }
+
+    place(event, press) {
+        const placing = this.placing;
+        if (!placing || this.waiting || this.external) {
+            return;
+        }
+        const point = this.point(event);
+        if ((point.x < 0) || (point.y < 0) || (point.x > this.size.width) || (point.y > this.size.height)) {
+            return;
+        }
+        placing.client = { x: event.clientX, y: event.clientY };
+        placing.alt = event.altKey;
+        placing.point = point;
+        placing.inside = true;
+        placing.lines = null;
+        placing.startVersion = this.table.version;
+        this.updateExternal(placing);
+        const drop = { ...placing };
+        this.clearExternalMarks(placing);
+        placing.inside = !press.touch;
+        if (this.commitExternal(drop)) {
+            this.placed = true;
+            if (!keepsTool(this.options.toolLocked, press.keys, this.mac)) {
+                this.setTool('select');
+            }
+        }
+    }
+
+    endPlacing() {
+        const placing = this.placing;
+        if (!placing) {
+            return;
+        }
+        this.placing = null;
+        placing.watcher.disconnect();
+        this.clearExternalMarks(placing);
+        this.root.classList.remove('mussel-diagram-placing');
+        this.placeSelectionBar();
     }
 
     applyDetail() {
@@ -4512,6 +4790,9 @@ export class DiagramController {
         };
         this.wantedIcons = new Set();
         this.findEdges();
+        if (this.sink) {
+            this.applyTool();
+        }
         this.refreshDrag();
         this.refreshMinimaps();
         this.labels?.checkAll();
@@ -4703,6 +4984,7 @@ export class DiagramController {
         if (this.drag || this.linking) {
             this.requestFrame();
         }
+        this.refreshPlacing();
     }
 
     updateGrid() {
@@ -4846,7 +5128,7 @@ export class DiagramController {
         const delta = wheelDelta(event, this.size.height);
         if (action === 'zoom') {
             this.zoomBy(Math.exp(-delta.y * WHEEL_ZOOM_RATE), this.point(event));
-            if (this.drag || this.press || this.pan || this.external || this.linking) {
+            if (this.drag || this.press || this.pan || this.external || this.linking || this.placing) {
                 this.foldGesture(false);
             }
         } else {
@@ -5011,9 +5293,11 @@ export class DiagramController {
             }
         }
         const pressed = event.target === this.cover ? this.underCover(event) : event.target;
-        if (pressed?.closest?.(NO_DRAG_SELECTOR)) {
+        if (!this.placing && pressed?.closest?.(NO_DRAG_SELECTOR)) {
             return;
         }
+        this.placedBefore = this.placed;
+        this.placed = false;
         const panButton = (event.button === 1) || ((event.button === 0) && this.spaceDown);
         if (panButton) {
             if (this.options.panEnabled) {
@@ -5034,7 +5318,7 @@ export class DiagramController {
         const point = this.point(event);
         this.press = {
             pointerId: event.pointerId,
-            hit: this.pressTarget(event),
+            hit: this.placing ? { kind: 'place' } : this.pressTarget(event),
             x: event.clientX,
             y: event.clientY,
             point,
@@ -5056,6 +5340,7 @@ export class DiagramController {
         this.lastPointer = this.point(event);
         if (event.pointerType !== 'touch') {
             this.aimLinking(event);
+            this.aimPlacing(event);
         }
         if (this.touches.has(event.pointerId)) {
             this.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -5084,6 +5369,13 @@ export class DiagramController {
             }
             clearTimeout(press.timer);
             if (press.consumed) {
+                return;
+            }
+            if (press.hit.kind === 'place') {
+                if (press.touch) {
+                    this.press = null;
+                    this.startPan(event);
+                }
                 return;
             }
             if (this.panTool()) {
@@ -5144,6 +5436,10 @@ export class DiagramController {
             this.finishDrag();
         } else if (!press.consumed) {
             this.focusPressed(press);
+            if (press.hit.kind === 'place') {
+                this.place(event, press);
+                return;
+            }
             if (press.long && (press.hit.kind === 'background') && this.options.contextMenu && this.dotnet) {
                 if (this.options.selectionEnabled) {
                     this.setSelection([]);
@@ -5468,7 +5764,7 @@ export class DiagramController {
             return;
         }
         const ready = (bar.width > 0) && (bar.height > 0) && (Number(bar.element.getAttribute('data-selection')) >= this.selectionMark);
-        const idle = !this.drag && !this.linking && !this.nudge && !this.editor && !this.picker && !this.external;
+        const idle = !this.drag && !this.linking && !this.nudge && !this.editor && !this.picker && !this.external && !this.placing;
         const bounds = ready && idle && (this.selection.size > 0) ? this.selectionBounds() : null;
         const rect = bounds ? screenRect(bounds, this.view, this.gesture) : null;
         const shown = Boolean(rect) && (clipRect(rect, this.size) !== null);
@@ -5877,7 +6173,7 @@ export class DiagramController {
     }
 
     updateHover(event) {
-        if (!this.options.connectEnabled || this.waiting || this.linking || this.panTool()) {
+        if (!this.options.connectEnabled || this.waiting || this.linking || this.placing || this.panTool()) {
             this.clearHover();
             return;
         }
@@ -5984,8 +6280,12 @@ export class DiagramController {
     followDrawn(state) {
         if (state === this.external) {
             if (state.inside) {
-                this.updateExternal();
+                this.updateExternal(state);
             }
+            return;
+        }
+        if (state === this.placing) {
+            this.requestFrame();
             return;
         }
         if (state.links) {
@@ -6058,6 +6358,7 @@ export class DiagramController {
         const drag = this.drag;
         if (!drag) {
             this.renderLinking();
+            this.renderPlacing();
             return;
         }
         const speed = this.aimPan(drag.aims, drag.point, drag.threshold);
@@ -7451,6 +7752,14 @@ export class DiagramController {
             drag.area = null;
             this.requestFrame();
         }
+        this.refreshPlacing();
+    }
+
+    refreshPlacing() {
+        if (this.placing) {
+            this.placing.lines = null;
+            this.requestFrame();
+        }
     }
 
     renderLinking() {
@@ -7541,9 +7850,7 @@ export class DiagramController {
     clearConnection() {
         this.layers.preview.replaceChildren();
         this.clearMarks();
-        if (this.reason?.timer === 0) {
-            this.hideReason();
-        }
+        this.hideStickyReason();
     }
 
     concealPorts(drag) {
@@ -8381,6 +8688,12 @@ export class DiagramController {
         this.reason = null;
     }
 
+    hideStickyReason() {
+        if (this.reason?.timer === 0) {
+            this.hideReason();
+        }
+    }
+
     setSpace(down) {
         this.spaceDown = down;
         this.root.classList.toggle('mussel-diagram-space', down);
@@ -8424,9 +8737,14 @@ export class DiagramController {
                 }
             } else if (this.leavesAtEnd(command)) {
                 this.setSelection([]);
+            } else if (command.usesPasteEvent && command.enabled && (commandKey(key) === commandKey('Ctrl+V'))) {
+                return;
             } else if (command.enabled || (this.busy() && !command.local)) {
                 event.preventDefault();
                 this.runCommand(command);
+                return;
+            } else if (commandKey(key) === commandKey('Ctrl+Shift+V')) {
+                event.preventDefault();
                 return;
             }
         }
@@ -8471,7 +8789,9 @@ export class DiagramController {
             } else if (this.pan) {
                 this.endPan();
             } else if (!event.defaultPrevented) {
-                if (this.linking) {
+                if (this.placing) {
+                    this.setTool('select');
+                } else if (this.linking) {
                     this.endLinking();
                 } else if (this.options.selectionEnabled) {
                     this.setSelection([]);
@@ -8571,7 +8891,7 @@ export class DiagramController {
         return Boolean(key) && this.historyKey(key) && (this.selection.size > 0) && (!this.mac || this.isSurface(event.target) || !isTextField(event.target));
     }
 
-    runCommand(command, entry = null) {
+    runCommand(command, entry = null, pasted = null) {
         if (command.local) {
             switch (command.name) {
                 case 'SelectAll':
@@ -8603,6 +8923,8 @@ export class DiagramController {
         const sends = this.selectionSends;
         const pointer = this.pointerInView();
         const at = pointer ? this.toWorld(pointer) : null;
+        const write = command.writesClipboard ? openClipboardWrite(['text/html', 'text/plain']) : null;
+        this.copies += command.writesClipboard ? 1 : 0;
         const run = this.commandChain.then(async () => {
             await this.whenIdle();
             if (entry && (entry.version === null)) {
@@ -8611,6 +8933,8 @@ export class DiagramController {
             if (this.dotnet && ((this.selectionsInFlight.size > 0) || this.commandFor(command.name)?.enabled)) {
                 const replaced = changedSelection(this.currentSelection(), new Set(selection)) !== null;
                 this.selectionNumber++;
+                this.pasted = pasted;
+                this.copyWrite = write;
                 await this.answered(this.dotnet.invokeMethodAsync('ExecuteCommandAsync', command.name, this.selectionArgument(selection), this.selectionNumber, at?.x ?? null, at?.y ?? null));
                 const current = (this.selectionSends === sends) && !replaced ? null : this.selectionArgument();
                 if (current) {
@@ -8619,6 +8943,11 @@ export class DiagramController {
             }
         }).catch(() => {
             this.sentSelection = null;
+        }).finally(() => {
+            this.pasted = null;
+            this.copyWrite = null;
+            this.copies -= command.writesClipboard ? 1 : 0;
+            write?.reject();
         });
         this.commandChain = run;
         this.track(run, this.commandsInFlight);
@@ -9021,7 +9350,7 @@ export class DiagramController {
 
     onDoubleClick(event) {
         const under = document.elementFromPoint(event.clientX, event.clientY) ?? event.target;
-        if (this.drag || this.editor || this.picker || under.closest?.(NO_DRAG_SELECTOR) || this.bar?.element.contains(under)) {
+        if (this.placing || this.placed || this.placedBefore || this.drag || this.editor || this.picker || under.closest?.(NO_DRAG_SELECTOR) || this.bar?.element.contains(under)) {
             return;
         }
         const hit = this.pressTarget({ target: under, clientX: event.clientX, clientY: event.clientY });
@@ -9462,8 +9791,153 @@ export class DiagramController {
         }
     }
 
+    takesData(event) {
+        const target = event.target;
+        if (event.defaultPrevented || !this.root.contains(target)) {
+            return false;
+        }
+        const kinds = externalKinds(event.dataTransfer?.types);
+        const field = this.isSurface(target) ? null : target.closest?.(TEXT_SELECTOR);
+        if (field && (!kinds.files || (field.type === 'file'))) {
+            return false;
+        }
+        return kinds.files || kinds.url || (kinds.text && this.options.externalDrop);
+    }
+
+    onDragOver(event) {
+        const takes = this.takesData(event);
+        if (takes) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = this.options.externalDrop ? dropEffectOf(event.dataTransfer.effectAllowed) : 'none';
+        }
+        this.setReceiving(takes && this.options.externalDrop);
+    }
+
+    setReceiving(receiving) {
+        this.root.classList.toggle('mussel-diagram-receiving', receiving);
+    }
+
+    onDrop(event) {
+        this.setReceiving(false);
+        if (!this.takesData(event)) {
+            return;
+        }
+        event.preventDefault();
+        if (!this.options.externalDrop) {
+            return;
+        }
+        const content = externalContent(event.dataTransfer);
+        const hit = this.targetAt(this.point(event));
+        this.finishEdit(true);
+        this.closePicker();
+        this.pointerInput = true;
+        this.focusRoot();
+        this.sendExternal(content, false, this.point(event), hit);
+    }
+
+    onPaste(event) {
+        const command = this.commandMap.get(commandKey('Ctrl+V'));
+        const target = this.root.contains(event.target) ? event.target : document.activeElement;
+        if (event.defaultPrevented || !this.root.contains(target) || !command?.usesPasteEvent || !command.enabled || this.picker?.element.contains(target) || this.bar?.element.contains(target) || (!this.isSurface(target) && target?.closest?.(TEXT_SELECTOR))) {
+            return;
+        }
+        event.preventDefault();
+        if (this.drag || this.pan || this.pinch || this.external || this.waiting) {
+            return;
+        }
+        this.runCommand(command, null, this.copies > 0 ? { copying: true } : { ...externalContent(event.clipboardData), html: event.clipboardData.getData('text/html') });
+    }
+
+    async takePaste(x, y) {
+        let content = this.pasted;
+        this.pasted = null;
+        if (content?.copying) {
+            return null;
+        }
+        if (!content) {
+            try {
+                content = await clipboardContent(await navigator.clipboard.read());
+            } catch {
+                return null;
+            }
+        }
+        const copied = copiedElements(content.html);
+        if (copied) {
+            const number = ++this.receivedNumber;
+            this.received.set(number, copied);
+            return [String(number), copied.id];
+        }
+        if (this.options.externalPaste) {
+            this.foldGesture();
+            const point = x === null ? this.centerPoint() : { x: (x * this.view.zoom) + this.view.x, y: (y * this.view.zoom) + this.view.y };
+            this.sendExternal(content, true, point, this.targetAt(point));
+        }
+        return [];
+    }
+
+    targetAt(point) {
+        const rect = this.root.getBoundingClientRect();
+        const clientX = point.x + rect.left;
+        const clientY = point.y + rect.top;
+        const target = this.underCover({ clientX, clientY });
+        return target && this.root.contains(target) ? this.pressTarget({ target, clientX, clientY }) : { kind: 'background' };
+    }
+
+    writeClipboard(html, text) {
+        const write = this.copyWrite ?? openClipboardWrite(['text/html', 'text/plain']);
+        this.copyWrite = null;
+        write?.resolve({ 'text/html': html, 'text/plain': text });
+        return write?.done ?? false;
+    }
+
+    copyExport(number) {
+        const image = this.takeExport(number);
+        const write = openClipboardWrite(['image/png']);
+        write?.resolve({ 'image/png': image });
+        return write?.done ?? false;
+    }
+
+    sendExternal(content, paste, point, hit) {
+        const { files, text, url } = content;
+        if (!this.dotnet || ((files.length === 0) && !text && !url)) {
+            return;
+        }
+        this.foldGesture();
+        const world = this.toWorld(point);
+        const group = this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && !box.folded);
+        const number = ++this.receivedNumber;
+        this.received.set(number, content);
+        this.dotnet.invokeMethodAsync(
+            'OnExternalDataAsync',
+            number,
+            paste,
+            files.map((file) => file.name),
+            files.map((file) => file.size),
+            files.map((file) => file.type),
+            files.map((file) => file.lastModified),
+            Boolean(text),
+            url,
+            world.x,
+            world.y,
+            hit.kind === 'background' ? null : hit.id,
+            group?.id ?? null
+        ).catch(() => { }).then(() => this.received.delete(number));
+    }
+
+    readExternal(number, index) {
+        const content = this.received.get(number);
+        if (!content) {
+            throw new Error('The data can be read only until the handler completes.');
+        }
+        return index === null ? new Blob([content.json ?? content.text]) : content.files[index];
+    }
+
+    releaseExternal(number) {
+        return this.received.delete(number);
+    }
+
     enterExternal(carry) {
-        const type = this.schema.types.get(carry.typeName);
+        const type = carry.item ? itemType(carry.item) : this.schema.types.get(carry.typeName);
         if (!this.options.dropEnabled || this.waiting || this.drag || this.external || !type || type.overlay) {
             return false;
         }
@@ -9473,14 +9947,23 @@ export class DiagramController {
         }
         this.closePicker();
         this.endLinking();
-        if (type.icon) {
-            this.wantIcons([type.icon]);
+        this.hideReason();
+        if (this.placing) {
+            this.placing.inside = false;
+            this.clearExternalMarks(this.placing);
         }
-        this.external = { carry, type, value: carry.value ?? null, startVersion: this.table.version, lines: this.snapLines(new Set()), inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, aims: panAims() };
+        this.external = this.newPlacement(carry, type, carry.value ?? null);
         this.watchDrawn(this.external);
         this.root.classList.add('mussel-diagram-dropping');
         this.placeSelectionBar();
         return true;
+    }
+
+    newPlacement(carry, type, value) {
+        if (type.icon) {
+            this.wantIcons([type.icon]);
+        }
+        return { carry, type, value, startVersion: this.table.version, lines: null, inside: false, point: null, client: null, alt: false, bounds: null, parent: undefined, allowed: false, split: null, snappedX: false, snappedY: false, aims: panAims() };
     }
 
     moveExternal(event) {
@@ -9496,10 +9979,10 @@ export class DiagramController {
         external.point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
         if (!external.inside) {
             external.aims = panAims();
-            this.clearExternalMarks();
+            this.clearExternalMarks(external);
             return false;
         }
-        this.updateExternal();
+        this.updateExternal(external);
         if (!this.externalFrame) {
             this.externalFrame = requestAnimationFrame(() => this.externalTick());
         }
@@ -9517,18 +10000,18 @@ export class DiagramController {
             this.view = { ...this.view, x: this.view.x - speed.x, y: this.view.y - speed.y };
             this.applyView();
             this.scheduleSettle();
-            this.updateExternal();
+            this.updateExternal(external);
             this.externalFrame = requestAnimationFrame(() => this.externalTick());
         }
     }
 
-    updateExternal() {
-        const external = this.external;
+    updateExternal(external) {
         const type = external.type;
+        external.lines ??= this.snapLines(new Set());
         const world = this.toWorld(external.point);
         let x = world.x - (type.w / 2);
         let y = world.y - (type.h / 2);
-        const anchor = gridAnchor({ x, y, w: type.w, h: type.h }, !type.group);
+        const anchor = placementAnchor(type, { x, y, w: type.w, h: type.h });
         const snapX = this.snapAxisOrGrid(external.lines.x, [x, x + (type.w / 2), x + type.w], anchor.x, external.alt);
         const snapY = this.snapAxisOrGrid(external.lines.y, [y, y + (type.h / 2), y + type.h], anchor.y, external.alt);
         x += snapX.delta;
@@ -9541,14 +10024,14 @@ export class DiagramController {
         external.snappedX = !external.attach && (snapX.line !== null);
         external.snappedY = !external.attach && (snapY.line !== null);
         external.bounds = { x, y, w: type.w, h: type.h };
-        const group = external.attach ? this.table.boxes.get(external.attach.group) : this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && canNest(this.schema, type.name, box));
-        const parent = group ? group.id : (canNest(this.schema, type.name, null) ? null : undefined);
-        const full = ((type.max ?? null) !== null) && (this.table.countOfType(type.name) >= type.max);
+        const group = external.attach ? this.table.boxes.get(external.attach.group) : this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && canNestAll(this.schema, type, box));
+        const parent = group ? group.id : (canNestAll(this.schema, type, null) ? null : undefined);
+        const full = isFull(this.schema, type, (name) => this.table.countOfType(name));
         external.parent = parent;
         external.allowed = !full && (parent !== undefined);
         external.reason = external.allowed ? null : (full ? 'count' : 'nesting');
         this.clearMarks();
-        this.hideReason();
+        this.hideStickyReason();
         if (parent) {
             this.mark(this.element(parent), 'data-drop-target');
         }
@@ -9582,27 +10065,29 @@ export class DiagramController {
         this.layers.preview.replaceChildren(group);
     }
 
-    clearExternalMarks() {
+    clearExternalMarks(external) {
         this.clearMarks();
-        this.hideReason();
+        this.hideStickyReason();
         this.setNotAllowed(false);
         this.layers.guides.replaceChildren();
         this.layers.preview.replaceChildren();
-        if (this.external) {
-            this.markSplit(this.external, null);
-        }
+        this.markSplit(external, null);
+        external.bounds = null;
     }
 
     dropExternal() {
-        const external = this.external;
-        if (!external) {
+        if (!this.external) {
             return false;
         }
+        const drop = { ...this.external };
+        this.leaveExternal();
+        return this.commitExternal(drop);
+    }
+
+    commitExternal(external) {
         const { inside, allowed, bounds, parent, type, value, attach, reason } = external;
         const splitLinkId = external.split?.linkId ?? null;
-        const placed = inside && allowed && !!bounds;
-        this.leaveExternal();
-        if (!placed) {
+        if (!inside || !allowed || !bounds) {
             if (inside && reason) {
                 this.showReason(this.reasonText(reason), external.point);
             }
@@ -9611,6 +10096,12 @@ export class DiagramController {
         const frame = shapeElement(type, bounds, { class: 'mussel-diagram-place-frame' });
         this.layers.pending.append(frame);
         const operation = { point: external.point };
+        if (type.item) {
+            this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame] }, (number) => this.dotnet.invokeMethodAsync(
+                'CommitItemDropAsync', type.item.id, bounds.x, bounds.y, parent, external.startVersion, this.rejections, this.selectionArgument(), number));
+            this.focusRoot();
+            return true;
+        }
         this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
             'CommitDropAsync', type.name, bounds.x, bounds.y, bounds.w, bounds.h, parent, value, splitLinkId, external.startVersion, this.rejections, this.selectionArgument(), number, attach?.side ?? null, attach?.ratio ?? 0));
         this.focusRoot();
@@ -9625,7 +10116,7 @@ export class DiagramController {
         cancelAnimationFrame(this.externalFrame);
         this.externalFrame = 0;
         external.watcher.disconnect();
-        this.clearExternalMarks();
+        this.clearExternalMarks(external);
         this.external = null;
         this.root.classList.remove('mussel-diagram-dropping');
         this.placeSelectionBar();
@@ -9762,6 +10253,7 @@ export class DiagramController {
         this.settleTimer = 0;
         clearTimeout(this.nudge?.timer);
         cancelAnimationFrame(this.frameRequest);
+        this.endPlacing();
         this.clearHover();
         this.closePicker();
         this.hideReason();
@@ -9786,10 +10278,21 @@ export class DiagramController {
     }
 }
 
-class DragSource {
-    constructor(element, viewRoot) {
+function itemOf(row) {
+    const item = row.getAttribute('data-mussel-item');
+    return item ? JSON.parse(item) : null;
+}
+
+export class DragSource {
+    constructor(element, viewRoot, dotnet) {
         this.element = element;
         this.viewRoot = viewRoot ?? null;
+        this.dotnet = dotnet ?? null;
+        this.hovered = null;
+        this.hoverTimer = 0;
+        this.previewNumber = 0;
+        this.previewAsked = false;
+        this.previewLabels = null;
         this.carry = null;
         this.stop = null;
         this.armed = false;
@@ -9801,14 +10304,93 @@ class DragSource {
         };
         element.addEventListener('pointerdown', this.onDown);
         element.addEventListener('touchmove', this.onTouchMove, { passive: false });
+        this.onOver = (event) => this.hover(event);
+        this.onLeave = () => this.leaveRow();
+        if (this.dotnet) {
+            element.addEventListener('pointerover', this.onOver);
+            element.addEventListener('pointerleave', this.onLeave);
+            element.addEventListener('scroll', this.onLeave, { capture: true, passive: true });
+        }
         element.dataset.attached = '';
     }
 
+    hover(event) {
+        const over = (event.pointerType !== 'touch') && (event.buttons === 0) ? event.target.closest?.('[data-mussel-type], [data-mussel-item]') ?? null : null;
+        const row = over?.hasAttribute('data-disabled') ? null : over;
+        if (row === this.hovered) {
+            return;
+        }
+        const shown = this.previewAsked;
+        this.leaveRow();
+        this.hovered = row;
+        if (row) {
+            this.hoverTimer = setTimeout(() => this.askPreview(row), shown ? PREVIEW_NEXT_DELAY : PREVIEW_DELAY);
+        }
+    }
+
+    leaveRow() {
+        this.hovered = null;
+        this.hidePreview();
+    }
+
+    askPreview(row) {
+        this.previewAsked = true;
+        this.previewNumber++;
+        this.sendPreview(row.getAttribute('data-mussel-type'), itemOf(row)?.id ?? null);
+    }
+
+    hidePreview() {
+        clearTimeout(this.hoverTimer);
+        if (!this.previewAsked) {
+            return;
+        }
+        this.previewAsked = false;
+        this.previewNumber++;
+        this.previewLabels?.dispose();
+        this.previewLabels = null;
+        this.previewHost()?.hidePopover?.();
+        this.sendPreview(null, null);
+    }
+
+    sendPreview(typeName, itemId) {
+        this.dotnet.invokeMethodAsync('ShowPreview', typeName, itemId, this.previewNumber).catch(() => { });
+    }
+
+    previewHost() {
+        return this.element.querySelector(':scope > .mussel-diagram-palette-preview');
+    }
+
+    placePreview(number) {
+        const host = this.previewHost();
+        if (!host || !this.previewAsked || (number !== this.previewNumber) || !this.hovered?.isConnected) {
+            return;
+        }
+        host.style.visibility = 'hidden';
+        host.showPopover?.();
+        const canvas = host.querySelector('.mussel-diagram-canvas');
+        this.previewLabels?.dispose();
+        this.previewLabels = new LabelWriter(canvas);
+        const content = canvas.getBBox();
+        if ((content.width <= 0) || (content.height <= 0)) {
+            return;
+        }
+        const size = previewSize(content);
+        canvas.setAttribute('viewBox', size.viewBox.join(' '));
+        const view = host.firstElementChild;
+        view.style.width = `${size.width}px`;
+        view.style.height = `${size.height}px`;
+        const { left, top } = previewPosition(this.element.getBoundingClientRect(), this.hovered.getBoundingClientRect(), { width: host.offsetWidth, height: host.offsetHeight }, window.innerWidth, window.innerHeight);
+        host.style.left = `${left}px`;
+        host.style.top = `${top}px`;
+        host.style.visibility = '';
+    }
+
     down(event) {
+        this.hidePreview();
         if (event.button !== 0) {
             return;
         }
-        const item = event.target.closest?.('[data-mussel-type]');
+        const item = event.target.closest?.('[data-mussel-type], [data-mussel-item]');
         if (!item || !this.element.contains(item) || item.hasAttribute('data-disabled') || (this.viewRoot && !controllers.has(this.viewRoot))) {
             return;
         }
@@ -9865,6 +10447,8 @@ class DragSource {
             }
             if (dragging) {
                 this.drop(e);
+            } else if (this.viewRoot) {
+                controllers.get(this.viewRoot)?.pickPlacing(item.getAttribute('data-mussel-type'), itemOf(item));
             }
             end();
         };
@@ -9914,7 +10498,7 @@ class DragSource {
     }
 
     lift(item, touch) {
-        const carry = { source: this, item, touch, typeName: item.getAttribute('data-mussel-type'), value: item.getAttribute('data-mussel-value'), ghost: null, view: null, refused: null, client: null };
+        const carry = { source: this, row: item, item: itemOf(item), touch, typeName: item.getAttribute('data-mussel-type'), value: item.getAttribute('data-mussel-value'), ghost: null, view: null, refused: null, client: null };
         if (this.viewRoot) {
             const view = controllers.get(this.viewRoot);
             if (!view?.enterExternal(carry)) {
@@ -9982,7 +10566,7 @@ class DragSource {
         if (remove) {
             c.ghost.remove();
         } else {
-            returnGhost(c.ghost, c.item, c.client);
+            returnGhost(c.ghost, c.row, c.client);
         }
     }
 
@@ -9997,6 +10581,10 @@ class DragSource {
     dispose() {
         this.cancel(false);
         this.stop?.();
+        this.hidePreview();
+        this.element.removeEventListener('pointerover', this.onOver);
+        this.element.removeEventListener('pointerleave', this.onLeave);
+        this.element.removeEventListener('scroll', this.onLeave, true);
         this.element.removeEventListener('pointerdown', this.onDown);
         this.element.removeEventListener('touchmove', this.onTouchMove);
         delete this.element.dataset.attached;
@@ -10281,8 +10869,8 @@ export function attach(root, dotnet, options, table, schema) {
     return new DiagramController(root, dotnet, options, table, schema);
 }
 
-export function attachSource(element, viewRoot) {
-    return new DragSource(element, viewRoot);
+export function attachSource(element, viewRoot, dotnet) {
+    return new DragSource(element, viewRoot, dotnet);
 }
 
 export function attachMinimap(element, viewRoot) {

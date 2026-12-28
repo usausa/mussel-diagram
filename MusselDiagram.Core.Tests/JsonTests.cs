@@ -145,6 +145,51 @@ public sealed class JsonTests
     }
 
     [Fact]
+    public void UnknownPermissionsAreLeftOutWithOneIssuePerElement()
+    {
+        var json = JsonNode.Parse(CreateDiagram().ToJson())!;
+        json["nodes"]![0]!["permissions"] = new JsonArray("select", "fly", null, "MOVE", "swim");
+        json["links"]![0]!["permissions"] = new JsonArray("dive");
+        json["groups"]![0]!["permissions"] = new JsonArray("select");
+        var loaded = new Diagram(JsonSchema);
+
+        var issues = loaded.LoadJson(json.ToJsonString());
+
+        Assert.Equal(DiagramPermissions.Select | DiagramPermissions.Move, ((DiagramBox)loaded.Find(json["nodes"]![0]!["id"]!.GetValue<string>())!).Permissions);
+        Assert.Equal(DiagramPermissions.None, ((DiagramLink)loaded.Find("l1")!).Permissions);
+        Assert.All(issues, static x => Assert.Equal((DiagramIssueSeverity.Warning, DiagramIssueKind.InvalidPermissions), (x.Severity, x.Kind)));
+        Assert.Equal(["fly, swim", "dive"], issues.Select(static x => x.Arguments[0]));
+        Assert.Equal("l1", issues[1].ElementIds[0]);
+    }
+
+    [Fact]
+    public void AnEmptyIconStaysEmptyAndIsNotARejectedUrl()
+    {
+        var diagram = CreateDiagram();
+        var (empty, plain) = (diagram.Snapshot.Nodes[0], diagram.Snapshot.Nodes[1]);
+        diagram.Replace(empty with { Icon = string.Empty });
+        var loaded = new Diagram(JsonSchema);
+
+        loaded.LoadJson(diagram.ToJson());
+
+        Assert.Equal(string.Empty, ((DiagramNode)loaded.Find(empty.Id)!).Icon);
+        Assert.Null(((DiagramNode)loaded.Find(plain.Id)!).Icon);
+        Assert.DoesNotContain(loaded.Validate(), x => (x.Kind == DiagramIssueKind.RejectedUrl) && x.ElementIds.Contains(empty.Id));
+    }
+
+    [Fact]
+    public void AKeptSnapshotIsWrittenWithTheTypesOfTheDiagram()
+    {
+        var diagram = CreateDiagram();
+        var kept = diagram.Snapshot;
+        var json = diagram.ToJson();
+        diagram.Delete(["l1"]);
+
+        Assert.Equal(json, diagram.ToJson(kept));
+        Assert.NotEqual(json, diagram.ToJson());
+    }
+
+    [Fact]
     public void ALabelPositionOutsideTheRangeIsLeftOut()
     {
         var json = JsonNode.Parse(CreateDiagram().ToJson())!;

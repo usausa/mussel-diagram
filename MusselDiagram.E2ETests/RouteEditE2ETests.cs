@@ -96,8 +96,11 @@ public sealed class RouteEditE2ETests(AppFixture app) : IClassFixture<AppFixture
     {
         const string straight = "M429.92,686.56L560,651.54";
         opened = await app.OpenAsync(string.Empty, mode);
+        await opened.Page.SetViewportSizeAsync(1280, 1000);
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", "translate(0,50) scale(1)");
         await ExpectRouteAsync("hexagon-card", straight);
-        await ClickAsync(490, 670.4f);
+        var (x, y) = await opened.PointAsync(490, 670.4);
+        await opened.Page.Mouse.ClickAsync(x, y);
         await Expect(opened.View.Locator(".mussel-diagram-overlay [data-route]")).ToHaveCountAsync(1);
 
         await DragHandleAsync("add", 0, 14, 80, null);

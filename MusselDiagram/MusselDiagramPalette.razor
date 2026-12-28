@@ -12,33 +12,39 @@
             else
             {
                 <Virtualize Items="rows" ItemSize="RowHeight" Context="row">
-                    @if (row.Type is null)
+                    @if (row.Entry is not { } entry)
                     {
                         <button type="button" class="mussel-diagram-palette-header" aria-expanded="@(row.Open ? "true" : "false")" @onclick="() => Toggle(row.Category)">@row.Label</button>
                     }
                     else
                     {
-                        <div class="mussel-diagram-palette-item" role="option" title="@TitleOf(row)" data-mussel-type="@row.Type.Name" data-disabled="@(Disabled ? string.Empty : null)">
+                        var glyph = GlyphOf(view, entry);
+                        var script = entry.Item is { } item ? view.ContentOf(item).Script : null;
+                        <div class="mussel-diagram-palette-item" role="option" title="@TitleOf(view, entry)" data-mussel-type="@entry.Type?.Name" data-mussel-item="@(script is null ? null : ScriptJson.ToJson(script))" data-disabled="@(Disabled || ((entry.Item is not null) && (script is null)) ? string.Empty : null)" data-placing="@(IsPlacing(view, entry) ? string.Empty : null)">
                             <svg class="mussel-diagram-palette-icon" viewBox="0 0 24 24" aria-hidden="true">
-                                @if (row.Icon is not null)
+                                @if (glyph.Icon is not null)
                                 {
-                                    @PaletteIconOf(view, row.Icon)
+                                    @PaletteIconOf(view, glyph.Icon)
+                                }
+                                else if (glyph.Outline is not null)
+                                {
+                                    <path class="mussel-diagram-palette-shape" d="@glyph.Outline" />
                                 }
                                 else
                                 {
-                                    switch (row.Shape)
+                                    switch (glyph.Shape)
                                     {
                                         case DiagramShape.Ellipse:
-                                            <ellipse class="mussel-diagram-palette-shape" style="@row.Style" cx="12" cy="12" rx="@Number(row.Box.Width / 2)" ry="@Number(row.Box.Height / 2)" />
+                                            <ellipse class="mussel-diagram-palette-shape" style="@glyph.Style" cx="12" cy="12" rx="@Number(glyph.Box.Width / 2)" ry="@Number(glyph.Box.Height / 2)" />
                                             break;
                                         case DiagramShape.Diamond:
-                                            <polygon class="mussel-diagram-palette-shape" style="@row.Style" points="@DiamondPoints(row.Box)" />
+                                            <polygon class="mussel-diagram-palette-shape" style="@glyph.Style" points="@DiamondPoints(glyph.Box)" />
                                             break;
-                                        case DiagramShape.Path when row.Path is not null:
-                                            <path class="mussel-diagram-palette-shape mussel-diagram-shape-path" style="@row.Style" d="@row.Path" transform="@PathTransform(row.Box)" />
+                                        case DiagramShape.Path when glyph.Path is not null:
+                                            <path class="mussel-diagram-palette-shape mussel-diagram-shape-path" style="@glyph.Style" d="@glyph.Path" transform="@PathTransform(glyph.Box)" />
                                             break;
                                         default:
-                                            <rect class="mussel-diagram-palette-shape" style="@row.Style" x="@Number(row.Box.X)" y="@Number(row.Box.Y)" width="@Number(row.Box.Width)" height="@Number(row.Box.Height)" rx="@(row.Radius > 0 ? Number(row.Radius) : null)" />
+                                            <rect class="mussel-diagram-palette-shape" style="@glyph.Style" x="@Number(glyph.Box.X)" y="@Number(glyph.Box.Y)" width="@Number(glyph.Box.Width)" height="@Number(glyph.Box.Height)" rx="@(glyph.Radius > 0 ? Number(glyph.Radius) : null)" />
                                             break;
                                     }
                                 }
@@ -49,5 +55,15 @@
                 </Virtualize>
             }
         </div>
+        @if (preview is { } shown)
+        {
+            <div class="mussel-diagram-palette-preview" popover="manual" aria-hidden="true" @key="shown.Sequence">
+                <div class="@view.RootClass" data-attached>
+                    <svg class="mussel-diagram-canvas">
+                        @PreviewOf(view, shown.Snapshot)
+                    </svg>
+                </div>
+            </div>
+        }
     </div>
 }

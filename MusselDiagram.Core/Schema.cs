@@ -19,6 +19,8 @@ public sealed record DiagramSchema
 
     public ImmutableArray<DiagramPreset> Presets { get; init; } = [];
 
+    public ImmutableDictionary<string, string> Renames { get; init; } = [];
+
     public string? DefaultLinkType { get; init; }
 
     public string? DefaultGroupType { get; init; }
@@ -212,9 +214,9 @@ public sealed record DiagramSharedItemType : DiagramType
 
 public sealed record DiagramLook
 {
-    public DiagramShape Shape { get; init; }
+    public DiagramShape? Shape { get; init; }
 
-    public double CornerRadius { get; init; }
+    public double? CornerRadius { get; init; }
 
     public string? Path { get; init; }
 
@@ -226,7 +228,7 @@ public sealed record DiagramLook
 
     public double? StrokeWidth { get; init; }
 
-    public DiagramDash Dash { get; init; }
+    public DiagramDash? Dash { get; init; }
 
     public string? Preset { get; init; }
 }

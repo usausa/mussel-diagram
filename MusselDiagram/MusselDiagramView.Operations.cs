@@ -151,7 +151,25 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    internal async Task<ScriptCommitResult> CommitDuplicateAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal Task<ScriptCommitResult> CommitDuplicateAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null) =>
+        CommitCopyAsync(
+            rejectionsSeen,
+            startVersion,
+            selection,
+            true,
+            idMap =>
+            {
+                if ((CheckDuplicate(ids, startVersion) ?? (reparent ? CheckParent(ids, parentId) : null)) is { } reason)
+                {
+                    return (null, reason);
+                }
+
+                return Internal.Clipboard.Copy(Snapshot, Diagram.Index, ids) is { } content
+                    ? Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, idMap, reparent ? PasteParent.To(parentId) : default)
+                    : (null, Reason(DiagramReasonKind.Changed));
+            });
+
+    private async Task<ScriptCommitResult> CommitCopyAsync(int rejectionsSeen, long startVersion, IReadOnlyList<string>? selection, bool isDuplicate, Func<IReadOnlyDictionary<string, string>?, (PasteResult? Result, DiagramReason? Reason)> paste)
     {
         PasteResult? pasted = null;
         var result = await CommitAsync(
@@ -161,23 +179,12 @@ public sealed partial class MusselDiagramView
             selection,
             () =>
             {
-                var reason = CheckDuplicate(ids, startVersion) ?? (reparent ? CheckParent(ids, parentId) : null);
-                if (reason is not null)
-                {
-                    return reason;
-                }
-
-                if (Internal.Clipboard.Copy(Snapshot, Diagram.Index, ids) is not { } content)
-                {
-                    return Reason(DiagramReasonKind.Changed);
-                }
-
-                (pasted, reason) = Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, reparent ? PasteParent.To(parentId) : default);
+                (pasted, var reason) = paste(pasted?.IdMap);
                 return reason;
             },
             async () =>
             {
-                var args = new DiagramPastingEventArgs(pasted!.Elements, pasted.IdMap, true);
+                var args = new DiagramPastingEventArgs(pasted!.Elements, pasted.IdMap, isDuplicate);
                 await Pasting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
@@ -188,7 +195,7 @@ public sealed partial class MusselDiagramView
                     editor.Add(element);
                 }
             }),
-            snapshot => Pasted.InvokeAsync(new DiagramPastedEventArgs(pasted!.Elements, pasted.IdMap, true, snapshot))).ConfigureAwait(true);
+            snapshot => Pasted.InvokeAsync(new DiagramPastedEventArgs(pasted!.Elements, pasted.IdMap, isDuplicate, snapshot))).ConfigureAwait(true);
         if (result.Accepted)
         {
             await SelectAsync(pasted!.Selection).ConfigureAwait(true);

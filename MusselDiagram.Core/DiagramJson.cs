@@ -26,6 +26,24 @@ public static class DiagramJson
         return Read(await DiagramJsonFormat.ParseAsync(stream, cancellationToken).ConfigureAwait(false), schema, defer, Diagram.DefaultRouteLimit);
     }
 
+    public static void WritePaletteItems(Stream stream, IEnumerable<DiagramPaletteItem> items, DiagramSchema schema) =>
+        PaletteJsonFormat.Write(stream, items, SchemaIndex.For(schema));
+
+    public static Task WritePaletteItemsAsync(Stream stream, IEnumerable<DiagramPaletteItem> items, DiagramSchema schema, CancellationToken cancellationToken = default) =>
+        PaletteJsonFormat.WriteAsync(stream, items, SchemaIndex.For(schema), cancellationToken);
+
+    public static DiagramPaletteLoadResult ReadPaletteItems(Stream stream, DiagramSchema schema) =>
+        PaletteJsonFormat.Read(stream, SchemaIndex.For(schema));
+
+    public static Task<DiagramPaletteLoadResult> ReadPaletteItemsAsync(Stream stream, DiagramSchema schema, CancellationToken cancellationToken = default) =>
+        PaletteJsonFormat.ReadAsync(stream, SchemaIndex.For(schema), cancellationToken);
+
+    public static string PaletteItemsToJson(IEnumerable<DiagramPaletteItem> items, DiagramSchema schema) =>
+        PaletteJsonFormat.ToJson(items, SchemaIndex.For(schema));
+
+    public static DiagramPaletteLoadResult ReadPaletteItems(string json, DiagramSchema schema) =>
+        PaletteJsonFormat.Read(json, SchemaIndex.For(schema));
+
     internal static DiagramLoadResult Read(Stream stream, DiagramSchema schema, bool defer, TimeSpan routeLimit) =>
         Read(DiagramJsonFormat.Parse(stream), schema, defer, routeLimit);
 

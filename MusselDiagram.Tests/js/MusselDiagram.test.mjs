@@ -7,7 +7,7 @@ import {
     canDrawAt, embedImages, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
     parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint, nextLoop,
-    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace, DiagramController,
+    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, isFull, previewSize, previewPosition, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -1848,4 +1848,805 @@ test('an image dropped while it is built is not kept', async () => {
     assert.equal(controller.takeExport(1).size, 5);
     assert.equal(controller.takeExport(1).size, 0);
     assert.equal(controller.exports.size, 0);
+});
+
+test('the place tool stays only when it is locked or placed with the command key', () => {
+    const keys = { shift: true, ctrl: false, alt: true, meta: false };
+    assert.ok(!keepsTool(false, keys, false));
+    assert.ok(keepsTool(true, keys, false));
+    assert.ok(keepsTool(false, { ...keys, ctrl: true }, false));
+    assert.ok(!keepsTool(false, { ...keys, ctrl: true }, true));
+    assert.ok(keepsTool(false, { ...keys, meta: true }, true));
+    assert.ok(!keepsTool(false, { ...keys, meta: true }, false));
+});
+
+test('options sent before the view heard of the tool keep the tool of the script', () => {
+    const current = { tool: 'select', placingType: 'queue', placingItem: null, toolNumber: 1, dropEnabled: false };
+    const late = { tool: 'place', placingType: 'server', placingItem: null, toolNumber: 1, dropEnabled: true };
+    assert.deepEqual(currentTool(late, current, 2), { tool: 'select', placingType: 'queue', placingItem: null, toolNumber: 1, dropEnabled: true });
+    assert.equal(currentTool(late, current, 1), late);
+});
+
+function placingController(options = {}) {
+    const calls = [];
+    const classes = new Set();
+    const controller = Object.create(DiagramController.prototype);
+    Object.assign(controller, {
+        calls,
+        classes,
+        options: { tool: 'select', placingType: null, dropEnabled: true, toolLocked: false, ...options },
+        schema: { types: new Map([['server', { name: 'server', w: 100, h: 50 }], ['queue', { name: 'queue', w: 100, h: 50 }], ['zone', { name: 'zone', overlay: true }]]) },
+        table: { version: 5 },
+        root: {
+            classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
+            getBoundingClientRect: () => ({ left: 10, top: 20 }),
+        },
+        size: { width: 400, height: 300 },
+        dotnet: { invokeMethodAsync: async (...args) => calls.push(args) },
+        toolNumber: 0,
+        placing: null,
+        placed: false,
+        external: null,
+        waiting: false,
+        mac: false,
+        track: (promise) => promise,
+        answered: (promise) => promise,
+        finishEdit() { calls.push(['finishEdit']); },
+        closePicker() { },
+        endLinking() { },
+        clearHover() { },
+        placeSelectionBar() { },
+        requestFrame() { calls.push(['frame']); },
+        focusRoot() { calls.push(['focus']); },
+        watchDrawn(state) { state.watcher = { disconnect() { calls.push(['disconnect']); } }; },
+        updateExternal(placing) { placing.bounds = { x: 0, y: 0, w: 1, h: 1 }; placing.allowed = placing.type.name !== 'queue'; calls.push(['update', placing.point]); },
+        clearExternalMarks(placing) { placing.bounds = null; calls.push(['clear']); },
+        commitExternal(drop) { calls.push(['commit', drop.type.name ?? drop.type.item.id, drop.inside, drop.startVersion]); return drop.allowed; },
+    });
+    return controller;
+}
+
+const named = (controller, name) => controller.calls.filter((call) => call[0] === name);
+const pressAt = (keys = {}, touch = false) => ({ touch, keys: { shift: false, ctrl: false, alt: false, meta: false, ...keys } });
+
+test('picking a palette item starts the place tool and picking it again ends it', () => {
+    const controller = placingController();
+    controller.pickPlacing('server');
+    assert.equal(controller.placing.type.name, 'server');
+    assert.ok(controller.classes.has('mussel-diagram-placing'));
+    controller.pickPlacing('queue');
+    assert.equal(controller.placing.type.name, 'queue');
+    controller.pickPlacing('queue');
+    assert.equal(controller.placing, null);
+    assert.ok(!controller.classes.has('mussel-diagram-placing'));
+    assert.deepEqual(named(controller, 'OnToolChangedAsync'), [['OnToolChangedAsync', true, 'server', null, 1], ['OnToolChangedAsync', true, 'queue', null, 2], ['OnToolChangedAsync', false, 'queue', null, 3]]);
+    assert.equal(named(controller, 'focus').length, 3);
+});
+
+test('the place tool needs a known type that can be dropped and a view that takes drops', () => {
+    for (const options of [{ tool: 'place', placingType: 'zone' }, { tool: 'place', placingType: 'other' }, { tool: 'place', placingType: null }, { tool: 'connect', placingType: 'server' }, { tool: 'place', placingType: 'server', dropEnabled: false }]) {
+        const controller = placingController(options);
+        controller.applyTool();
+        assert.equal(controller.placing, null);
+    }
+    const controller = placingController({ dropEnabled: false });
+    controller.pickPlacing('server');
+    assert.equal(controller.options.tool, 'select');
+});
+
+test('placing returns to the select tool unless the tool is kept or nothing was placed', () => {
+    const at = { clientX: 60, clientY: 70, altKey: false };
+    const placed = placingController({ tool: 'place', placingType: 'server' });
+    placed.applyTool();
+    placed.table.version = 8;
+    placed.place(at, pressAt());
+    assert.deepEqual(named(placed, 'update'), [['update', { x: 50, y: 50 }]]);
+    assert.deepEqual(named(placed, 'commit'), [['commit', 'server', true, 8]]);
+    assert.equal(placed.options.tool, 'select');
+    assert.equal(placed.placing, null);
+    assert.ok(placed.placed);
+
+    const locked = placingController({ tool: 'place', placingType: 'server', toolLocked: true });
+    locked.applyTool();
+    locked.place(at, pressAt());
+    assert.equal(locked.options.tool, 'place');
+    assert.ok(locked.placing.inside);
+    locked.place(at, pressAt({}, true));
+    assert.ok(!locked.placing.inside);
+
+    const refused = placingController({ tool: 'place', placingType: 'queue' });
+    refused.applyTool();
+    refused.place(at, pressAt());
+    assert.equal(refused.options.tool, 'place');
+    assert.ok(!refused.placed);
+});
+
+test('a press released outside the view or while an answer is awaited places nothing', () => {
+    const controller = placingController({ tool: 'place', placingType: 'server' });
+    controller.applyTool();
+    for (const [clientX, clientY] of [[9, 70], [60, 19], [411, 70], [60, 321]]) {
+        controller.place({ clientX, clientY }, pressAt());
+    }
+    controller.waiting = true;
+    controller.place({ clientX: 60, clientY: 70 }, pressAt());
+    assert.equal(named(controller, 'commit').length, 0);
+    assert.ok(controller.placing);
+});
+
+test('the preview of the place tool follows the pointer only over the view and outside a drag from a palette', () => {
+    const controller = placingController({ tool: 'place', placingType: 'server' });
+    controller.applyTool();
+    controller.renderPlacing();
+    assert.equal(named(controller, 'update').length, 0);
+    assert.equal(named(controller, 'clear').length, 0);
+    controller.aimPlacing({ clientX: 60, clientY: 70, altKey: true });
+    controller.renderPlacing();
+    assert.ok(controller.placing.alt);
+    assert.deepEqual(named(controller, 'update'), [['update', { x: 50, y: 50 }]]);
+    controller.waiting = true;
+    controller.renderPlacing();
+    assert.equal(named(controller, 'clear').length, 1);
+    controller.renderPlacing();
+    assert.equal(named(controller, 'clear').length, 1);
+    controller.waiting = false;
+    controller.external = {};
+    controller.aimPlacing({ clientX: 90, clientY: 90, altKey: false });
+    controller.renderPlacing();
+    assert.ok(controller.placing.alt);
+    assert.equal(named(controller, 'update').length, 1);
+    controller.external = null;
+    controller.aimPlacing({ clientX: 0, clientY: 0, altKey: false }, false);
+    controller.renderPlacing();
+    assert.equal(named(controller, 'update').length, 1);
+});
+
+const paletteItem = (id, extra = {}) => ({ id, x: 13, y: 27, w: 200, h: 100, types: ['server', 'queue'], counts: { queue: 2 }, ...extra });
+
+test('the place tool places an item of the palette before a type', () => {
+    const controller = placingController();
+    controller.pickPlacing('server');
+    controller.pickPlacing(null, paletteItem('pair'));
+    assert.equal(controller.placing.type.item.id, 'pair');
+    const placing = controller.placing;
+    controller.options = { ...controller.options, placingItem: paletteItem('pair') };
+    controller.applyTool();
+    assert.equal(controller.placing, placing);
+    controller.options = { ...controller.options, placingItem: paletteItem('pair', { w: 300 }) };
+    controller.applyTool();
+    assert.equal(controller.placing.type.w, 300);
+    controller.place({ clientX: 60, clientY: 70, altKey: false }, pressAt());
+    assert.deepEqual(named(controller, 'commit'), [['commit', 'pair', true, 5]]);
+    assert.equal(controller.options.tool, 'select');
+    controller.pickPlacing('server');
+    assert.equal(controller.options.placingItem, null);
+    assert.deepEqual(named(controller, 'OnToolChangedAsync').map((call) => call.slice(1)), [[true, 'server', null, 1], [true, null, 'pair', 2], [false, null, 'pair', 3], [true, 'server', null, 4]]);
+});
+
+test('an item of the palette is the same placement only with the same content', () => {
+    const type = { name: 'server' };
+    assert.ok(samePlacement(type, type));
+    assert.ok(samePlacement(null, null));
+    assert.ok(!samePlacement(type, { name: 'server' }));
+    assert.ok(!samePlacement(type, itemType(paletteItem('a'))));
+    assert.ok(samePlacement(itemType(paletteItem('a')), itemType(paletteItem('a'))));
+    assert.ok(!samePlacement(itemType(paletteItem('a')), itemType(paletteItem('b'))));
+});
+
+test('an item of the palette keeps the places of its elements between the grid lines', () => {
+    const bounds = { x: 113, y: 227, w: 200, h: 100 };
+    assert.deepEqual(placementAnchor(itemType(paletteItem('a')), bounds), { x: 100, y: 200 });
+    assert.deepEqual(placementAnchor({ name: 'server' }, bounds), { x: 213, y: 277 });
+    assert.deepEqual(placementAnchor({ name: 'zone', group: true }, bounds), { x: 113, y: 227 });
+});
+
+test('an item of the palette nests where every outer element can and counts all of its elements', () => {
+    const types = new Map([['server', { name: 'server' }], ['queue', { name: 'queue', max: 3 }], ['vpc', { name: 'vpc', children: ['server'] }], ['any', { name: 'any' }]]);
+    const schema = { types };
+    const parent = (type) => ({ kind: 'group', type, registered: true });
+    const item = itemType(paletteItem('a'));
+    assert.ok(canNestAll(schema, item, parent('any')));
+    assert.ok(!canNestAll(schema, item, parent('vpc')));
+    assert.ok(canNestAll(schema, types.get('server'), parent('vpc')));
+    assert.ok(!isFull(schema, item, () => 1));
+    assert.ok(isFull(schema, item, () => 2));
+    assert.ok(!isFull(schema, types.get('queue'), () => 2));
+    assert.ok(isFull(schema, types.get('queue'), () => 3));
+    assert.ok(!isFull(schema, types.get('server'), () => 100));
+});
+
+test('a dropped item of the palette commits its id and its place', () => {
+    const calls = [];
+    const controller = Object.create(DiagramController.prototype);
+    Object.assign(controller, {
+        layers: { pending: { append() { } } },
+        rejections: 2,
+        selectionArgument: () => null,
+        focusRoot() { },
+        dotnet: { invokeMethodAsync: (...args) => calls.push(args) },
+        commit(operation, entry, call) { calls.push(entry.selectNew ?? false); call(9); },
+    });
+    globalThis.document ??= { createElementNS: () => ({ setAttribute() { }, append() { } }) };
+    const drop = { inside: true, allowed: true, bounds: { x: 40, y: 60, w: 200, h: 100 }, parent: 'vpc', type: itemType(paletteItem('pair')), value: null, attach: null, reason: null, startVersion: 7 };
+    assert.ok(controller.commitExternal(drop));
+    assert.deepEqual(calls, [false, ['CommitItemDropAsync', 'pair', 40, 60, 'vpc', 7, 2, null, 9]]);
+});
+
+test('the preview of the palette fits its limits and never grows', () => {
+    assert.deepEqual(previewSize({ x: 10, y: 20, width: 84, height: 34 }), { viewBox: [2, 12, 100, 50], width: 100, height: 50 });
+    assert.deepEqual(previewSize({ x: 0, y: 0, width: 544, height: 184 }), { viewBox: [-8, -8, 560, 200], width: 280, height: 100 });
+    assert.deepEqual(previewSize({ x: 0, y: 0, width: 184, height: 784 }), { viewBox: [-8, -8, 200, 800], width: 50, height: 200 });
+});
+
+test('the preview opens beside the palette and stays inside the window', () => {
+    const palette = { left: 0, right: 200 };
+    const size = { width: 280, height: 200 };
+    assert.deepEqual(previewPosition(palette, { top: 300, height: 32 }, size, 1000, 800), { left: 208, top: 216 });
+    assert.deepEqual(previewPosition({ left: 800, right: 1000 }, { top: 0, height: 32 }, size, 1000, 800), { left: 512, top: 0 });
+    assert.deepEqual(previewPosition(palette, { top: 780, height: 32 }, size, 300, 800), { left: 0, top: 600 });
+});
+
+function hoverSource(t) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const calls = [];
+    const element = { dataset: {}, addEventListener() { }, removeEventListener() { }, querySelector: () => null };
+    const source = new DragSource(element, null, { invokeMethodAsync: async (...args) => { calls.push(args); } });
+    const row = (type, item) => ({ hasAttribute: () => false, getAttribute: (name) => (name === 'data-mussel-type' ? type : (item ? JSON.stringify(item) : null)) });
+    const over = (target, extra = {}) => source.hover({ pointerType: 'mouse', buttons: 0, target: { closest: () => target }, ...extra });
+    return { calls, source, row, over };
+}
+
+test('resting on an item of the palette asks for its preview once', (t) => {
+    const { calls, source, row, over } = hoverSource(t);
+    const server = row('server');
+    over(server);
+    t.mock.timers.tick(399);
+    over(server);
+    assert.equal(calls.length, 0);
+    t.mock.timers.tick(1);
+    assert.deepEqual(calls, [['ShowPreview', 'server', null, 1]]);
+    over(row(null, paletteItem('pair')));
+    t.mock.timers.tick(100);
+    assert.deepEqual(calls.slice(1), [['ShowPreview', null, null, 2], ['ShowPreview', null, 'pair', 3]]);
+    source.leaveRow();
+    source.leaveRow();
+    assert.deepEqual(calls.slice(3), [['ShowPreview', null, null, 4]]);
+});
+
+test('touch and a held button ask for no preview and a press takes it away', (t) => {
+    const { calls, source, row, over } = hoverSource(t);
+    over(row('server'), { pointerType: 'touch' });
+    t.mock.timers.tick(1000);
+    over(row('server'), { buttons: 1 });
+    t.mock.timers.tick(1000);
+    assert.equal(calls.length, 0);
+    const server = row('server');
+    over(server);
+    source.down({ button: 2 });
+    t.mock.timers.tick(1000);
+    assert.equal(calls.length, 0);
+    over(row('queue'));
+    t.mock.timers.tick(400);
+    source.down({ button: 2 });
+    assert.deepEqual(calls, [['ShowPreview', 'queue', null, 1], ['ShowPreview', null, null, 2]]);
+});
+
+test('a disabled item has no preview', (t) => {
+    const { calls, row, over } = hoverSource(t);
+    over(row('server'));
+    t.mock.timers.tick(400);
+    over({ ...row('queue'), hasAttribute: (name) => name === 'data-disabled' });
+    t.mock.timers.tick(1000);
+    assert.deepEqual(calls, [['ShowPreview', 'server', null, 1], ['ShowPreview', null, null, 2]]);
+});
+
+test('a source that goes away takes its preview with it', (t) => {
+    const { calls, source, row, over } = hoverSource(t);
+    let hidden = 0;
+    source.element.querySelector = () => ({ hidePopover() { hidden++; } });
+    over(row('server'));
+    t.mock.timers.tick(400);
+    source.dispose();
+    assert.deepEqual([hidden, calls.slice(1)], [1, [['ShowPreview', null, null, 2]]]);
+});
+
+test('the first address of a list of URLs is read', () => {
+    assert.equal(externalUrl('# comment\r\n\r\n https://a.example/ \r\nhttps://b.example/'), 'https://a.example/');
+    assert.equal(externalUrl(''), null);
+    assert.equal(externalUrl(`data:${'x'.repeat(8187)}`)?.length, 8192);
+    assert.equal(externalUrl(`data:${'x'.repeat(8188)}`), null);
+});
+
+test('folders are left out of the dropped files', () => {
+    const file = { name: 'a.png' };
+    const item = (kind, value, isDirectory) => ({ kind, webkitGetAsEntry: () => ({ isDirectory }), getAsFile: () => value });
+    const getData = (type) => (type === 'text/plain' ? 'hello' : '');
+    assert.deepEqual(externalContent({ items: [item('file', file, false), item('file', { name: 'folder' }, true), item('string', null, false)], files: [], getData }), { files: [file], text: 'hello', url: null });
+    assert.deepEqual(externalContent({ files: [file], getData: () => '' }), { files: [file], text: null, url: null });
+});
+
+test('the drop effect is one the source allows', () => {
+    assert.deepEqual(['copy', 'copyMove', 'all', 'uninitialized', 'link', 'linkMove', 'move'].map(dropEffectOf), ['copy', 'copy', 'copy', 'copy', 'link', 'link', 'move']);
+});
+
+function receivingController(options = {}) {
+    const calls = [];
+    const classes = new Set();
+    const handled = Promise.withResolvers();
+    const controller = Object.create(DiagramController.prototype);
+    const root = {
+        contains: (target) => target?.inside === true,
+        classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+        getBoundingClientRect: () => ({ left: 10, top: 20 }),
+    };
+    Object.assign(controller, {
+        calls,
+        classes,
+        handled,
+        options: { externalDrop: true, ...options },
+        root,
+        sink: { inside: true, closest: () => ({}) },
+        view: { x: 0, y: 0, zoom: 2 },
+        received: new Map(),
+        receivedNumber: 0,
+        dotnet: { invokeMethodAsync: (...args) => { calls.push(args); return handled.promise; } },
+        cover: { inside: true, cover: true },
+        underCover: () => ({ inside: true }),
+        pressTarget: ({ target }) => (target === controller.cover ? { kind: 'background' } : { kind: 'element', id: 'a' }),
+        finishEdit() { calls.push(['finishEdit']); },
+        closePicker() { calls.push(['closePicker']); },
+        focusRoot() { calls.push(['focusRoot']); },
+        foldGesture() { },
+        boxAt: (point, filter) => [{ id: 'locked', kind: 'group', locked: true }, { id: 'folded', kind: 'group', folded: true }, { id: 'node', kind: 'node' }, { id: 'zone', kind: 'group' }].find(filter),
+    });
+    const event = (types, extra = {}) => {
+        const result = {
+            target: { inside: true, closest: () => null },
+            defaultPrevented: false,
+            clientX: 110,
+            clientY: 60,
+            dataTransfer: { types, effectAllowed: 'all', dropEffect: 'none', files: types.includes('Files') ? [{ name: 'a.png', size: 3, type: 'image/png', lastModified: 9 }] : [], getData: (type) => (types.includes(type) ? (type === 'text/plain' ? 'hello' : 'https://a.example/') : '') },
+            preventDefault() { result.prevented = true; },
+            ...extra,
+        };
+        return result;
+    };
+    return { controller, event };
+}
+
+test('a view with a handler takes files, addresses and text over it', () => {
+    const { controller, event } = receivingController();
+    for (const types of [['Files'], ['text/uri-list'], ['text/plain']]) {
+        const over = event(types);
+        controller.onDragOver(over);
+        assert.deepEqual([over.prevented, over.dataTransfer.dropEffect, controller.classes.has('mussel-diagram-receiving')], [true, 'copy', true], types[0]);
+    }
+    for (const over of [event(['text/html']), event(['Files'], { target: { inside: false } }), event(['Files'], { defaultPrevented: true })]) {
+        controller.onDragOver(event(['Files']));
+        controller.onDragOver(over);
+        assert.deepEqual([over.prevented, controller.classes.size], [undefined, 0]);
+    }
+});
+
+test('a view without a handler keeps the browser from opening files and addresses', async () => {
+    const { controller, event } = receivingController({ externalDrop: false });
+    for (const [types, prevented] of [[['Files'], true], [['text/uri-list'], true], [['text/plain'], undefined]]) {
+        const over = event(types, {});
+        over.dataTransfer.dropEffect = 'copy';
+        controller.onDragOver(over);
+        assert.equal(controller.classes.size, 0);
+        const drop = event(types);
+        controller.onDrop(drop);
+        assert.deepEqual([over.prevented, drop.prevented, controller.classes.size], [prevented, prevented, 0], types[0]);
+        assert.equal(over.dataTransfer.dropEffect, prevented ? 'none' : 'copy');
+    }
+    assert.deepEqual(controller.calls, []);
+});
+
+test('text dropped on a field in the view is left to the field', () => {
+    const { controller, event } = receivingController();
+    const field = (type) => ({ inside: true, closest: () => ({ type }) });
+    for (const [types, target, prevented] of [[['text/plain'], field('text'), undefined], [['Files'], field('text'), true], [['Files'], field('file'), undefined], [['text/plain'], controller.sink, true]]) {
+        const over = event(types, { target });
+        controller.onDragOver(over);
+        assert.equal(over.prevented, prevented);
+    }
+});
+
+test('a drop sends what was dropped and keeps it until the handler completes', async () => {
+    const { controller, event } = receivingController();
+    controller.onDragOver(event(['Files']));
+    const drop = event(['Files', 'text/plain', 'text/uri-list']);
+    controller.onDrop(drop);
+    assert.deepEqual([controller.classes.size, controller.pointerInput], [0, true]);
+    assert.deepEqual(controller.calls, [
+        ['finishEdit'], ['closePicker'], ['focusRoot'],
+        ['OnExternalDataAsync', 1, false, ['a.png'], [3], ['image/png'], [9], true, 'https://a.example/', 50, 20, 'a', 'zone'],
+    ]);
+    assert.equal(controller.readExternal(1, 0).name, 'a.png');
+    assert.equal(await controller.readExternal(1, null).text(), 'hello');
+    controller.handled.reject(new Error('failed'));
+    await new Promise(setImmediate);
+    assert.throws(() => controller.readExternal(1, 0), /until the handler completes/);
+});
+
+test('a drop while the place tool is picked finds the element under its cover', () => {
+    const { controller, event } = receivingController();
+    controller.onDrop(event(['text/plain'], { target: controller.cover }));
+    assert.equal(controller.calls.at(-1)[11], 'a');
+});
+
+test('a drop on the background has no element and an empty drop sends nothing', () => {
+    const { controller, event } = receivingController();
+    controller.pressTarget = () => ({ kind: 'background' });
+    controller.boxAt = () => null;
+    controller.onDrop(event(['text/plain']));
+    assert.deepEqual(controller.calls.at(-1), ['OnExternalDataAsync', 1, false, [], [], [], [], true, null, 50, 20, null, null]);
+    controller.calls.length = 0;
+    const empty = event(['Files']);
+    empty.dataTransfer.files = [];
+    controller.onDrop(empty);
+    assert.deepEqual(controller.calls, [['finishEdit'], ['closePicker'], ['focusRoot']]);
+});
+
+test('a text that is only a web address is an address too', () => {
+    assert.deepEqual(['https://a.example/b', ' HTTP://a.example ', 'see https://a.example', 'https://a.example b', 'ftp://a.example', 'https://', '', null].map(addressOf), ['https://a.example/b', 'HTTP://a.example', null, null, null, null, null, null]);
+    assert.equal(addressOf(`https://${'x'.repeat(8184)}`)?.length, 8192);
+    assert.equal(addressOf(`https://${'x'.repeat(8185)}`), null);
+    const data = (list) => ({ files: [], getData: (type) => (type === 'text/plain' ? 'https://text.example/' : list) });
+    assert.equal(externalContent(data('https://list.example/')).url, 'https://list.example/');
+    assert.equal(externalContent(data('')).url, 'https://text.example/');
+});
+
+test('the images and the first texts of the clipboard are its content', async () => {
+    const item = (parts) => ({ types: Object.keys(parts), getType: async (type) => new Blob([parts[type]], { type }) });
+    const content = await clipboardContent([item({ 'text/html': '<b>1</b>', 'text/plain': 'one', 'image/svg+xml': '<svg/>', 'web custom': 'x' }), item({ 'text/plain': 'two', 'image/png': 'png' })]);
+    assert.deepEqual([content.text, content.html, content.url], ['one', '<b>1</b>', null]);
+    assert.deepEqual(content.files.map((file) => [file.name, file.type]), [['image.svg', 'image/svg+xml'], ['image.png', 'image/png']]);
+    assert.equal(await content.files[1].text(), 'png');
+    assert.deepEqual(await clipboardContent([]), { files: [], text: null, url: null, html: '' });
+    assert.equal((await clipboardContent([item({ 'text/plain': 'https://a.example/' })])).url, 'https://a.example/');
+});
+
+function withGlobals(t, values) {
+    for (const [name, value] of Object.entries(values)) {
+        const before = Object.getOwnPropertyDescriptor(globalThis, name);
+        Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+        t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]));
+    }
+}
+
+const fakeParser = (attributes) => class {
+    parseFromString() {
+        return { querySelector: () => (attributes ? { getAttribute: (name) => attributes[name] ?? null } : null) };
+    }
+};
+
+test('the elements of a copy are found in its HTML', (t) => {
+    withGlobals(t, { DOMParser: fakeParser({ 'data-mussel-diagram': '{}', 'data-mussel-copy': 'c1' }) });
+    assert.deepEqual(copiedElements('<div data-mussel-diagram="{}" data-mussel-copy="c1"></div>'), { json: '{}', id: 'c1' });
+    assert.equal(copiedElements('<b>hello</b>'), null);
+    assert.equal(copiedElements(undefined), null);
+    withGlobals(t, { DOMParser: fakeParser({ 'data-mussel-diagram': '{}' }) });
+    assert.equal(copiedElements('data-mussel-diagram').id, '');
+    withGlobals(t, { DOMParser: fakeParser({ 'data-mussel-diagram': '' }) });
+    assert.equal(copiedElements('data-mussel-diagram'), null);
+    withGlobals(t, { DOMParser: fakeParser(null) });
+    assert.equal(copiedElements('data-mussel-diagram'), null);
+});
+
+function fakeClipboard(t, clipboard) {
+    withGlobals(t, { navigator: { clipboard }, ClipboardItem: class { constructor(parts) { this.parts = parts; } } });
+}
+
+test('a write to the clipboard is opened before its content is known', async (t) => {
+    const written = [];
+    fakeClipboard(t, {
+        write: async ([item]) => {
+            written.push('opened');
+            for (const [type, part] of Object.entries(item.parts)) {
+                const blob = await part;
+                written.push([type, blob.type, await blob.text()]);
+            }
+        },
+    });
+    const write = openClipboardWrite(['text/html', 'text/plain']);
+    assert.deepEqual(written, ['opened']);
+    write.resolve({ 'text/html': '<b>1</b>', 'text/plain': 'one' });
+    assert.equal(await write.done, true);
+    assert.deepEqual(written, ['opened', ['text/html', 'text/html', '<b>1</b>'], ['text/plain', 'text/plain', 'one']]);
+    const dropped = openClipboardWrite(['text/plain']);
+    dropped.reject();
+    assert.equal(await dropped.done, false);
+});
+
+test('a page that cannot write to the clipboard says so', async (t) => {
+    fakeClipboard(t, { write: () => { throw new Error('no'); } });
+    assert.equal(await openClipboardWrite(['text/plain']).done, false);
+    fakeClipboard(t, undefined);
+    assert.equal(openClipboardWrite(['text/plain']), null);
+    fakeClipboard(t, { write: async () => { } });
+    withGlobals(t, { ClipboardItem: undefined });
+    assert.equal(openClipboardWrite(['text/plain']), null);
+});
+
+test('an item replaced while the tool places it changes the outline where it is', () => {
+    const controller = placingController({ tool: 'place', placingItem: paletteItem('pair') });
+    controller.applyTool();
+    const { placing } = controller;
+    controller.aimPlacing({ clientX: 60, clientY: 70, altKey: false });
+    controller.calls.length = 0;
+    controller.options = { ...controller.options, placingItem: { ...paletteItem('pair'), w: 500 } };
+    controller.applyTool();
+    assert.equal(controller.placing, placing);
+    assert.deepEqual([placing.type.w, placing.inside, placing.client], [500, true, { x: 60, y: 70 }]);
+    assert.deepEqual(controller.calls, [['frame']]);
+    controller.applyTool();
+    assert.deepEqual(controller.calls, [['frame']]);
+    controller.options = { ...controller.options, placingItem: paletteItem('other') };
+    controller.applyTool();
+    assert.notEqual(controller.placing, placing);
+    assert.equal(controller.placing.type.item.id, 'other');
+});
+
+test('a double-click that placed with its first press does nothing more', (t) => {
+    const controller = placingController({ tool: 'place', placingType: 'server' });
+    withGlobals(t, { document: { elementFromPoint: () => ({ closest: () => null }) } });
+    const clicks = [];
+    Object.assign(controller, {
+        touches: new Map(),
+        placedBefore: false,
+        view: { x: 0, y: 0, zoom: 1 },
+        hideReason() { },
+        foldGesture() { },
+        pressTarget: () => ({ kind: 'background' }),
+        notifyClick: (press, twice) => clicks.push(twice),
+    });
+    controller.root.setPointerCapture = () => { };
+    const at = { clientX: 60, clientY: 70, button: 0, pointerType: 'mouse', pointerId: 1, target: { closest: () => null } };
+    const press = () => { controller.onPointerDown(at); controller.press = null; };
+    controller.applyTool();
+    controller.onPointerDown(at);
+    controller.place(at, controller.press);
+    controller.press = null;
+    press();
+    controller.onDoubleClick(at);
+    assert.deepEqual(clicks, []);
+    press();
+    press();
+    controller.onDoubleClick(at);
+    assert.deepEqual(clicks, [true]);
+});
+
+function pastingController(command = {}, options = {}) {
+    const { controller } = receivingController({ externalPaste: true, ...options });
+    const paste = { name: 'Paste', keys: ['Ctrl+V'], enabled: true, usesPasteEvent: true, ...command };
+    Object.assign(controller, {
+        ran: [],
+        copies: 0,
+        size: { width: 400, height: 200 },
+        afterAnswer() { },
+        runCommand(...args) { controller.ran.push(args); },
+        targetAt(point) { controller.at = point; return { kind: 'element', id: 'a' }; },
+    });
+    controller.setCommands([paste]);
+    const event = (extra = {}, data = { 'text/plain': 'hello', 'text/html': '<b>hello</b>' }) => {
+        const result = { target: controller.sink, defaultPrevented: false, clipboardData: { files: [], getData: (type) => data[type] ?? '' }, preventDefault() { result.prevented = true; }, ...extra };
+        return result;
+    };
+    return { controller, event, paste };
+}
+
+test('the paste event of the browser runs the paste command with its data', () => {
+    const { controller, event, paste } = pastingController();
+    const pasted = event();
+    controller.onPaste(pasted);
+    assert.equal(pasted.prevented, true);
+    assert.deepEqual(controller.ran, [[paste, null, { files: [], text: 'hello', url: null, html: '<b>hello</b>' }]]);
+});
+
+test('the paste event is left to fields, to other handlers and to a command that does not use it', () => {
+    const field = { inside: true, closest: () => ({}) };
+    for (const [command, extra] of [[{ usesPasteEvent: false }, {}], [{ enabled: false }, {}], [{ keys: ['Ctrl+B'] }, {}], [{}, { defaultPrevented: true }], [{}, { target: field }]]) {
+        const { controller, event } = pastingController(command);
+        const pasted = event(extra);
+        controller.onPaste(pasted);
+        assert.deepEqual([pasted.prevented, controller.ran], [undefined, []]);
+    }
+    for (const name of ['picker', 'bar']) {
+        const { controller, event } = pastingController();
+        controller[name] = { element: { contains: () => true } };
+        const pasted = event();
+        controller.onPaste(pasted);
+        assert.deepEqual([pasted.prevented, controller.ran], [undefined, []], name);
+    }
+});
+
+test('the paste event sent to the page belongs to the view with the focus', (t) => {
+    const { controller, event } = pastingController();
+    const page = { closest: () => null };
+    withGlobals(t, { document: { activeElement: controller.root } });
+    controller.root.contains = (target) => (target === controller.root) || (target?.inside === true);
+    controller.root.closest = () => null;
+    const pasted = event({ target: page });
+    controller.onPaste(pasted);
+    assert.deepEqual([pasted.prevented, controller.ran.length], [true, 1]);
+    for (const focused of [page, null, { inside: true, closest: () => ({}) }]) {
+        document.activeElement = focused;
+        const other = event({ target: page });
+        controller.onPaste(other);
+        assert.deepEqual([other.prevented, controller.ran.length], [undefined, 1]);
+    }
+});
+
+test('the paste event during a drag or while an answer is awaited pastes nothing', () => {
+    for (const name of ['drag', 'pan', 'pinch', 'external', 'waiting']) {
+        const { controller, event } = pastingController();
+        controller[name] = {};
+        const pasted = event();
+        controller.onPaste(pasted);
+        assert.deepEqual([pasted.prevented, controller.ran], [true, []], name);
+    }
+});
+
+test('the paste key is left to the browser only for a command that uses the paste event', () => {
+    for (const [command, code, key, prevented, ran] of [[{}, 'KeyV', 'v', undefined, 0], [{ usesPasteEvent: false }, 'KeyV', 'v', true, 1], [{ keys: ['Ctrl+V', 'Ctrl+B'] }, 'KeyB', 'b', true, 1]]) {
+        const { controller } = pastingController(command);
+        Object.assign(controller, { updateModifiers() { }, flushNudge() { }, isTyping: () => false, leavesAtEnd: () => false, inFlight: new Set() });
+        const event = { target: controller.sink, code, key, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, keyCode: 0, preventDefault() { event.prevented = true; } };
+        controller.onKeyDown(event);
+        assert.deepEqual([event.prevented, controller.ran.length], [prevented, ran], code);
+    }
+});
+
+test('the key of paste in place never becomes a paste of the browser', () => {
+    for (const [enabled, ran] of [[true, 1], [false, 0]]) {
+        const { controller, paste } = pastingController();
+        controller.setCommands([paste, { name: 'PasteInPlace', keys: ['Ctrl+Shift+V'], enabled }]);
+        Object.assign(controller, { busy: () => false, updateModifiers() { }, flushNudge() { }, isTyping: () => false, leavesAtEnd: () => false, inFlight: new Set() });
+        const event = { target: controller.sink, code: 'KeyV', key: 'V', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, keyCode: 0, preventDefault() { event.prevented = true; } };
+        controller.onKeyDown(event);
+        assert.deepEqual([event.prevented, controller.ran.length], [true, ran]);
+    }
+});
+
+test('a pasted copy is kept for the view with its number and its id', async (t) => {
+    withGlobals(t, { DOMParser: fakeParser({ 'data-mussel-diagram': '{"nodes":[]}', 'data-mussel-copy': 'c1' }) });
+    const { controller } = pastingController();
+    controller.pasted = { files: [], text: 'Web', url: null, html: 'data-mussel-diagram' };
+    assert.deepEqual(await controller.takePaste(null, null), ['1', 'c1']);
+    assert.equal(controller.pasted, null);
+    assert.equal(await controller.readExternal(1, null).text(), '{"nodes":[]}');
+    assert.equal(controller.releaseExternal(1), true);
+    assert.throws(() => controller.readExternal(1, null), /until the handler completes/);
+    assert.deepEqual(controller.calls, []);
+});
+
+test('other pasted data goes to the app at the point of the paste', async () => {
+    const { controller } = pastingController();
+    controller.view = { x: 10, y: 20, zoom: 2 };
+    const pasted = { files: [{ name: 'a.png', size: 3, type: 'image/png', lastModified: 9 }], text: null, url: null, html: '' };
+    controller.pasted = pasted;
+    assert.deepEqual(await controller.takePaste(30, 40), []);
+    assert.deepEqual(controller.at, { x: 70, y: 100 });
+    assert.deepEqual(controller.calls, [['OnExternalDataAsync', 1, true, ['a.png'], [3], ['image/png'], [9], false, null, 30, 40, 'a', 'zone']]);
+    controller.pasted = pasted;
+    await controller.takePaste(null, null);
+    assert.deepEqual(controller.at, { x: 200, y: 100 });
+    const silent = pastingController({}, { externalPaste: false }).controller;
+    silent.pasted = pasted;
+    assert.deepEqual([await silent.takePaste(30, 40), silent.calls], [[], []]);
+});
+
+test('a paste without the event reads the clipboard and says when the read is refused', async (t) => {
+    const { controller } = pastingController();
+    fakeClipboard(t, { read: async () => [{ types: ['text/plain'], getType: async () => new Blob(['hello']) }] });
+    assert.deepEqual(await controller.takePaste(30, 40), []);
+    assert.equal(controller.calls.length, 1);
+    fakeClipboard(t, { read: async () => { throw new Error('denied'); } });
+    assert.equal(await controller.takePaste(30, 40), null);
+    fakeClipboard(t, undefined);
+    assert.equal(await controller.takePaste(30, 40), null);
+    assert.equal(controller.calls.length, 1);
+});
+
+test('the element under a pasted point is found only in the view', (t) => {
+    const { controller } = receivingController();
+    delete controller.underCover;
+    let under = { inside: true };
+    const seen = [];
+    withGlobals(t, { document: { elementsFromPoint: (x, y) => { seen.push([x, y]); return [controller.cover, under].filter(Boolean); } } });
+    controller.pressTarget = (event) => ({ kind: 'element', ...event });
+    assert.deepEqual(controller.targetAt({ x: 30, y: 40 }), { kind: 'element', target: under, clientX: 40, clientY: 60 });
+    assert.deepEqual(seen, [[40, 60]]);
+    under = { inside: false };
+    assert.deepEqual(controller.targetAt({ x: 30, y: 40 }), { kind: 'background' });
+    under = null;
+    assert.deepEqual(controller.targetAt({ x: 30, y: 40 }), { kind: 'background' });
+});
+
+function commandController(t) {
+    const opened = [];
+    fakeClipboard(t, { write: ([item]) => { opened.push(Object.keys(item.parts)); return Promise.all(Object.values(item.parts)); } });
+    const controller = Object.create(DiagramController.prototype);
+    const seen = [];
+    Object.assign(controller, {
+        opened,
+        seen,
+        selection: new Set(),
+        selectionSends: 0,
+        selectionsInFlight: new Set(),
+        selectionNumber: 0,
+        sentSelection: new Set(),
+        commandsInFlight: new Set(),
+        commandChain: Promise.resolve(),
+        copies: 0,
+        answerLimit: 1000,
+        pointerInView: () => null,
+        whenIdle: async () => { },
+        exports: new Map(),
+        dotnet: { invokeMethodAsync: async (...args) => { seen.push([args[1], controller.pasted, controller.copyWrite]); await controller.answer?.(); } },
+    });
+    controller.commandNames = new Map([['Copy', { enabled: true }], ['Paste', { enabled: true }], ['Cut', { enabled: false }]]);
+    return controller;
+}
+
+test('a copy opens its write when the key is pressed and the view fills it', async (t) => {
+    const controller = commandController(t);
+    let wrote = null;
+    controller.answer = async () => { wrote = await controller.writeClipboard('<b>1</b>', 'one'); };
+    controller.runCommand({ name: 'Copy', writesClipboard: true });
+    assert.deepEqual(controller.opened, [['text/html', 'text/plain']]);
+    await controller.commandChain;
+    assert.deepEqual([wrote, controller.opened.length, controller.copyWrite], [true, 1, null]);
+    await controller.writeClipboard('<b>2</b>', 'two');
+    assert.equal(controller.opened.length, 2);
+});
+
+test('a copy that writes nothing or does not run gives up its write', async (t) => {
+    const controller = commandController(t);
+    for (const name of ['Copy', 'Cut']) {
+        const outcome = Promise.withResolvers();
+        navigator.clipboard.write = ([item]) => Promise.all(Object.values(item.parts)).then(() => outcome.resolve('written'), () => outcome.resolve('dropped'));
+        controller.runCommand({ name, writesClipboard: true });
+        await controller.commandChain;
+        assert.equal(await outcome.promise, 'dropped', name);
+    }
+    assert.deepEqual(controller.seen.map(([name]) => name), ['Copy']);
+});
+
+test('the data of a paste belongs to its own command', async (t) => {
+    const controller = commandController(t);
+    const pasted = { files: [], text: 'one', url: null, html: '' };
+    controller.runCommand({ name: 'Paste' }, null, pasted);
+    controller.runCommand({ name: 'Paste' });
+    await controller.commandChain;
+    assert.deepEqual(controller.seen, [['Paste', pasted, null], ['Paste', null, null]]);
+    assert.deepEqual(controller.opened, []);
+});
+
+test('a paste pressed before the copy is written takes the copy of the view', async (t) => {
+    const controller = commandController(t);
+    const { paste, event } = pastingController();
+    Object.assign(controller, { root: { contains: () => true }, sink: event().target });
+    controller.setCommands([paste, { name: 'Copy', keys: ['Ctrl+C'], enabled: true, writesClipboard: true }]);
+    const taken = [];
+    controller.answer = async () => { taken.push(controller.pasted ? await controller.takePaste(null, null) : await controller.writeClipboard('<b>1</b>', 'one')); };
+    controller.options = {};
+    controller.runCommand(controller.commandFor('Copy'));
+    controller.onPaste(event());
+    await controller.commandChain;
+    assert.deepEqual(taken, [true, null]);
+    controller.onPaste(event());
+    await controller.commandChain;
+    assert.deepEqual([taken[2], controller.copies], [[], 0]);
+});
+
+test('an exported image is copied and let go', async (t) => {
+    const controller = commandController(t);
+    controller.exports.set(3, { blob: new Blob(['png']) });
+    assert.equal(await controller.copyExport(3), true);
+    assert.deepEqual([controller.opened, controller.exports.size], [[['image/png']], 0]);
+    fakeClipboard(t, undefined);
+    assert.equal(controller.copyExport(4), false);
+    assert.equal(controller.writeClipboard('', ''), false);
 });

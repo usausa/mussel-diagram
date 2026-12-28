@@ -39,28 +39,31 @@ public sealed partial class MusselDiagramView
                 Bounds = BoundsOf(options.Bounds)
             },
             options.EmbedDiagram,
+            false,
             cancellationToken);
     }
 
     public Task<DiagramExportResult> ExportImageAsync(DiagramImageExportOptions? options = null, CancellationToken cancellationToken = default)
     {
         options ??= new DiagramImageExportOptions();
+        return ExportAsync(ImageOptions(options), options.EmbedDiagram && (options.Format != DiagramImageFormat.Jpeg), false, cancellationToken);
+    }
+
+    private ScriptExportOptions ImageOptions(DiagramImageExportOptions options)
+    {
         var jpeg = options.Format == DiagramImageFormat.Jpeg;
-        return ExportAsync(
-            new ScriptExportOptions
-            {
-                Format = jpeg ? "jpeg" : "png",
-                Margin = Double.IsFinite(options.Margin) ? options.Margin : DiagramImageExportOptions.DefaultMargin,
-                Background = jpeg || (options.Background == DiagramExportBackground.Theme),
-                Overlays = options.IncludeOverlays,
-                Fonts = true,
-                Scale = Double.IsFinite(options.Scale) && (options.Scale > 0) ? options.Scale : DiagramImageExportOptions.DefaultScale,
-                Quality = (options.Quality >= 0) && (options.Quality <= 1) ? options.Quality : DiagramImageExportOptions.DefaultQuality,
-                Ids = ExportIds(options.ElementIds),
-                Bounds = BoundsOf(options.Bounds)
-            },
-            options.EmbedDiagram && !jpeg,
-            cancellationToken);
+        return new ScriptExportOptions
+        {
+            Format = jpeg ? "jpeg" : "png",
+            Margin = Double.IsFinite(options.Margin) ? options.Margin : DiagramImageExportOptions.DefaultMargin,
+            Background = jpeg || (options.Background == DiagramExportBackground.Theme),
+            Overlays = options.IncludeOverlays,
+            Fonts = true,
+            Scale = Double.IsFinite(options.Scale) && (options.Scale > 0) ? options.Scale : DiagramImageExportOptions.DefaultScale,
+            Quality = (options.Quality >= 0) && (options.Quality <= 1) ? options.Quality : DiagramImageExportOptions.DefaultQuality,
+            Ids = ExportIds(options.ElementIds),
+            Bounds = BoundsOf(options.Bounds)
+        };
     }
 
     private static MemoryStream Embed(MemoryStream content, string format, string json)
@@ -72,7 +75,7 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    private async Task<DiagramExportResult> ExportAsync(ScriptExportOptions options, bool embed, CancellationToken cancellationToken)
+    private async Task<DiagramExportResult> ExportAsync(ScriptExportOptions options, bool embed, bool copy, CancellationToken cancellationToken)
     {
         var current = controller ?? throw new InvalidOperationException(IsDisposed ? "The view is disposed." : "The view is not shown yet.");
         WantIcons(null);
@@ -122,6 +125,13 @@ public sealed partial class MusselDiagramView
             if (root.GetProperty("tooLarge").GetBoolean())
             {
                 return new DiagramExportResult(null, Options.Localize(new DiagramReason(DiagramReasonKind.TooLarge)), issues);
+            }
+
+            if (copy)
+            {
+                var copied = await ScriptCalls.TryInvokeAsync(current, "copyExport", pending).ConfigureAwait(true);
+                pending = 0;
+                return new DiagramExportResult(null, copied || IsDisposed ? null : Options.Localize(new DiagramReason(DiagramReasonKind.Clipboard)), issues);
             }
 
             if (await ScriptCalls.TakeExportAsync(current, pending).ConfigureAwait(true) is not { } reference)

@@ -21,6 +21,14 @@ internal sealed record ScriptOptions
 
     public required string Tool { get; init; }
 
+    public string? PlacingType { get; init; }
+
+    public ScriptPaletteItem? PlacingItem { get; init; }
+
+    public required bool ToolLocked { get; init; }
+
+    public required int ToolNumber { get; init; }
+
     public required bool PanEnabled { get; init; }
 
     public required bool ZoomEnabled { get; init; }
@@ -64,6 +72,10 @@ internal sealed record ScriptOptions
     public string? LinkType { get; init; }
 
     public required bool DropEnabled { get; init; }
+
+    public required bool ExternalDrop { get; init; }
+
+    public required bool ExternalPaste { get; init; }
 
     public required bool TextEditEnabled { get; init; }
 
@@ -227,6 +239,10 @@ internal sealed record ScriptCommand
     public required bool AppCanExecute { get; init; }
 
     public required bool Builtin { get; init; }
+
+    public required bool UsesPasteEvent { get; init; }
+
+    public required bool WritesClipboard { get; init; }
 }
 
 internal sealed record ScriptLink
@@ -403,6 +419,8 @@ internal sealed record ScriptTable(long Version, IReadOnlyList<ScriptBox> Boxes,
 
 internal sealed record ScriptChanges(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptBoxLabels> Labels, IReadOnlyList<ScriptLink> Links, IReadOnlyList<string> Removed);
 
+internal sealed record ScriptPaletteItem(string Id, double X, double Y, double W, double H, IReadOnlyList<string> Types, IReadOnlyDictionary<string, int> Counts);
+
 internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? ElementId = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, GenerationMode = JsonSourceGenerationMode.Serialization, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
@@ -413,12 +431,15 @@ internal sealed record ScriptCommitResult(bool Accepted, long Version, string? R
 [JsonSerializable(typeof(ScriptTable))]
 [JsonSerializable(typeof(ScriptChanges))]
 [JsonSerializable(typeof(ScriptCommitResult))]
+[JsonSerializable(typeof(ScriptPaletteItem))]
 [JsonSerializable(typeof(List<ScriptCommand>))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 internal sealed partial class ScriptJsonContext : JsonSerializerContext;
 
 internal static class ScriptJson
 {
+    public static string ToJson(ScriptPaletteItem value) => JsonSerializer.Serialize(value, ScriptJsonContext.Default.ScriptPaletteItem);
+
     public static JsonElement ToElement(ScriptOptions value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptOptions);
 
     public static JsonElement ToElement(ScriptBounds value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptBounds);

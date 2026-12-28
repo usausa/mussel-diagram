@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using System.Collections.Immutable;
+
 using MusselDiagram.Internal;
 
 public sealed class OverlayTests : BunitContext
@@ -66,6 +68,20 @@ public sealed class OverlayTests : BunitContext
         Assert.DoesNotContain("cursor", a, StringComparison.Ordinal);
         Assert.Contains("--mussel-diagram-override-stroke: #123456;", a, StringComparison.Ordinal);
         Assert.DoesNotContain("display", cut.Find("g.mussel-diagram-link[data-id='ab']").GetAttribute("style") ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ABadgeFindsItsIconByTheNewNameAlsoAfterTheSchemaIsReplaced()
+    {
+        var diagram = CreateDiagram();
+        var overlays = new Dictionary<string, DiagramOverlay> { ["a"] = new() { Badges = [new DiagramBadge { Icon = "old:bolt" }] } };
+        var cut = RenderView(diagram, overlays, []);
+        Assert.Empty(cut.FindAll(".mussel-diagram-badge-icon"));
+
+        await cut.InvokeAsync(() => diagram.Schema = Schema with { Renames = ImmutableDictionary<string, string>.Empty.Add("old:bolt", "test:bolt") });
+
+        var href = cut.Find(".mussel-diagram-badge-icon").GetAttribute("href");
+        Assert.NotNull(cut.Find($"defs {href}"));
     }
 
     [Fact]

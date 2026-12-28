@@ -254,7 +254,7 @@ internal static class ScriptTables
             Label = type.DisplayName ?? type.Name,
             Description = String.IsNullOrWhiteSpace(type.Description) ? null : type.Description,
             Category = type.Category,
-            CategoryLabel = TypeSearch.CategoryLabel(type, context.Index),
+            CategoryLabel = TypeSearch.CategoryLabel(type.Category, context.Index),
             Search = type.SearchWords.IsEmpty ? null : [.. type.SearchWords],
             Slots = [.. LabelLayout.SlotsOf(type, isGroup).Select(static x => new ScriptSlot { Name = x.Name, Editable = x.Editable, MaxLines = x.MaxLines ?? 0, Placeholder = x.DefaultText, Outside = OutsideLabels.Contains(x) ? true : null })],
             Group = isGroup,

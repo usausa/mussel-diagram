@@ -61,6 +61,18 @@ public sealed class MusselDiagramViewTests : BunitContext
     }
 
     [Fact]
+    public void AnEmptyIconOfAnElementHidesTheIconOfItsType()
+    {
+        var diagram = CreateDiagram();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        Assert.Single(cut.FindAll("g.mussel-diagram-node[data-id='a'] .mussel-diagram-icon"));
+
+        diagram.Replace(((DiagramNode)diagram.Find("a")!) with { Icon = string.Empty });
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("g.mussel-diagram-node[data-id='a'] .mussel-diagram-icon")));
+    }
+
+    [Fact]
     public void BoxesCarryTheirShapeIconLabelAndPorts()
     {
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));

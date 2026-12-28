@@ -21,7 +21,8 @@ public sealed record DiagramTexts
             [DiagramReasonKind.Nesting] = "The element can't be placed here.",
             [DiagramReasonKind.Changed] = "The diagram has changed. Try again.",
             [DiagramReasonKind.Canceled] = "The change was canceled.",
-            [DiagramReasonKind.TooLarge] = "The image is too large for the browser to draw."
+            [DiagramReasonKind.TooLarge] = "The image is too large for the browser to draw.",
+            [DiagramReasonKind.Clipboard] = "The image couldn't be copied."
         },
         Issues = new Dictionary<DiagramIssueKind, string>
         {
@@ -45,7 +46,8 @@ public sealed record DiagramTexts
             [DiagramIssueKind.RejectedUrl] = "URLs not allowed in '{0}' were ignored: {1}",
             [DiagramIssueKind.UnreadableIcon] = "The icon '{0}' can't be read as SVG.",
             [DiagramIssueKind.ImageNotEmbedded] = "The image '{0}' couldn't be embedded.",
-            [DiagramIssueKind.InvalidLook] = "Removed style values that can't be used."
+            [DiagramIssueKind.InvalidLook] = "Removed style values that can't be used.",
+            [DiagramIssueKind.InvalidPermissions] = "Unknown permissions were ignored: {0}"
         },
         Commands = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -55,6 +57,7 @@ public sealed record DiagramTexts
             ["DeleteAndReconnect"] = "Delete and reconnect",
             ["Cut"] = "Cut",
             ["Copy"] = "Copy",
+            ["CopyImage"] = "Copy as image",
             ["Paste"] = "Paste",
             ["PasteInPlace"] = "Paste in place",
             ["Duplicate"] = "Duplicate",

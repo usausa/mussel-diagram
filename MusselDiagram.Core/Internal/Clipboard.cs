@@ -89,7 +89,7 @@ internal static class Clipboard
 
     public static ClipboardContent? FromElements(IEnumerable<DiagramElement> elements, SchemaIndex index)
     {
-        var list = elements.ToList();
+        var list = ElementRenames.Rename([.. elements], index);
         var ids = list.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
         var tree = new List<DiagramGroup>();
         var nodes = new List<DiagramNode>();
@@ -117,10 +117,26 @@ internal static class Clipboard
         }
 
         editor.Complete();
-        var snapshot = editor.Build(0);
-        return Copy(snapshot, index, snapshot.Groups.Cast<DiagramBox>().Concat(snapshot.Nodes).Where(static x => x.ParentId is null).Select(static x => x.Id));
+        return CopyAll(editor.Build(0), index);
 
         bool IsInside(string? parentId) => (parentId is null) || ids.Contains(parentId);
+    }
+
+    public static ClipboardContent? CopyAll(DiagramSnapshot snapshot, SchemaIndex index) =>
+        Copy(snapshot, index, snapshot.Groups.Cast<DiagramBox>().Concat(snapshot.Nodes).Where(static x => x.ParentId is null).Select(static x => x.Id));
+
+    public static ImmutableArray<DiagramElement> Detached(ClipboardContent content)
+    {
+        var ids = content.Elements.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. content.Elements.Select(x => x switch
+            {
+                DiagramNode { ParentId: { } parentId } node when !ids.Contains(parentId) => node with { ParentId = null, Attachment = null },
+                DiagramGroup { ParentId: { } parentId } group when !ids.Contains(parentId) => group with { ParentId = null },
+                _ => x
+            })
+        ];
     }
 
     public static DiagramRect Bounds(ClipboardContent content)
@@ -148,7 +164,7 @@ internal static class Clipboard
 
     public static (PasteResult? Result, DiagramReason? Reason) Paste(DiagramSnapshot snapshot, SchemaIndex index, ClipboardContent content, DiagramPoint offset, IReadOnlyDictionary<string, string>? ids = null, PasteParent parent = default)
     {
-        var elements = ReferenceEquals(content.Index.Schema, index.Schema) ? content.Elements : DiagramJsonFormat.Convert(content.Elements, content.Index, index);
+        var elements = ReferenceEquals(content.Index.Schema, index.Schema) ? ElementRenames.Rename(content.Elements, index) : DiagramJsonFormat.Convert(content.Elements, content.Index, index);
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var element in elements)
         {

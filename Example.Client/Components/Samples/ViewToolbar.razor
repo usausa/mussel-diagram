@@ -17,6 +17,10 @@
         <MudIconButton Icon="@Icons.Material.Filled.PanTool" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Pan)" aria-label="手のひら" aria-pressed="@PressedOf(Tool == DiagramTool.Pan)" title="手のひら" data-tool="pan" OnClick="PanAsync" />
         <MudIconButton Icon="@Icons.Material.Filled.Timeline" Size="Size.Small" Color="@ColorOf(Tool == DiagramTool.Connect)" aria-label="コネクタ" aria-pressed="@PressedOf(Tool == DiagramTool.Connect)" title="コネクタ" data-tool="connect" OnClick="ConnectAsync" />
         <MudIconButton Icon="@Icons.Material.Filled.DoNotTouch" Size="Size.Small" Color="@ColorOf(Selects(DiagramBackgroundDragMode.None))" aria-label="背景操作なし" aria-pressed="@PressedOf(Selects(DiagramBackgroundDragMode.None))" title="背景操作なし" data-tool="none" OnClick="@(() => SelectAsync(DiagramBackgroundDragMode.None))" />
+        @if (ToolLockedChanged.HasDelegate)
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.PushPin" Size="Size.Small" Color="@ColorOf(ToolLocked)" aria-label="ツールを固定" aria-pressed="@PressedOf(ToolLocked)" title="ツールを固定" data-action="lock-tool" OnClick="ToggleToolLockAsync" />
+        }
     </div>
     @if (SnapToElementsChanged.HasDelegate)
     {

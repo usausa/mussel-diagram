@@ -185,7 +185,7 @@ internal static class DiagramValidator
     {
         foreach (var box in snapshot.Groups.Cast<DiagramBox>().Concat(snapshot.Nodes))
         {
-            if ((box.Icon is { } icon) && !IconUrls.IsAllowed(icon) && !IconUrls.IsReference(icon, index.Schema))
+            if ((box.Icon is { Length: > 0 } icon) && !IconUrls.IsAllowed(icon) && !IconUrls.IsReference(icon, index.Schema))
             {
                 issues.Add(Issue(DiagramIssueSeverity.Warning, DiagramIssueKind.RejectedUrl, [box.Id], [box.Id, icon]));
             }

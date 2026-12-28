@@ -64,6 +64,12 @@ public sealed partial class ViewToolbar
     public EventCallback<bool> SnapToElementsChanged { get; set; }
 
     [Parameter]
+    public bool ToolLocked { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> ToolLockedChanged { get; set; }
+
+    [Parameter]
     public double Zoom { get; set; } = 1;
 
     [Parameter]
@@ -99,6 +105,8 @@ public sealed partial class ViewToolbar
     private Task ConnectAsync() => ToolChanged.InvokeAsync(DiagramTool.Connect);
 
     private Task ToggleSnapAsync() => SnapToElementsChanged.InvokeAsync(!SnapToElements);
+
+    private Task ToggleToolLockAsync() => ToolLockedChanged.InvokeAsync(!ToolLocked);
 
     private async Task SelectAsync(DiagramBackgroundDragMode mode)
     {

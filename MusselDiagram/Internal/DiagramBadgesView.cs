@@ -88,10 +88,11 @@ internal sealed class DiagramBadgesView : ComponentBase
 
             builder.CloseElement();
 
-            var iconId = badge.Icon is null ? null : Context.FindIconId(badge.Icon);
+            var icon = badge.Icon is null ? null : Context.Index.IconNameOf(badge.Icon);
+            var iconId = icon is null ? null : Context.FindIconId(icon);
             if (iconId is not null)
             {
-                var dark = Context.HasDarkIcon(badge.Icon!);
+                var dark = Context.HasDarkIcon(icon!);
                 builder.OpenElement(30, "use");
                 builder.AddAttribute(31, "class", dark ? "mussel-diagram-badge-icon mussel-diagram-icon-light" : "mussel-diagram-badge-icon");
                 builder.AddAttribute(32, "href", $"#{iconId}");

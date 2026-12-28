@@ -16,6 +16,8 @@ public static class DiagramCommands
 
     public const string Copy = nameof(Copy);
 
+    public const string CopyImage = nameof(CopyImage);
+
     public const string Paste = nameof(Paste);
 
     public const string PasteInPlace = nameof(PasteInPlace);
@@ -184,6 +186,8 @@ public sealed class DiagramCommand
     public required Func<DiagramCommandContext, Task> Execute { get; init; }
 
     internal bool Local { get; init; }
+
+    internal bool Builtin { get; init; }
 
     internal Func<string, string>? DefaultName { get; init; }
 

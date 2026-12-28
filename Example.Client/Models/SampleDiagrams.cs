@@ -75,7 +75,8 @@ public static class SampleDiagrams
                 CreateContent = static c => new DiagramContent { Label = c.Value ?? $"星 {c.Snapshot.Nodes.Count(x => x.Type == "star") + 1}" }
             },
             IconNode("triangle", "三角形", "sample:triangle") with { GetTooltip = static box => box.Label is null ? null : $"三角形: {box.Label}" },
-            IconNode("pin", "ピン", "sample:pin") with { Attachable = true }
+            IconNode("pin", "ピン", "sample:pin") with { Attachable = true },
+            IconNode("picture", "画像", string.Empty) with { Size = new DiagramSize(160, 120), Look = new DiagramLook { Fill = "none", Stroke = "none" }, InPalette = false }
         ],
         GroupTypes =
         [
@@ -87,7 +88,8 @@ public static class SampleDiagrams
         [
             new DiagramCategory { Name = "shape", DisplayName = "図形" },
             new DiagramCategory { Name = "icon", DisplayName = "アイコン" },
-            new DiagramCategory { Name = "group", DisplayName = "グループ" }
+            new DiagramCategory { Name = "group", DisplayName = "グループ" },
+            new DiagramCategory { Name = "registered", DisplayName = "登録済み" }
         ],
         DefaultGroupType = "group",
         LinkTypes =
@@ -117,6 +119,23 @@ public static class SampleDiagrams
             }
         ]
     };
+
+    public static ImmutableArray<DiagramPaletteItem> PaletteItems { get; } =
+    [
+        new()
+        {
+            Id = "steps",
+            Name = "2 つの手順",
+            Category = "registered",
+            Description = "矢印でつないだ 2 つの長方形",
+            Elements =
+            [
+                new DiagramNode { Id = "first", Type = "rectangle", Bounds = new DiagramRect(0, 0, 100, 60), Label = "手順 1" },
+                new DiagramNode { Id = "second", Type = "rectangle", Bounds = new DiagramRect(160, 0, 100, 60), Label = "手順 2" },
+                Link("next", "arrow", "first", "second")
+            ]
+        }
+    ];
 
     public static Diagram CreateBasic()
     {

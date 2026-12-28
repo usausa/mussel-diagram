@@ -59,6 +59,9 @@ public sealed class DiagramSnapshot
 
     internal LinkLanes? CachedLanes { get; private set; }
 
+    internal DiagramSnapshot WithVersion(long version) =>
+        version == Version ? this : new DiagramSnapshot(version, Elements, Nodes, Groups, Links, SharedItems, CachedObstacles, CachedTrees, CachedLanes, ManualLinks);
+
     private Lookup Index => field ??= new Lookup(this);
 
     public DiagramElement? Find(string id) => Elements.GetValueOrDefault(id);

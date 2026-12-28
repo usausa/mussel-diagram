@@ -32,6 +32,7 @@ public sealed partial class MusselDiagramView
             iconContext = RenderContext;
             iconSnapshot = null;
             Symbols.Use(RenderContext);
+            WantBadgeIcons();
         }
 
         var snapshot = change?.After ?? Snapshot;
@@ -62,7 +63,7 @@ public sealed partial class MusselDiagramView
             {
                 if (item.Badge.Icon is { } icon)
                 {
-                    Symbols.Want(icon);
+                    Symbols.Want(RenderContext.Index.IconNameOf(icon));
                 }
             }
         }

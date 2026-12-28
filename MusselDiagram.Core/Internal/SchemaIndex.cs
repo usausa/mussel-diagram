@@ -25,7 +25,7 @@ internal sealed class SchemaIndex
 
     private readonly Dictionary<string, DiagramLook> presets = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<DiagramLook, DiagramLook> looks = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<DiagramLook, ResolvedLook> looks = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<DiagramBoxType, ImmutableArray<PortPlacement>> typePorts = new(ReferenceEqualityComparer.Instance);
 
@@ -39,6 +39,14 @@ internal sealed class SchemaIndex
         foreach (var preset in schema.Presets)
         {
             presets.TryAdd(preset.Name, preset.Look);
+        }
+
+        foreach (var set in schema.IconSets)
+        {
+            foreach (var icon in set.Icons)
+            {
+                icons.TryAdd($"{set.Prefix}:{icon.Id}", icon);
+            }
         }
 
         foreach (var type in schema.NodeTypes)
@@ -75,14 +83,6 @@ internal sealed class SchemaIndex
             sharedItemTypes.TryAdd(type.Name, type);
             Register(type);
         }
-
-        foreach (var set in schema.IconSets)
-        {
-            foreach (var icon in set.Icons)
-            {
-                icons.TryAdd($"{set.Prefix}:{icon.Id}", icon);
-            }
-        }
     }
 
     public DiagramSchema Schema { get; }
@@ -107,6 +107,27 @@ internal sealed class SchemaIndex
 
     public static JsonTypeInfo? FindDataType(Type type) => KnownDataTypes.GetValueOrDefault(type);
 
+    public string NodeTypeNameOf(string name) => NewNameOf(name, nodeTypes);
+
+    public string GroupTypeNameOf(string name) => NewNameOf(name, groupTypes);
+
+    public string BoxTypeNameOf(string name)
+    {
+        if (groupTypes.ContainsKey(name))
+        {
+            return name;
+        }
+
+        var node = NodeTypeNameOf(name);
+        return nodeTypes.ContainsKey(node) ? node : GroupTypeNameOf(name);
+    }
+
+    public string LinkTypeNameOf(string name) => NewNameOf(name, linkTypes);
+
+    public string SharedItemTypeNameOf(string name) => NewNameOf(name, sharedItemTypes);
+
+    public string IconNameOf(string name) => NewNameOf(name, icons);
+
     public DiagramType? FindType(DiagramElement element) => element switch
     {
         DiagramBox box => FindBoxType(box),
@@ -130,9 +151,9 @@ internal sealed class SchemaIndex
 
     public DiagramIcon? FindIcon(string reference) => icons.GetValueOrDefault(reference);
 
-    public DiagramLook LookOf(DiagramBoxType type) => Resolve(type.Look);
+    public ResolvedLook LookOf(DiagramBoxType type) => Resolve(type.Look);
 
-    public DiagramLook LookOf(DiagramLinkType type) => Resolve(type.Look);
+    public ResolvedLook LookOf(DiagramLinkType type) => Resolve(type.Look);
 
     public IDiagramTreeLayout? TreeArrangementOf(DiagramBox box) => box is DiagramNode { Attachment: null } ? (FindBoxType(box) as DiagramNodeType)?.TreeArrangement : null;
 
@@ -196,34 +217,40 @@ internal sealed class SchemaIndex
     private static ImmutableArray<PortPlacement> InBand(ImmutableArray<PortPlacement> ports, double height) =>
         ports.Any(x => x.Along > height) ? [.. ports.Select(x => x.Along > height ? x with { Along = height } : x)] : ports;
 
-    private DiagramLook Resolve(DiagramLook look) => looks.GetValueOrDefault(look) ?? look;
-
-    private void AddLook(DiagramLook look)
+    private string NewNameOf<T>(string name, Dictionary<string, T> known)
     {
-        if (looks.ContainsKey(look))
+        var renames = Schema.Renames;
+        if (renames.IsEmpty || known.ContainsKey(name))
         {
-            return;
+            return name;
         }
 
-        if ((look.Preset is not { } name) || (presets.GetValueOrDefault(name) is not { } preset))
+        var last = name;
+        for (var i = 0; renames.TryGetValue(last, out var next); i++)
         {
-            looks[look] = look;
-            return;
+            if (i == renames.Count)
+            {
+                return name;
+            }
+
+            last = next;
         }
 
-        looks[look] = new DiagramLook
-        {
-            Shape = look.Shape != DiagramShape.Rectangle ? look.Shape : preset.Shape,
-            CornerRadius = look.CornerRadius != 0 ? look.CornerRadius : preset.CornerRadius,
-            Path = look.Path ?? preset.Path,
-            Icon = look.Icon ?? preset.Icon,
-            Fill = look.Fill ?? preset.Fill,
-            Stroke = look.Stroke ?? preset.Stroke,
-            StrokeWidth = look.StrokeWidth ?? preset.StrokeWidth,
-            Dash = look.Dash != DiagramDash.Solid ? look.Dash : preset.Dash,
-            Preset = name
-        };
+        return known.ContainsKey(last) ? last : name;
     }
+
+    private ResolvedLook Resolve(DiagramLook look)
+    {
+        if (looks.TryGetValue(look, out var known))
+        {
+            return known;
+        }
+
+        var resolved = ResolvedLook.Of(look, look.Preset is { } name ? presets.GetValueOrDefault(name) : null);
+        return resolved.Icon is { } icon ? resolved with { Icon = IconNameOf(icon) } : resolved;
+    }
+
+    private void AddLook(DiagramLook look) => looks[look] = Resolve(look);
 
     private void AddOutline(DiagramBoxType type)
     {

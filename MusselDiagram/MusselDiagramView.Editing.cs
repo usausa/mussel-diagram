@@ -18,6 +18,8 @@ public sealed partial class MusselDiagramView
 
     private IReadOnlyList<string>? recentTypesParameter;
 
+    private SchemaIndex? recentIndex;
+
     [Parameter]
     public bool DropEnabled { get; set; } = true;
 
@@ -129,10 +131,14 @@ public sealed partial class MusselDiagramView
 
     private void RefreshRecentTypes()
     {
-        if (!ReferenceEquals(RecentTypes, recentTypesParameter))
+        var index = Diagram.Index;
+        var replaced = !ReferenceEquals(RecentTypes, recentTypesParameter);
+        if (replaced || !ReferenceEquals(index, recentIndex))
         {
+            var names = replaced ? RecentTypes ?? [] : recentTypes;
             recentTypesParameter = RecentTypes;
-            recentTypes = [.. (RecentTypes ?? []).Where(static x => !String.IsNullOrEmpty(x)).Distinct(StringComparer.Ordinal)];
+            recentIndex = index;
+            recentTypes = [.. names.Where(static x => !String.IsNullOrEmpty(x)).Select(index.BoxTypeNameOf).Distinct(StringComparer.Ordinal)];
         }
 
         var count = RecentTypeCount;
@@ -240,8 +246,8 @@ public sealed partial class MusselDiagramView
     internal IReadOnlyList<string> SearchTypes(string query)
     {
         var index = Diagram.Index;
-        var types = TypeSearch.InPaletteOrder([.. index.Schema.NodeTypes, .. index.Schema.GroupTypes], index).ToList();
-        return [.. TypeSearch.Search(types, query, index, SearchNormalizer).Select(static x => x.Name)];
+        var types = TypeSearch.InPaletteOrder([.. index.Schema.NodeTypes, .. index.Schema.GroupTypes], index).Select(static x => new PaletteEntry(x, null)).ToList();
+        return [.. TypeSearch.Search(types, query, index, SearchNormalizer).Select(static x => x.Type!.Name)];
     }
 
     private string? TextOf(DiagramElement element, string slot) => element switch
@@ -435,16 +441,14 @@ public sealed partial class MusselDiagramView
 
     private void OnClipboardChanged(object? sender, EventArgs e) => _ = InvokeAsync(RefreshCommandsAsync);
 
-    private Task CopyAsync(DiagramCommandContext context)
-    {
-        CurrentClipboard.Set(Internal.Clipboard.Copy(Snapshot, Diagram.Index, context.SelectedIds));
-        return RefreshCommandsAsync();
-    }
-
     private async Task CutAsync(DiagramCommandContext context)
     {
+        var diagram = Diagram;
         await CopyAsync(context).ConfigureAwait(true);
-        await DeleteAsync(context.SelectedIds, true, false).ConfigureAwait(true);
+        if (Editable && !IsDisposed && ReferenceEquals(diagram, Diagram))
+        {
+            await DeleteAsync(context.SelectedIds, true, false).ConfigureAwait(true);
+        }
     }
 
     private Task DeleteAsync(IEnumerable<string> selection, bool isCut, bool reconnect)
@@ -493,33 +497,6 @@ public sealed partial class MusselDiagramView
                 }
             }),
             snapshot => Deleted.InvokeAsync(new DiagramDeletedEventArgs(removed, isCut, snapshot)));
-    }
-
-    private Task PasteAsync(bool inPlace, DiagramPoint? at)
-    {
-        if (CurrentClipboard.Content is not { } content)
-        {
-            return Task.CompletedTask;
-        }
-
-        if (at is { } point)
-        {
-            return AddCopyAtAsync(content, point);
-        }
-
-        if (!ReferenceEquals(content, pastedContent))
-        {
-            pastedContent = content;
-            pastes = 0;
-        }
-
-        if (!inPlace)
-        {
-            pastes++;
-        }
-
-        var step = inPlace ? 0 : Diagram.Schema.GridSize * 2 * pastes;
-        return AddCopyAsync(content, new DiagramPoint(step, step), false, default);
     }
 
     private static double Snap(double value, double grid) => grid > 0 ? Math.Floor((value / grid) + 0.5) * grid : value;

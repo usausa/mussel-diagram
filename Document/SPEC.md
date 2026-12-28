@@ -21,7 +21,7 @@ The behaviour of the diagram. Parameters, types, theme variables and limits are 
 | Icon set | Icons under one prefix. The app imports it and adds it to the schema |
 | Rule | Whether a connection, nesting, move or delete is allowed. Rules declared in the types are checked the same way in the browser and in C#. Rules the app adds in C# are checked at commit |
 | View (`MusselDiagramView`) | The component that shows and edits a diagram. It can be read-only |
-| Palette | The component that lists the types that can be placed. It sits apart from the view |
+| Palette | The component that lists the types and the items that can be placed. It sits apart from the view |
 | Minimap | The component that shows the whole diagram in small, with the area the view shows |
 | Type picker | A small list that opens over the view to find and choose a type. It adds an element from a link, an arrow or a port, and searches and places a type |
 | Command | A named operation in the command registry, run by keys or by the toolbar and menus of the app |
@@ -52,7 +52,7 @@ With `MusselDiagram.Core` alone, a server, a worker or a command-line tool can c
 | Component | Role |
 |---|---|
 | `MusselDiagramView` | The view. It draws the diagram and handles selection, moving, connecting, panning and zooming |
-| `MusselDiagramPalette` | The palette. It lists the types that can be placed and drags them onto the view |
+| `MusselDiagramPalette` | The palette. It lists the types and the items that can be placed, and places them on the view |
 | `MusselDiagramMinimap` | The minimap. It shows the whole diagram in small, and pans and zooms the view |
 | `DiagramCommandRegistry` | The command registry. Not a visual component. It holds the named operations and whether each is enabled |
 | `MusselDiagramDragSource` | Wraps an HTML element of the app so that a drag into the view under the pointer can start from it (Palette) |
@@ -92,7 +92,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - A type is a name in the schema. Elements of unregistered types are kept intact (Types and rules)
 - Positions and sizes are in world coordinates (CSS pixels at 100% zoom, y pointing down). Children are not relative to their parent. There is no origin, and boxes lie inside ±1e12 (Snapshots and changes)
 - The position is the top left corner. There is no rotation or flipping
-- Nodes and groups draw the icon of their type, or the `Icon` of the element when it has one (the ID of an imported icon, or an image URL). Importing is in Palette and AWS architecture diagrams
+- Nodes and groups draw the icon of their type, or the `Icon` of the element when it has one (the ID of an imported icon, or an image URL; empty for no icon, not even that of the type). Importing is in Palette and AWS architecture diagrams
 - Nodes and groups can each have a `Look` (`DiagramBoxLook`) with a fill, a stroke color, a stroke width, a dash and a text color, and links a `Look` (`DiagramLinkLook`) with a color, a width, a dash, source and target markers, a line form and a corner radius. Items left null use the values of the type
 - Nodes, groups and links also have a lock (`Locked`) and element permissions (`Permissions`) (Types and rules)
 
@@ -257,7 +257,16 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 
 - The `Kind` of a group must equal the kind of its type. Otherwise writing throws
 - A schema can have a default link type (Ports below) and a default group type (grouping in Commands and keys)
-- When the schema is replaced, the view sends it to JS again. The snapshot and the undo history stay. Elements of removed types become unregistered, and the whole-diagram check reports links to removed ports
+- When the schema is replaced, the view sends it to JS again. The snapshot and the undo history stay, unless old names are replaced (Renamed types and icons below). Elements of removed types become unregistered, and the whole-diagram check reports links to removed ports
+
+### Renamed types and icons
+
+- `Renames` of the schema maps old names to new ones. One table serves the names of the types of all kinds of elements and the references of icons (`prefix:id`)
+- A name is replaced only when it is not registered and its new name is. A new name that was renamed again is followed to the last one. A table that goes around in a circle replaces nothing
+- Elements get the new names when they enter a diagram by loading, a paste or `PlaceAsync`. Their data is read as the data type of the new name, and data it cannot read stays `JsonElement`
+- When the schema of a diagram is replaced, the elements it has, and those that undo and redo bring back, get the new names too. This is neither an undo step nor a change for `IsModified`. When an element got a new name, the version grows by 1 and `Diagram.Changed` reports the elements with the origin `Api`. Routes are not computed again
+- The icon of a type, a preset or a badge is found by its new name, and the recently used types are shown and kept by their new names
+- Elements the app passes to `Add`, `Connect` and `Replace`, and the names of types in the rules of the schema and the app, are used as they are
 
 ### Unregistered types
 
@@ -386,7 +395,7 @@ From back to front:
 
 | Operation | Behaviour |
 |---|---|
-| Pan | Space+drag, middle-button drag, wheel (vertical), Shift+wheel (horizontal). On touch, a one-finger drag on the background. A left drag on the background is box selection by default, and pans with `BackgroundDragMode` `Pan`. With `Tool` `Pan`, a left drag and a one-finger drag pan from anywhere (Selection and moving) |
+| Pan | Space+drag, middle-button drag, wheel (vertical), Shift+wheel (horizontal). On touch, a one-finger drag on the background. A left drag on the background is box selection by default, and pans with `BackgroundDragMode` `Pan`. With `Tool` `Pan`, a left drag and a one-finger drag pan from anywhere (Selection and moving). With `Tool` `Place`, a one-finger drag pans from anywhere |
 | Zoom | Ctrl+wheel, Alt+wheel, pinch (keeping the point under the pointer still), and the zoom commands |
 | Fit | Sets the zoom and position so that the whole diagram, or the selected elements, fit with a margin. The whole diagram includes the labels and badges drawn outside the elements, and hand-made routes count with their points. An element can also be brought to the center. Right after a change, fitting and centering wait until the change is drawn |
 
@@ -470,7 +479,7 @@ C# and JS compute the port positions with the same formula from the type and the
 
 ### Styles and themes
 
-- The colors, strokes and text of a type are values or CSS variables. Named sets of looks (presets) are registered in the schema, and types use them by name
+- The colors, strokes and text of a type are values or CSS variables. Named sets of looks (presets) are registered in the schema, and types use them by name. Each value comes from the type, then from the preset, then from the default (a rectangle, no rounding, a solid line), so a type can write a default to turn a value of its preset back. An empty `Icon` means no icon, not even that of the preset
 - The `Look` of an element takes priority over the look of its type, and render overrides (State overlays) take priority over the `Look`. The text color of an element takes priority over the colors of the slot formats
 - The SVG elements of an element have a class for its kind (`mussel-diagram-node` and so on) and an attribute with its type name, so CSS of the app can style each type
 - CSS draws each state: selected, hover, not allowed, connection candidate, drop target, awaiting commit, error, warning
@@ -493,6 +502,7 @@ C# and JS compute the port positions with the same formula from the type and the
 | The background with `BackgroundDragMode` `Pan` | `grab`, and `grabbing` while moving |
 | Everywhere with `Tool` `Pan` | `grab`, and `grabbing` while moving |
 | An element that can connect with `Tool` `Connect` | `crosshair` |
+| Everywhere with the place tool (Placing by pressing), except where the element cannot be placed | `crosshair` |
 | Everywhere while waiting for the second press of a link (Connecting), except on an element that cannot be connected | `crosshair` |
 | A movable element | `move` |
 | Dragging with Ctrl (Cmd on Mac) to duplicate | `copy` |
@@ -511,7 +521,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 
 ### Selection
 
-- The selection is a set of element IDs per view. JS changes and draws it at once and reports it to C# (`SelectionChanged`). The app reads it with `SelectedIds` and changes it with `SelectAsync` and `ClearSelectionAsync`
+- The selection is a set of element IDs per view. JS changes and draws it at once and reports it to C# (`SelectionChanged`). The command states are updated before that event, so its handler can read `IsEnabled`. The app reads it with `SelectedIds` and changes it with `SelectAsync` and `ClearSelectionAsync`
 - Nodes, groups and links can be selected. Shared items cannot
 - A click selects the frontmost element under the pointer. A group is selected by its frame, header or ports (Rendering)
 - A click on a port that can start a link does not change the selection and opens the type picker (Palette). With `Tool` `Connect`, it starts a link instead
@@ -519,7 +529,9 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - Box selection, a left drag on the background, selects the elements entirely inside the rectangle. A link that is not drawn (outside the drawn area) is selected when the boxes at both its ends are inside. With Shift, it adds to the current selection. Selecting the elements that only touch the rectangle is added later, when needed
 - `BackgroundDragMode` decides what a left drag on the background does with a mouse or a pen: `BoxSelect` (the default), `Pan` or `None`. A click on the background clears the selection in every mode. Touch keeps its gestures (a one-finger drag pans, and a drag after a long press selects)
 - With `Tool` `Pan` (the default is `Select`), a left drag with a mouse or a pen and a one-finger drag pan from anywhere, nodes, links and ports included, and `BackgroundDragMode` is not used. Clicks, double-clicks and long presses neither change the selection or the text nor open the type picker, but the click events are still raised. The selection stays without handles, and the keys and dropping from the palette work as usual
-- With `Tool` `Connect`, a drag on a node or a group draws a link from it instead of moving it, and a click starts a link that the next press ends (Connecting) instead of selecting it. A type that connects as a whole starts from the whole element, and a type with ports only from the nearest port that is not `In` and is below its `MaxLinks`. On an element that cannot start a link, neither the drag nor the click does anything. The background, double-clicks, links and their labels work as with `Select`, and so do clicks on elements while `ConnectEnabled` is off or the view is read-only. The tool stays until the app changes `Tool`
+- With `Tool` `Connect`, a drag on a node or a group draws a link from it instead of moving it, and a click starts a link that the next press ends (Connecting) instead of selecting it. A type that connects as a whole starts from the whole element, and a type with ports only from the nearest port that is not `In` and is below its `MaxLinks`. On an element that cannot start a link, neither the drag nor the click does anything. The background, double-clicks, links and their labels work as with `Select`, and so do clicks on elements while `ConnectEnabled` is off or the view is read-only. The tool stays until the app or the user changes the tool
+- With `Tool` `Place`, a press places an element of `PlacingType` (Placing by pressing in Palette)
+- The view keeps the tool. `Tool` and `ToolChanged` (`@bind-Tool`) and `PlacingType` and `PlacingTypeChanged` bind it. Without binding, the tool still changes when the user picks an item of the palette, and `Tool` and `PlacingType` change it when the app gives another value. Only `Place`, and `Select` after it, are set by the view
 - A click on the background, Esc outside an operation, and passing another diagram to the view clear the selection. Elements that no longer exist leave the selection
 - Selected nodes and groups show a frame, selected links a highlight and a handle at each end (reconnecting is in Connecting), and resizable elements show resize handles. All of them keep the same width and size on screen
 - Commands and commits that JS sends to C# carry the selection of that moment, unless it is the selection JS sent last; then C# uses the selection it received last. Even when the selection known to C# is behind, they act on the selection the user saw. When a call that carries the selection fails or gets no answer, the next one carries the whole selection again
@@ -613,7 +625,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 | ContextMenu, Shift+F10 | Keeps the selection | The bounds of the selection in the view, otherwise the pointer or the middle of the view |
 
 - `DiagramContextMenuEventArgs` has `ElementId` (null for the background and the keys), `SelectedIds`, `Position` (in the diagram; the middle of the selection for the keys), `Anchor` (`DiagramAnchor`, the rectangle in the viewport for a popup), `Input` (`Mouse`, `Pen`, `Touch`, `Keyboard`) and `Version` (of the snapshot at that moment). Commands act on the selection and the diagram of the moment they run, and the app compares `SelectedIds` and `Version` to tell an old menu
-- Over the view the menu of the browser does not open, except over inputs (the text editor, the type picker and inputs in templates) and the selection template. A long press on an element still adds to or removes from the selection, and with `Tool` `Pan` a long press opens no menu
+- Over the view the menu of the browser does not open, except over inputs (the text editor, the type picker and inputs in templates) and the selection template. A long press on an element still adds to or removes from the selection, and with `Tool` `Pan` a long press opens no menu. No menu opens with the place tool (Placing by pressing in Palette), except by the keys
 - `DiagramSelectionTemplate` renders the buttons of the app for the selection (`DiagramSelectionContext`: `SelectedIds`, `Elements`, `Bounds`). JS places one 32 px above the middle of the bounds of the selection, outside the handles and the connect arrows, below when there is no room above, and inside the view from the sides. Its size does not change with the zoom, and it follows panning and zooming
 - It is hidden while dragging, waiting for the second press of a link (Connecting), editing text and choosing a type, and while the selection is outside the view. It renders again when the selection, the diagram or the states of the commands change, and shows only once it has rendered for the current selection
 - Pressing the selection template starts no selection, drag or pan, and keys pressed there are not commands
@@ -910,7 +922,7 @@ The diagram places its elements by a built-in layout or one the app adds (`Arran
 
 ## 🧰 Palette
 
-The palette (`MusselDiagramPalette`) lists the types of the schema that can be placed, and places them by dragging onto the view. The view also has a type picker to search for and choose a type. JS handles the drag with pointer events.
+The palette (`MusselDiagramPalette`) lists the types of the schema that can be placed, together with the items of the app, and places them by dragging onto the view or by pressing. The view also has a type picker to search for and choose a type. JS handles the drag with pointer events.
 
 ### List and categories
 
@@ -925,7 +937,27 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - Items are disabled when the view is `ReadOnly` or `DropEnabled` is false
 - The types placed recently show newest first under the header "Recently used" (the texts are in Languages), before the categories and after the types without a category. They also stay in their own categories. They do not show while searching, in a palette without categories, or when the palette does not show the type (with `Categories`, only the types of those categories show). The header opens and closes as the others do, and starts open
 - The view keeps the recently used types. A type counts when the user adds an element of it from the palette, a drag source or the type picker. Pasting, duplicating, `PlaceAsync`, writes of the app, undo and redo, and rejected or canceled drops do not count. `RecentTypeCount` (default 5, 0 turns it off) is how many are kept. `RecentTypes` and `RecentTypesChanged` bind the type names (`@bind-RecentTypes`), so that the app can keep them, in local storage for example
-- Large previews and items the user adds are planned for a later version
+
+### Items of the app
+
+An item (`DiagramPaletteItem`) is a set of elements with a name, for parts that a user or a team places again and again. The app passes the items to `Items` of the palette, and keeps them where it likes.
+
+- An item has an ID, a name, a category, a description and the elements. `CreatePaletteItem(name)` of the view makes one from the selection, with what a copy holds (Copy, cut and paste) and without the parents outside it, and returns `null` when nothing in the selection can be copied. Adding, renaming and deleting items are up to the app
+- Items come after the types under the header of their category, or before the headers without one, in the order given. The search finds them by name and category, as it does the types. `Categories` applies to them too
+- The icon of an item with one element at the top level is the look of that element. Otherwise it is the outlines of the elements at the top level
+- An item with elements of unregistered types is disabled, with the types in `title`. An item whose elements break the structure is disabled too. Renamed types and icons get their new names (Types and rules)
+- An item is placed by dragging and by pressing, as a type is (Placing). The preview is the outline of the whole set. The snapping, the target highlight and the reasons are those of a type; it never splices into a link and never goes on a frame
+- The elements are added as `PlaceAsync` adds them: new IDs, `Pasting` and `Pasted`, the rules of a paste, one undo step and the placed elements selected. An item does not count as a recently used type
+- When the app replaces an item in `Items` with another of the same ID, the new one is shown and placed from then on, also while the place tool holds the item
+- `PlacingItem` is the item the place tool places, and goes before `PlacingType`. `@bind-PlacingItem` follows what the user picks. A type name that the app sets in `PlacingType` clears it
+
+### Large previews
+
+- Resting the mouse or the pen on a type or an item for 400 ms shows it beside the palette as the view draws it, with the templates, the icons and the links. While one is shown, moving to another shows it after 100 ms. There is one preview at a time
+- It is at most 280 × 200 px, never enlarged, on the right of the palette, or on the left when there is no room
+- A type is shown with its default size and the label and data it would be placed with, so the function that makes them also runs for a preview. A type sized by its content shows its default size
+- Moving off the item, pressing it and scrolling take the preview away. Touch and disabled items have none
+- The preview has the `class` of the view, so the CSS of the app applies to it
 
 ### Search
 
@@ -952,7 +984,29 @@ The palette (`MusselDiagramPalette`) lists the types of the schema that can be p
 - Auto-scrolling at the edges, Esc and a second finger work as for moving (Selection and moving), and after Esc and a second finger the icon moves back as well. The conditions of auto-scrolling are counted again each time the pointer comes into the view, so passing an edge on the way in does not scroll
 - With reduced motion (Accessibility), when the item is no longer shown and when the palette or the drag source goes away, the icon goes away at once without moving back
 - When the diagram is replaced during a drag, the view lets the drag go, the icon keeps following the pointer, and the view takes the drag again at the next move. When the view goes away, it lets the drag go in the same way
-- Placing by click, placing repeatedly, and dropping files, images and text from the OS are planned for a later version
+
+### Placing by pressing
+
+Pressing an item of the palette without dragging it picks the place tool, and the next press on the view places the element there. An app picks it with `Tool` `Place` and the type name in `PlacingType` or an item in `PlacingItem` (for a toolbar, for example).
+
+- The item of the picked type is marked in the palette (`data-placing`), and the view gets the focus. Pressing the same item again, Esc in the view or anywhere else on the page, and another `Tool` end it. Pressing another item changes the type
+- With the mouse and the pen, the preview follows the pointer over the view, with the snapping, the guides, the target highlights, the links to splice into and the reasons of a drag (Placing). Touch shows no preview, and the point tapped decides
+- The element is placed where the press is released, whatever is under it, with the checks, the events, the selection and the recently used types of a drop. A press released outside the view places nothing
+- After placing, the tool returns to `Select`. It stays with `ToolLocked` (off by default), when Ctrl (Cmd on Mac) is held at the press, and where the element cannot be placed; there the reason shows for 3 seconds. `PlacingType` keeps the last type. When C# rejects the element afterwards, the tool has already returned
+- Panning (Space+drag, middle button, a one-finger drag), pinching, the wheel, the keys and dragging from a palette work as usual while the tool is picked, and the preview is hidden during a drag from a palette. Pressing selects, moves, connects and edits nothing, double-clicks included, and the buttons of the selection, the connect arrows and the menu are hidden
+- Picking the tool commits the text being edited, closes the type picker and ends a link that waits for its second press. The type picker and the text editor that the keys open afterwards take the presses on them, and the tool stays
+- When the type is not registered, or is a frame that draws over elements, or when the view does not take drops (`ReadOnly`, `DropEnabled`), `Place` works as `Select`
+- An element wrapped in `MusselDiagramDragSource` does not pick the tool when it is pressed
+
+### Dropping files, text and URLs
+
+Files, text and URLs dragged from the OS or from another page are given to the app with their place (`ExternalDataReceived`), and the app decides what to make of them. It adds elements with `PlaceAsync`.
+
+- The event has the files (`IBrowserFile`, as with `InputFile`), whether there is text, the URL, the position in the diagram, the element under the pointer and the innermost tree group at the position that is neither locked nor collapsed. Folders are left out. A text that is only a web address is given as the URL too
+- Names, sizes and types are sent at once. The content of a file and the text are sent only when the app reads them, and can be read until the handler completes. Reading more than the maximum the app gives is an error
+- A view receives them when the app handles the event, unless it is read-only or `DropEnabled` is off. While they are over the view, a frame shows that it receives them (`mussel-diagram-receiving`). There is no preview, because the content is not known before the drop
+- A view that does not receive them keeps the browser from opening a file or a URL dropped on it, and shows the "not allowed" cursor of the browser
+- Text and URLs dropped on a text field in the view, and files dropped on a file input, are left to it. A drag that the app handles itself (`preventDefault`) is left alone
 
 ### Parent and where an element can be placed
 
@@ -1235,6 +1289,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Undo, redo | `Undo`, `Redo` | Ctrl+Z; Ctrl+Y and Ctrl+Shift+Z |
 | Delete, delete and reconnect | `Delete`, `DeleteAndReconnect` | Delete, Backspace; Ctrl+Delete |
 | Cut, copy, paste | `Cut`, `Copy`, `Paste` | Ctrl+X, Ctrl+C, Ctrl+V |
+| Copy as image | `CopyImage` | — |
 | Paste in place, duplicate | `PasteInPlace`, `Duplicate` | Ctrl+Shift+V, Ctrl+D |
 | Select all, clear selection | `SelectAll`, `ClearSelection` | Ctrl+A, Ctrl+Shift+A |
 | Edit text | `EditText` | F2, Enter |
@@ -1273,9 +1328,9 @@ A command is a named operation in the command registry of a view (`DiagramComman
 
 ### Copy, cut and paste
 
-- Copy keeps a copy of the selected elements in the clipboard of the view. Views given the same `DiagramClipboard` in `Clipboard` share it: a copy or a cut in one can be pasted in any of them and enables their paste. Without it, each view has its own. The OS clipboard is planned for a later version
+- Copy keeps a copy of the selected elements in the clipboard of the view. Views given the same `DiagramClipboard` in `Clipboard` share it: a copy or a cut in one can be pasted in any of them and enables their paste. Without it, each view has its own. The OS clipboard is used as well (OS clipboard)
 - The copy holds the selected nodes and groups, the descendants of tree groups, what the tree links of the selected elements reach, the links with both ends in the copy, and the shared items the data of the copied elements refers to. An overlay group keeps only the members in the copy, and is left out when it has none
-- Cut is a copy and a delete in one change (`Deleting`, `Deleted`)
+- Cut is a copy and a delete in one change (`Deleting`, `Deleted`). When the view becomes read-only or gets another diagram before the OS has taken the copy, nothing is deleted
 - Paste adds the copied elements with new IDs and selects them
   - The parent is the parent in the copy. Otherwise it is the original parent (when it still exists, is an unlocked tree group, and the nesting rules allow it), otherwise the top level
   - An element on a frame stays on the frame of its copied parent. Copied without its parent, it is pasted as an ordinary element
@@ -1283,11 +1338,26 @@ A command is a named operation in the command registry of a view (`DiagramComman
   - Paste in place (`PasteInPlace`) adds them at the copied position, and does not move the next paste further
   - A shared item with the same ID in the diagram is referred to. Otherwise it is added with the same ID
   - When an element cannot be placed because of a maximum count or the nesting rules, the paste is rejected with the reason
-- A copy keeps the schema of its diagram. Pasted into a diagram with another schema instance, it is written as the Save JSON and read with that schema, with the fixes of loading: data is read as the data type of the type with the same name, data that cannot be read stays `JsonElement`, and elements of unregistered types are kept. No issues are returned; the app can look at `Elements` in `Pasting` and cancel. The rules are those of any paste, so a group whose kind differs from the type with the same name, or a link to a port that type does not have, rejects the paste. With the same schema instance, the elements are pasted as they were copied
+- A copy keeps the schema of its diagram. Pasted into a diagram with another schema instance, it is written as the Save JSON and read with that schema, with the fixes of loading: data is read as the data type of the type with the same name, data that cannot be read stays `JsonElement`, and elements of unregistered types are kept. No issues are returned; the app can look at `Elements` in `Pasting` and cancel. The rules are those of any paste, so a group whose kind differs from the type with the same name, or a link to a port that type does not have, rejects the paste. With the same schema instance, the elements are pasted as they were copied, with new names for renamed types and icons (Types and rules)
 - `Pasting` and `Pasted` hold the mapping from the old to the new IDs. The app fixes references to other elements inside data by writing with `Merge` in `Pasted` (Undo)
 - Duplicate (`Duplicate`) copies the selected elements by the rules of copy and pastes them 2 grid spacings right and down, without changing the copy. `Pasting` and `Pasted` tell a duplicate by `IsDuplicate`. A drag with Ctrl also duplicates (Moving)
 - A paste with a position (the argument of `Paste`, or Ctrl+V while the pointer is over the view) puts the center of the copied elements at that position, on the grid. Their parent is the innermost tree group at that position that accepts all of them (as for moving), otherwise the top level. The next paste does not move further for it
 - `PlaceAsync` adds elements the app gives, such as a template, as a paste with a position does: new IDs, the center at the given position on the grid (the middle of the view without one), and the same parent, rules, `Pasting` and `Pasted` (not `IsDuplicate`), selection and one undo step. A parent outside the given elements is ignored, and the elements are checked as `Add` checks them
+
+### OS clipboard
+
+- Copy and cut also write to the OS clipboard: HTML with the elements as the Save JSON in an attribute and their labels as its text, and plain text with one label on each line. Another view, tab or window with a MusselDiagram pastes the elements, and other applications paste the labels
+- Paste takes what the OS clipboard holds
+  - A copy of this view, or of a view that shares its `DiagramClipboard`, is pasted from the clipboard of the view, with the data as it was copied
+  - A copy of another tab is read with the schema of the diagram and the fixes of loading, including the renamed types and icons, as for a paste into another schema. It then becomes the content of the clipboard of the view, so the next pastes move further and `PasteInPlace` works
+  - Files, images, text and URLs go to the app as a drop does (`ExternalDataReceived` with `IsPaste`), at the pointer when it is over the view, otherwise at the center of the view. `DropEnabled` does not matter for them. When the app does not handle the event, nothing is pasted
+- Ctrl+V takes the data of the paste event of the browser, which needs no permission. Paste from a button or a menu reads the OS clipboard, and the browser may ask the user
+- The clipboard of the view is used when the read is refused, when its copy could not be written to the OS clipboard (on a page that is neither `https` nor `localhost`, for example), and when Ctrl+V is pressed before a copy is written
+- With the OS clipboard, `Paste` is enabled in any view that can be edited, because what the OS clipboard holds is not known before it is read
+- `PasteInPlace` uses only the clipboard of the view, because the browser gives only the text for its keys
+- When the app replaces what `Paste` does or takes Ctrl+V for another command, the paste event is not used. In the same way a replaced `Copy` or `Cut` writes nothing to the OS clipboard
+- `CopyImage` writes a PNG of the selected elements, or of the whole diagram without a selection, on the background color of the theme. It works in a read-only view and has no keys by default. When the image cannot be written, the reason `Clipboard` is given (`CommitRejected`)
+- With `OsClipboardEnabled` `false`, only the clipboard of the view is used, `Paste` is enabled only when it has content, and `CopyImage` is disabled
 
 ### Group and ungroup
 
@@ -1338,7 +1408,7 @@ The core saves and loads diagrams as JSON. The view exports SVG, PNG and JPEG. S
 
 ### Saving and loading JSON
 
-- `Save` writes the current snapshot as JSON, and `Load` reads JSON and replaces the contents of the diagram (with the origin `Load`; the undo history is cleared). Both take streams; `ToJson` and `LoadJson` use strings
+- `Save` writes the current snapshot as JSON, and `Load` reads JSON and replaces the contents of the diagram (with the origin `Load`; the undo history is cleared). Both take streams; `ToJson` and `LoadJson` use strings, and `ToJson` can also write a snapshot the app kept
 - The schema is not in the JSON (the code of the app holds it)
 - Reading and writing are source generated, and work with trimming and Native AOT
 
@@ -1352,6 +1422,12 @@ The core saves and loads diagrams as JSON. The view exports SVG, PNG and JPEG. S
 - Data is written with the `JsonTypeInfo<T>` of the data type registered for the type. `JsonElement` data is written as it is
 - Unknown fields are skipped when reading
 
+### Palette items as JSON
+
+- `DiagramJson` writes and reads a list of palette items (`WritePaletteItems`, `ReadPaletteItems`, `PaletteItemsToJson`). The `format` is `"mussel-diagram-palette"` with its own `version` (now 1), and `items` holds `id`, `name`, `category`, `description` and `elements`, which has the arrays of a diagram
+- The elements of each item are read and fixed as a diagram is (What loading fixes), and the fixes come back as issues. A later item with the ID of an earlier one is dropped with the issue of duplicate IDs. Elements of unregistered types are kept
+- When the text is not JSON, or the `format` or the version does not fit, reading throws
+
 ### What loading fixes
 
 When the text is not JSON, the `format` differs, or the version is missing, less than 1 or newer than the current one, loading throws and the diagram does not change. Otherwise, the parts that break the rules of the model (Model) are fixed as follows, and the fixes come back as issues (Commit and validation).
@@ -1364,9 +1440,11 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 | Members referring to elements that do not exist, or that are not nodes or tree groups | Those members are removed. An overlay group with no members left is dropped. A member listed twice keeps its first place, without an issue |
 | A group whose kind does not match its type | Treated like an unregistered type |
 | An unknown group kind | Read as a tree group (a warning) |
+| A type or an icon that was renamed | Gets its new name, without an issue (Types and rules) |
 | A box outside ±1e12, or a size of 0 or less | A size of 0 or less or larger than 2e12 becomes the default size of the type, and the box moves inside the limits |
 | Data the data type cannot read | Kept as `JsonElement` (a warning) |
 | Values of a look that cannot be used (color syntax, widths, names of markers and so on) | Those values are removed (a warning) |
+| Unknown names of permissions | Those names are left out (a warning) |
 | A place on a frame with an unknown side or a ratio outside 0 to 1 | The place is removed (a warning) |
 | A `null` in a list of elements | Skipped, without an issue |
 
@@ -1387,7 +1465,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 
 ### Modified flag
 
-- `IsModified` tells whether the contents of the diagram have changed since `MarkSaved` was last called. `Load` and `MarkSaved` clear it, and neither provisional routes, nor the routes that the router gives for them afterwards, nor measured sizes (What is recorded in Undo) set it
+- `IsModified` tells whether the contents of the diagram have changed since `MarkSaved` was last called. `Load` and `MarkSaved` clear it, and neither provisional routes, nor the routes that the router gives for them afterwards, nor measured sizes (What is recorded in Undo), nor new names of types and icons (Types and rules) set it
 - Undoing back to the contents at the time of saving clears it. `Skip` changes set it too
 - It can be read again on each `Diagram.Changed` (to enable a save button, for example)
 

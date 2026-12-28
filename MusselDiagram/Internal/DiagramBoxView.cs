@@ -350,7 +350,7 @@ internal sealed class DiagramBoxView : ComponentBase
         return builder.ToString();
     }
 
-    private static string? StyleOf(DiagramLook? look, DiagramBoxLook? own, DiagramRenderOverride? style)
+    private static string? StyleOf(ResolvedLook? look, DiagramBoxLook? own, DiagramRenderOverride? style)
     {
         var builder = new StringBuilder();
         if (look is not null)

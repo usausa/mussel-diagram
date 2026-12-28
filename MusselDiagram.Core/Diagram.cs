@@ -68,10 +68,16 @@ public sealed class Diagram
         get => Index.Schema;
         set
         {
+            var source = Index;
             Index = SchemaIndex.For(value);
             jumps = null;
             contents.Clear();
+            var changes = Rename(source);
             SchemaChanged?.Invoke(this, EventArgs.Empty);
+            if (changes is not null)
+            {
+                Changed?.Invoke(this, changes);
+            }
         }
     }
 
@@ -236,6 +242,8 @@ public sealed class Diagram
 
     public string ToJson() => DiagramJsonFormat.ToJson(Snapshot, Index);
 
+    public string ToJson(DiagramSnapshot snapshot) => DiagramJsonFormat.ToJson(snapshot, Index);
+
     public ImmutableArray<DiagramIssue> Load(Stream stream, DiagramWriteOptions? options = null) =>
         Reset(DiagramJsonFormat.Parse(stream), options);
 
@@ -336,6 +344,32 @@ public sealed class Diagram
     }
 
     internal void UseRegisteredOptions(MusselDiagramOptions? registered) => registeredOptions ??= registered;
+
+    private DiagramChangedEventArgs? Rename(SchemaIndex source)
+    {
+        if (Index.Schema.Renames.IsEmpty)
+        {
+            return null;
+        }
+
+        var renames = new ElementRenames(source, Index);
+        saved = renames.Rename(saved, saved.Version);
+        history.Rename(renames);
+        var before = updateBefore ?? Snapshot;
+        var changes = new ChangeSet();
+        var after = renames.Rename(before, before.Version + 1, changes);
+        if (updateDepth == 0)
+        {
+            Snapshot = after;
+        }
+        else
+        {
+            updateBefore = after;
+            Snapshot = ReferenceEquals(Snapshot, before) ? after : renames.Rename(Snapshot, after.Version + 1).WithVersion(after.Version + 1);
+        }
+
+        return changes.HasChanges ? changes.ToArgs(before, after, DiagramChangeOrigin.Api, null) : null;
+    }
 
     private void EndUpdate()
     {

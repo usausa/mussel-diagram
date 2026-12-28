@@ -430,6 +430,7 @@
 .mussel-diagram-dragging > .mussel-diagram-cursor,
 .mussel-diagram-copying > .mussel-diagram-cursor,
 .mussel-diagram-connecting > .mussel-diagram-cursor,
+.mussel-diagram-placing > .mussel-diagram-cursor,
 .mussel-diagram-resizing-n > .mussel-diagram-cursor,
 .mussel-diagram-resizing-s > .mussel-diagram-cursor,
 .mussel-diagram-resizing-e > .mussel-diagram-cursor,
@@ -441,6 +442,15 @@
 .mussel-diagram-selecting > .mussel-diagram-cursor,
 .mussel-diagram-not-allowed > .mussel-diagram-cursor {
     display: block;
+}
+
+.mussel-diagram-placing > .mussel-diagram-cursor {
+    cursor: crosshair;
+}
+
+.mussel-diagram-placing > .mussel-diagram-picker,
+.mussel-diagram-placing > .mussel-diagram-text-editor {
+    z-index: 5;
 }
 
 .mussel-diagram-space > .mussel-diagram-cursor {
@@ -781,6 +791,11 @@
     visibility: hidden;
 }
 
+.mussel-diagram-receiving {
+    outline: 2px solid var(--mussel-diagram-drop-target-color);
+    outline-offset: -2px;
+}
+
 .mussel-diagram-drop-preview {
     fill: var(--mussel-diagram-node-fill);
     fill-opacity: 0.6;
@@ -901,6 +916,11 @@
     -webkit-touch-callout: none;
 }
 
+.mussel-diagram-palette-item[data-placing] {
+    background-color: var(--mussel-diagram-palette-hover);
+    box-shadow: inset 3px 0 var(--mussel-diagram-selection-color);
+}
+
 .mussel-diagram-palette-item[data-armed] {
     background-color: var(--mussel-diagram-palette-hover);
 }
@@ -929,6 +949,19 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.mussel-diagram-palette-preview {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--mussel-tooltip-border, #d0d7de);
+    background: none;
+    color: inherit;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    pointer-events: none;
 }
 
 .mussel-diagram-palette-empty {

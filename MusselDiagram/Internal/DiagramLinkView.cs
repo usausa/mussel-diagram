@@ -174,7 +174,7 @@ internal sealed class DiagramLinkView : ComponentBase
         builder.CloseElement();
     }
 
-    internal static string? StyleOf(DiagramLook? look, DiagramLinkLook? own, DiagramRenderOverride? style)
+    internal static string? StyleOf(ResolvedLook? look, DiagramLinkLook? own, DiagramRenderOverride? style)
     {
         var builder = new StringBuilder();
         if (look?.Stroke is not null)

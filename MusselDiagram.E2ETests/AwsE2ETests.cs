@@ -263,7 +263,7 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
             var id = (await dark.GetAttributeAsync("href"))![1..];
             await Expect(view.Locator($".mussel-diagram-canvas > defs > symbol[id='{id}'] rect[fill='#FFFFFF']")).ToHaveCountAsync(1);
 
-            await opened.Page.Locator("button[aria-label='暗い配色']").ClickAsync();
+            await opened.Page.Locator("button[aria-label='ダークモード']").ClickAsync();
 
             await Expect(light).ToHaveCSSAsync("display", "none");
             await Expect(dark).ToHaveCSSAsync("display", "inline");
@@ -283,7 +283,7 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
         {
             opened = await app.OpenAsync("aws", mode);
             var page = opened.Page;
-            await page.Locator("button[aria-label='暗い配色']").ClickAsync();
+            await page.Locator("button[aria-label='ダークモード']").ClickAsync();
             var item = page.Locator(".mussel-diagram-palette-item:has(use.mussel-diagram-icon-dark)").First;
             await item.ScrollIntoViewIfNeededAsync();
             await Expect(item.Locator("use.mussel-diagram-icon-dark")).ToHaveCSSAsync("display", "inline");
@@ -360,7 +360,7 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
 
         await page.Mouse.MoveAsync(fromX, fromY);
         await page.Mouse.DownAsync();
-        await page.Mouse.MoveAsync(area.X + area.Width - 40, area.Y + area.Height - 40, new() { Steps = 12 });
+        await page.Mouse.MoveAsync(area.X + area.Width - 260, area.Y + area.Height - 40, new() { Steps = 12 });
         await page.Mouse.UpAsync();
 
         await Expect(callouts).ToHaveCountAsync(3);
@@ -461,7 +461,7 @@ public sealed class AwsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAs
         await page.Mouse.UpAsync();
 
         await Expect(subnet).ToHaveAttributeAsync("transform", start);
-        await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync(new Regex("ここには置けません|The element cannot be placed here"));
+        await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync("ここには配置できません");
     }
 
     [Theory]

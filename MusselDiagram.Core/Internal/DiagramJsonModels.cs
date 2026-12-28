@@ -50,7 +50,7 @@ internal sealed record DiagramJsonBox
 
     public bool Locked { get; init; }
 
-    public IReadOnlyList<string>? Permissions { get; init; }
+    public IReadOnlyList<string?>? Permissions { get; init; }
 
     public bool Collapsed { get; init; }
 
@@ -112,7 +112,7 @@ internal sealed record DiagramJsonLink
 
     public bool Locked { get; init; }
 
-    public IReadOnlyList<string>? Permissions { get; init; }
+    public IReadOnlyList<string?>? Permissions { get; init; }
 }
 
 internal sealed record DiagramJsonLabelPosition
@@ -161,6 +161,29 @@ internal sealed record DiagramJsonSharedItem
     public JsonElement? Data { get; init; }
 }
 
+internal sealed record PaletteJsonDocument
+{
+    public string? Format { get; init; }
+
+    public int Version { get; init; }
+
+    public IReadOnlyList<PaletteJsonItem?>? Items { get; init; }
+}
+
+internal sealed record PaletteJsonItem
+{
+    public string? Id { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? Category { get; init; }
+
+    public string? Description { get; init; }
+
+    public DiagramJsonDocument? Elements { get; init; }
+}
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault)]
 [JsonSerializable(typeof(DiagramJsonDocument))]
+[JsonSerializable(typeof(PaletteJsonDocument))]
 internal sealed partial class DiagramJsonContext : JsonSerializerContext;

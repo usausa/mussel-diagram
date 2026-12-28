@@ -1,5 +1,7 @@
 namespace MusselDiagram;
 
+using Microsoft.AspNetCore.Components.Forms;
+
 public enum DiagramWheelMode
 {
     Pan,
@@ -17,7 +19,8 @@ public enum DiagramTool
 {
     Select,
     Pan,
-    Connect
+    Connect,
+    Place
 }
 
 public enum DiagramCommitMode
@@ -306,6 +309,40 @@ public sealed class DiagramDroppedEventArgs : EventArgs
     public string? SplitLinkId { get; }
 
     public DiagramSnapshot Snapshot { get; }
+}
+
+public sealed class DiagramExternalDataEventArgs : EventArgs
+{
+    private readonly Func<long, CancellationToken, Task<string>> readText;
+
+    internal DiagramExternalDataEventArgs(bool isPaste, IReadOnlyList<IBrowserFile> files, bool hasText, Uri? url, DiagramPoint position, string? elementId, string? groupId, Func<long, CancellationToken, Task<string>> readText)
+    {
+        IsPaste = isPaste;
+        Files = files;
+        HasText = hasText;
+        Url = url;
+        Position = position;
+        ElementId = elementId;
+        GroupId = groupId;
+        this.readText = readText;
+    }
+
+    public bool IsPaste { get; }
+
+    public IReadOnlyList<IBrowserFile> Files { get; }
+
+    public bool HasText { get; }
+
+    public Uri? Url { get; }
+
+    public DiagramPoint Position { get; }
+
+    public string? ElementId { get; }
+
+    public string? GroupId { get; }
+
+    public Task<string> ReadTextAsync(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) =>
+        HasText ? readText(maxAllowedSize, cancellationToken) : Task.FromResult(string.Empty);
 }
 
 public sealed class DiagramDeletingEventArgs : EventArgs

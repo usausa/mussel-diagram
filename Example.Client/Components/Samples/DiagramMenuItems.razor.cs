@@ -6,7 +6,7 @@ public sealed partial class DiagramMenuItems
 {
     private static readonly string[][] SelectionGroups =
     [
-        [DiagramCommands.Cut, DiagramCommands.Copy, DiagramCommands.Duplicate, DiagramCommands.Delete, DiagramCommands.DeleteAndReconnect],
+        [DiagramCommands.Cut, DiagramCommands.Copy, DiagramCommands.CopyImage, DiagramCommands.Duplicate, DiagramCommands.Delete, DiagramCommands.DeleteAndReconnect],
         [DiagramCommands.EditText],
         [DiagramCommands.ToggleCollapse, DiagramCommands.ExpandAll, DiagramCommands.CollapseAll],
         [DiagramCommands.Group, DiagramCommands.Ungroup, DiagramCommands.CreateOverlayGroup, DiagramCommands.AddMembers, DiagramCommands.RemoveMembers],
@@ -18,7 +18,7 @@ public sealed partial class DiagramMenuItems
     [
         [DiagramCommands.Paste, DiagramCommands.PasteInPlace, DiagramCommands.QuickAdd],
         [DiagramCommands.Undo, DiagramCommands.Redo],
-        [DiagramCommands.SelectAll],
+        [DiagramCommands.SelectAll, DiagramCommands.CopyImage],
         [DiagramCommands.ExpandAll, DiagramCommands.CollapseAll],
         [DiagramCommands.ZoomToFit, DiagramCommands.ResetZoom]
     ];

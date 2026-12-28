@@ -40,6 +40,10 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
         ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitDropAsync(type, new DiagramRect(x, y, width, height), parentId, value, splitLinkId, startVersion, rejectionsSeen, selection, AttachmentOf(attachSide, attachRatio))).ConfigureAwait(true));
 
     [JSInvokable]
+    public async Task<JsonElement> CommitItemDropAsync(string itemId, double x, double y, string? parentId, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
+        ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitItemDropAsync(itemId, new DiagramPoint(x, y), parentId, startVersion, rejectionsSeen, selection)).ConfigureAwait(true));
+
+    [JSInvokable]
     public async Task<JsonElement> CommitTextAsync(string id, string slot, string text, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber, double? width, double? height) =>
         ScriptJson.ToElement(await RunAsync(selectionNumber, () => view.CommitTextAsync(id, slot, text, startVersion, rejectionsSeen, selection, (width is { } w) && (height is { } h) ? new DiagramSize(w, h) : null)).ConfigureAwait(true));
 
@@ -55,6 +59,9 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     public Task OnBadgeClickedAsync(string id, int index) => RunAsync(() => view.OnBadgeClickedAsync(id, index));
 
     [JSInvokable]
+    public Task OnToolChangedAsync(bool placing, string? placingType, string? placingItem, int number) => RunAsync(() => view.OnToolChangedAsync(placing, placingType, placingItem, number));
+
+    [JSInvokable]
     public Task ToggleCollapseAsync(string id) => RunAsync(() => view.ToggleCollapseAsync(id));
 
     [JSInvokable]
@@ -63,6 +70,10 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     [JSInvokable]
     public Task OnContextMenuAsync(string? id, string[]? selection, int selectionNumber, double x, double y, double left, double top, double width, double height, string input) =>
         RunAsync(selectionNumber, () => view.OnContextMenuAsync(id, selection, new DiagramPoint(x, y), new DiagramAnchor(left, top, width, height), InputOf(input)));
+
+    [JSInvokable]
+    public Task OnExternalDataAsync(int number, bool paste, string[] names, long[] sizes, string[] types, long[] modified, bool hasText, string? url, double x, double y, string? elementId, string? groupId) =>
+        RunAsync(() => view.OnExternalDataAsync(number, paste, names, sizes, types, modified, hasText, url, new DiagramPoint(x, y), elementId, groupId));
 
     [JSInvokable]
     public Task<JsonElement> SearchTypesAsync(string query) => RunAsync(() => Task.FromResult(ScriptJson.ToElement(view.SearchTypes(query))));
