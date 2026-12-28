@@ -138,7 +138,7 @@ public sealed class ExternalDataTests : BunitContext
     }
 
     [Fact]
-    public async Task ALostConnectionIsAnIOException()
+    public async Task ALostConnectionIsAnIoException()
     {
         controller.Setup<IJSStreamReference>("readExternal", static _ => true).SetException(new JSDisconnectedException("gone"));
         IOException? error = null;
