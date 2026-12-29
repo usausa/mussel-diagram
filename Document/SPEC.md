@@ -177,8 +177,12 @@ Changing parents:
 ### Snapshots and changes
 
 - `Diagram.Snapshot` is the current snapshot (`DiagramSnapshot`). It is immutable and can be read from any thread. Each change makes a new snapshot that shares the unchanged elements with the previous one. Its number (`Version`) grows by 1 with each change
-- Only the methods of `Diagram` change a diagram: add, delete, move, resize, connect, reconnect, change parents and members, change the order, and replace. `Replace` takes an element made with `with`, and one with the same content changes nothing: no undo step, no `Changed` and no new version. Changing a position does not move the descendants
+- Only the methods of `Diagram` change a diagram: add, delete, move, resize, connect, reconnect, change parents and members, change the order, replace, and merge. `Replace` takes an element made with `with`, and one with the same content changes nothing: no undo step, no `Changed` and no new version. Changing a position does not move the descendants
 - Writing to a `Diagram` is not thread-safe. A diagram passed to a view is written from the synchronization context of the view (`InvokeAsync`)
+- `Merge` takes a list of elements in any order, a child before its parent and a link before its ends included: it adds those with new IDs and replaces those with known ones, and leaves the elements that are not in the list. It checks the elements together (a listed link whose port is gone throws), and computes the sizes of the groups, the trees and the routes once at the end
+  - An ID given twice in the list throws `DiagramException`
+  - Added elements are stacked in the order of the list
+  - A link that is not routed by hand keeps its present route when its ends, type and form are the same, whatever `Route` is given. `Data` is compared with `Equals`, and `JsonElement` by its contents
 - One call is one change. Dependent changes (moving the descendants, group sizes, deleting the attached links, removing empty overlay groups, routes) are in the same change. The changes inside `BeginUpdate` become one change when the outermost scope ends, and reads inside see them
 - Writing checks the following, and throws without changing the snapshot when one fails
   - IDs are unique
@@ -192,7 +196,7 @@ Changing parents:
   - Positions of labels lie inside ±1e12, and sizes of labels are greater than 0 and at most 1e12
 - A frame that a group takes from its contents (a growing group, a group sized to its contents, an overlay group, a new group from grouping) stops at the limits of ±1e12
 - In the view, an operation that would put a box outside ±1e12 (a move, a resize, a drop, adding a connected element, a paste, aligning, distributing) is rejected with `Nesting`, as other rejections of a position are, and nothing is written
-- Route points lie inside ±2e12. A route with a point outside is not taken: a route read from JSON or given to `Replace` is routed again, and a router result with such a point fails
+- Route points lie inside ±2e12. A route with a point outside is not taken: a route read from JSON or given to `Replace` or `Merge` is routed again, and a router result with such a point fails
 - The type rules (connection, nesting, counts) are not checked. Rules limit the user, not the app. The whole-diagram check reports whether a diagram follows them (Commit and validation)
 
 | Event | When | Content |
@@ -266,7 +270,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 - Elements get the new names when they enter a diagram by loading, a paste or `PlaceAsync`. Their data is read as the data type of the new name, and data it cannot read stays `JsonElement`
 - When the schema of a diagram is replaced, the elements it has, and those that undo and redo bring back, get the new names too. This is neither an undo step nor a change for `IsModified`. When an element got a new name, the version grows by 1 and `Diagram.Changed` reports the elements with the origin `Api`. Routes are not computed again
 - The icon of a type, a preset or a badge is found by its new name, and the recently used types are shown and kept by their new names
-- Elements the app passes to `Add`, `Connect` and `Replace`, and the names of types in the rules of the schema and the app, are used as they are
+- Elements the app passes to `Add`, `Connect`, `Replace` and `Merge`, and the names of types in the rules of the schema and the app, are used as they are
 
 ### Unregistered types
 
@@ -530,7 +534,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - `BackgroundDragMode` decides what a left drag on the background does with a mouse or a pen: `BoxSelect` (the default), `Pan` or `None`. A click on the background clears the selection in every mode. Touch keeps its gestures (a one-finger drag pans, and a drag after a long press selects)
 - With `Tool` `Pan` (the default is `Select`), a left drag with a mouse or a pen and a one-finger drag pan from anywhere, nodes, links and ports included, and `BackgroundDragMode` is not used. Clicks, double-clicks and long presses neither change the selection or the text nor open the type picker, but the click events are still raised. The selection stays without handles, and the keys and dropping from the palette work as usual
 - With `Tool` `Connect`, a drag on a node or a group draws a link from it instead of moving it, and a click starts a link that the next press ends (Connecting) instead of selecting it. A type that connects as a whole starts from the whole element, and a type with ports only from the nearest port that is not `In` and is below its `MaxLinks`. On an element that cannot start a link, neither the drag nor the click does anything. The background, double-clicks, links and their labels work as with `Select`, and so do clicks on elements while `ConnectEnabled` is off or the view is read-only. The tool stays until the app or the user changes the tool
-- With `Tool` `Place`, a press places an element of `PlacingType` (Placing by pressing in Palette)
+- With `Tool` `Place`, a press places an element of `PlacingType`, and a drag places it with the dragged size (Placing by pressing in Palette)
 - The view keeps the tool. `Tool` and `ToolChanged` (`@bind-Tool`) and `PlacingType` and `PlacingTypeChanged` bind it. Without binding, the tool still changes when the user picks an item of the palette, and `Tool` and `PlacingType` change it when the app gives another value. Only `Place`, and `Select` after it, are set by the view
 - A click on the background, Esc outside an operation, and passing another diagram to the view clear the selection. Elements that no longer exist leave the selection
 - Selected nodes and groups show a frame, selected links a highlight and a handle at each end (reconnecting is in Connecting), and resizable elements show resize handles. All of them keep the same width and size on screen
@@ -675,7 +679,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 
 ## 🧲 Snapping and guides
 
-JS computes snapping and guides while dragging. They work for moving, resizing and dragging from the palette. What the handles of a route snap to is in Selection and moving.
+JS computes snapping and guides while dragging. They work for moving, resizing, dragging from the palette and dragging with the place tool. What the handles of a route snap to is in Selection and moving.
 
 | Setting | Default | Content |
 |---|---|---|
@@ -992,6 +996,11 @@ Pressing an item of the palette without dragging it picks the place tool, and th
 - The item of the picked type is marked in the palette (`data-placing`), and the view gets the focus. Pressing the same item again, Esc in the view or anywhere else on the page, and another `Tool` end it. Pressing another item changes the type
 - With the mouse and the pen, the preview follows the pointer over the view, with the snapping, the guides, the target highlights, the links to splice into and the reasons of a drag (Placing). Touch shows no preview, and the point tapped decides
 - The element is placed where the press is released, whatever is under it, with the checks, the events, the selection and the recently used types of a drop. A press released outside the view places nothing
+- Dragging with the mouse or the pen places the element with the dragged size, from the point pressed to the point released
+  - Both corners snap as in resizing (Snapping and guides), the first one when the drag begins, and the size does not get smaller than the minimum size of the type, or 10 when the type has none
+  - The innermost group at the point pressed becomes the parent, and the element is not spliced into a link. A drag may end outside the view, and the view pans near its edges
+  - Esc ends only the drag, and the tool stays
+  - Items of several elements, types without the `Resize` permission or sized to their contents, a press that snaps onto the frame of a group, and views with `ResizeEnabled` off place the usual size at the point released
 - After placing, the tool returns to `Select`. It stays with `ToolLocked` (off by default), when Ctrl (Cmd on Mac) is held at the press, and where the element cannot be placed; there the reason shows for 3 seconds. `PlacingType` keeps the last type. When C# rejects the element afterwards, the tool has already returned
 - Panning (Space+drag, middle button, a one-finger drag), pinching, the wheel, the keys and dragging from a palette work as usual while the tool is picked, and the preview is hidden during a drag from a palette. Pressing selects, moves, connects and edits nothing, double-clicks included, and the buttons of the selection, the connect arrows and the menu are hidden
 - Picking the tool commits the text being edited, closes the type picker and ends a link that waits for its second press. The type picker and the text editor that the keys open afterwards take the presses on them, and the tool stays

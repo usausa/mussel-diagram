@@ -356,6 +356,11 @@ public sealed partial class MusselDiagramView
         var current = Snapshot;
         var index = Diagram.Index;
         var type = index.FindBoxType(element)!;
+        if ((new DiagramSize(element.Bounds.Width, element.Bounds.Height) != type.Size) && (!ResizeEnabled || !CanTakeSize(element, element.Bounds)))
+        {
+            return Reason(DiagramReasonKind.Permission);
+        }
+
         if ((type.MaxCount is { } max) && (current.Groups.Cast<DiagramBox>().Concat(current.Nodes).Count(x => ReferenceEquals(index.FindBoxType(x), type)) >= max))
         {
             return Reason(DiagramReasonKind.Count);

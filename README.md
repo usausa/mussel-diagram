@@ -75,6 +75,48 @@ Register the types, create a `Diagram` and show it in an interactive component. 
 The diagram works without a view as well: `diagram.Validate()` checks the whole diagram, and `diagram.ToJson()` and `diagram.LoadJson(json)` save and load it.  
 The `Example` project shows the main features on Server and WebAssembly: a sample of shapes, groups and lines, a large office network, and sample apps for workflows, business flows with swimlanes, ER diagrams, data lineage, device monitoring, electrical single-line diagrams, mind maps, decision trees, state diagrams, capital relationship diagrams, logic circuits and AWS architecture diagrams.  
 
+## 🗃️ Business data
+
+Show a list of the app with `Merge`, and take the changes of the user back to it. A device of this list has one upstream, so only the first link to it stays.  
+
+```csharp
+public sealed record Device(string Id, string Name, double X, double Y, string? Upstream);
+
+private List<Device> devices = [];
+
+// From the list to the diagram, without an undo step
+private void Show()
+{
+    DiagramElement[] elements = [.. devices.SelectMany(ToElements)];
+    using (diagram.BeginUpdate(new DiagramWriteOptions { History = DiagramHistoryMode.Skip }))
+    {
+        diagram.Merge(elements);
+        diagram.Delete(diagram.Snapshot.Nodes.Cast<DiagramElement>().Concat(diagram.Snapshot.Links).Select(x => x.Id).Except(elements.Select(x => x.Id)));
+    }
+}
+
+private IEnumerable<DiagramElement> ToElements(Device device)
+{
+    var node = diagram.Find(device.Id) as DiagramNode ?? new DiagramNode { Id = device.Id, Type = "server", Bounds = new DiagramRect(0, 0, 120, 60) };
+    yield return node with { Label = device.Name, Bounds = node.Bounds with { X = device.X, Y = device.Y } };
+    if (devices.Find(x => x.Id == device.Upstream) is { } upstream)
+    {
+        var (source, target) = (new DiagramLinkEnd(upstream.Id), new DiagramLinkEnd(device.Id));
+        var link = diagram.Find($"{device.Id}-upstream") as DiagramLink ?? new DiagramLink { Id = $"{device.Id}-upstream", Type = "arrow", Source = source, Target = target };
+        yield return link with { Source = source, Target = target };
+    }
+}
+
+// From the diagram to the list: diagram.Changed += OnChanged
+private void OnChanged(object? sender, DiagramChangedEventArgs e)
+{
+    if (e.Origin is DiagramChangeOrigin.User or DiagramChangeOrigin.Undo or DiagramChangeOrigin.Redo)
+    {
+        devices = [.. e.After.Nodes.Select(x => new Device(x.Id, x.Label ?? string.Empty, x.Bounds.X, x.Bounds.Y, e.After.GetPredecessors(x.Id).FirstOrDefault()?.Id))];
+    }
+}
+```
+
 ## 🎨 Look
 
 | Part | Detail |
@@ -91,13 +133,13 @@ The `Example` project shows the main features on Server and WebAssembly: a sampl
 
 | Category | Detail |
 |---|---|
-| **Model** | Nodes, ports, links, tree groups, branches and groups that collapse and expand, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, and JSON with versions |
+| **Model** | Nodes, ports, links, tree groups, branches and groups that collapse and expand, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, merging lists of elements, and JSON with versions |
 | **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
 | **Editing** | Move (also with the nodes that tree links lead to, and onto another node of an arranged tree to change the parent), resize, connect and reconnect (also from input ports, and by a tool that draws links from the bodies of elements with a drag or two clicks), Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste (also between diagrams, browser tabs and other applications, and as an image), files, text and URLs dropped or pasted into the view for the app, placing templates, deleting a step and joining its neighbours, group and ungroup, text editing in place, and nodes that fit their text |
 | **Keyboard** | Arrow keys to move on the grid, Tab and Ctrl+arrows to go to the next element or the neighbor (along links first), Ctrl+Shift+arrows to go to the parent, the children and the siblings, Alt+Shift+arrows to move a branch, typing to start editing (also with an IME), and keys that can be given to other commands |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, rounded corners, parallel links side by side, links from an element to itself, jumps over crossing lines, routes edited by hand, lines that stop in front of the names outside elements, and a router that can be replaced |
 | **Layout** | Layered, tree, force and stack layouts in one undo step, trees and mind maps that their roots arrange again on every change, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
-| **Palette** | Categories, type descriptions, recently used types, search, large previews, items of several elements made by users or the app, dragging from the palette, and from lists of the app into any view, placing with a press, one after another when locked, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown, and the comparison of two versions of a set |
+| **Palette** | Categories, type descriptions, recently used types, search, large previews, items of several elements made by users or the app, dragging from the palette, and from lists of the app into any view, placing with a press or with a dragged size, one after another when locked, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown, and the comparison of two versions of a set |
 | **Minimap** | The whole diagram in small, with a frame that moves the view |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection |
 | **Export** | SVG, PNG and JPEG of the whole diagram, the chosen elements or an area, with images and fonts embedded, and SVG and PNG that carry the diagram and open again |

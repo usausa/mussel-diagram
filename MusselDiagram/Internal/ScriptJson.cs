@@ -362,6 +362,8 @@ internal sealed record ScriptType
 
     public bool Attachable { get; init; }
 
+    public bool Resizable { get; init; }
+
     public string? TreeFlow { get; init; }
 
     public bool DarkIcon { get; init; }

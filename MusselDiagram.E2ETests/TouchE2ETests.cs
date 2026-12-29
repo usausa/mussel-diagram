@@ -243,6 +243,28 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(placing).ToHaveCountAsync(0);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AFingerPansWithThePlaceToolAndThenPlacesByATap(string mode)
+    {
+        await OpenAsync(mode);
+        var nodes = opened!.View.Locator("g.mussel-diagram-node");
+        var placing = opened.Page.Locator(".mussel-diagram-palette-item[data-placing]");
+        await Expect(nodes).ToHaveCountAsync(13);
+
+        await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='rectangle']").TapAsync();
+        await TouchAsync("touchStart", (120, 520));
+        await MoveAsync([(120, 520)], [(120, 420)]);
+        await TouchAsync("touchEnd");
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", new Regex(@"^translate\(0,-9\d\) scale\(1\)$"));
+        await Expect(placing).ToHaveCountAsync(1);
+        await Expect(nodes).ToHaveCountAsync(13);
+
+        await TapAsync((220, 520));
+        await Expect(nodes).ToHaveCountAsync(14);
+        await Expect(placing).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task AFingerMovedWhileThePageIsFrozenPansTheView()
     {

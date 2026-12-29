@@ -125,6 +125,15 @@ public sealed class Diagram
     public void Replace(DiagramElement element, DiagramWriteOptions? options = null) =>
         Write(options, DiagramChangeOrigin.Api, editor => editor.Replace(element));
 
+    public void Merge(IEnumerable<DiagramElement> elements, DiagramWriteOptions? options = null)
+    {
+        DiagramElement[] merged = [.. elements];
+        using (BeginUpdate(options))
+        {
+            Write(null, DiagramChangeOrigin.Api, editor => editor.Merge(merged));
+        }
+    }
+
     public void Move(IEnumerable<string> ids, DiagramPoint offset, DiagramWriteOptions? options = null) =>
         Write(options, DiagramChangeOrigin.Api, editor => editor.Move(ids, offset));
 

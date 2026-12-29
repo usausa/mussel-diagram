@@ -17,7 +17,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `LinkType` | `string?` | `null` | The type of links drawn from ports that declare none; `null` uses `DefaultLinkType` of the schema, then the first link type |
 | `WheelMode` | `DiagramWheelMode` | `Pan` | What the plain wheel does: `Pan` or `Zoom` |
 | `BackgroundDragMode` | `DiagramBackgroundDragMode` | `BoxSelect` | What a left drag on the background does with a mouse or a pen: `BoxSelect`, `Pan` or `None`. Touch keeps its gestures |
-| `Tool` | `DiagramTool` | `Select` | `@bind-Tool` follows the tool that the user picks in the palette. `Pan` pans with a left drag or a one-finger drag from anywhere, and clicks neither select nor edit. `BackgroundDragMode` is then not used. `Connect` draws links from the bodies of elements, by dragging or with two presses. `Place` places an element of `PlacingType` with a press, and returns to `Select` |
+| `Tool` | `DiagramTool` | `Select` | `@bind-Tool` follows the tool that the user picks in the palette. `Pan` pans with a left drag or a one-finger drag from anywhere, and clicks neither select nor edit. `BackgroundDragMode` is then not used. `Connect` draws links from the bodies of elements, by dragging or with two presses. `Place` places an element of `PlacingType` with a press, or with the dragged size by a drag, and returns to `Select` |
 | `PlacingType` | `string?` | `null` | The name of the node or group type that `Tool` `Place` places; `@bind-PlacingType` follows the type that the user picks in the palette |
 | `PlacingItem` | `DiagramPaletteItem?` | `null` | The palette item that `Tool` `Place` places, before `PlacingType`; `@bind-PlacingItem` follows the item that the user picks. Setting `PlacingType` to a name clears it |
 | `ToolLocked` | `bool` | `false` | Keeps `Place` after an element is placed. Holding Ctrl (Cmd on Mac) does so for one press |
@@ -204,6 +204,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `Options` | The `MusselDiagramOptions` the diagram and its views follow, set when the diagram is made. If not set, the registered ones once a view shows the diagram, and the built-in languages until then |
 | `Snapshot`, `Find(id)` | The current `DiagramSnapshot`, and an element of it |
 | `Add(element)`, `Delete(ids)`, `Replace(element)` | Adds, deletes, and replaces with a record made by `with` |
+| `Merge(elements)` | Adds the elements with new IDs and replaces those with known ones, in any order, as one change and one undo step. Elements that are not given stay. Sizes of groups, trees and routes are computed once at the end |
 | `Move(ids, offset)`, `Resize(id, bounds)` | Moves (descendants, members and what tree links reach follow, parents stay) and resizes |
 | `Connect(link)`, `Reconnect(linkId, side, end)` | Adds a link, and moves one end (`DiagramLinkEndSide`: `Source` or `Target`) |
 | `SetParent(ids, parentId)`, `SetMembers(groupId, memberIds)` | Changes parents (`null` for the top level), and the members of an overlay group |
@@ -221,7 +222,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `GetLinkGeometry(id)` | `DiagramLinkGeometry`: `Points`, `SourcePoint`, `TargetPoint`, `SourceAngle` and `TargetAngle` (the direction each end marker points, in degrees: 0 right, 90 down), and `Path` (shortened at ends with markers, rounded at bends by the corner radius, and with the jumps over crossing links) |
 
 Every writing method takes an optional `DiagramWriteOptions`: `Tag` (any object, given back in `Changed`) and `History` (`DiagramHistoryMode`: `Record`, `Skip` or `Merge`). `BeginUpdate` takes it too, and the outermost scope decides.  
-Inside a scope too, each call leaves a complete diagram: `Move` out of a manually sized group makes that group grow, even when `SetParent` follows. To carry elements into another group, call `SetParent(ids, null)`, `Move(ids, offset)` and `SetParent(ids, groupId)` in one scope.  
+Inside a scope too, each call leaves a complete diagram: `Move` out of a manually sized group makes that group grow, even when `SetParent` follows. To carry elements into another group, change `ParentId` and `Bounds` together with `Merge`, with the `Bounds` of their descendants.  
 A write that breaks the structure (duplicate IDs, missing ends, parents or members, a member listed twice, a cycle of parents, a group whose kind differs from its type or changes, an overlay group without members, data that is not the registered data type or `JsonElement`, boxes outside ±1e12, sizes that are not positive) throws `DiagramException` and leaves the snapshot as it was.  
 
 `DiagramChangedEventArgs`:  

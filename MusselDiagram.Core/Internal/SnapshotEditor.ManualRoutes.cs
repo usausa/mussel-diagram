@@ -26,7 +26,7 @@ internal sealed partial class SnapshotEditor
     {
         if (!link.IsManual)
         {
-            return Track(RouteOf(link));
+            return WithRoute(link);
         }
 
         (manualPlaces ??= new Dictionary<string, (DiagramRect Source, DiagramRect Target)>(StringComparer.Ordinal))[link.Id] = (((DiagramBox)elements[link.Source.ElementId]).Bounds, ((DiagramBox)elements[link.Target.ElementId]).Bounds);
@@ -38,7 +38,7 @@ internal sealed partial class SnapshotEditor
     {
         if (!link.IsManual)
         {
-            return Track(RouteOf(link with { HandRoute = default }));
+            return WithRoute(link with { HandRoute = default });
         }
 
         if (!before.IsManual || !link.Route.SequenceEqual(before.Route))
@@ -48,7 +48,7 @@ internal sealed partial class SnapshotEditor
 
         if (FormOf(before) != FormOf(link))
         {
-            return Track(RouteOf(Automatic(link)));
+            return WithRoute(Automatic(link));
         }
 
         if (refits)

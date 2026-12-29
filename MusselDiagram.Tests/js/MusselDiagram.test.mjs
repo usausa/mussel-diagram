@@ -1961,6 +1961,243 @@ test('placing returns to the select tool unless the tool is kept or nothing was 
     assert.ok(!refused.placed);
 });
 
+function sizingController(t, options = {}, type = {}) {
+    withGlobals(t, { cancelAnimationFrame() { }, requestAnimationFrame: () => 1 });
+    const controller = placingController({ tool: 'place', placingType: 'server', resizeEnabled: true, snapToElements: false, snapToGrid: true, gridSize: 10, snapTolerance: 6, panEnabled: false, ...options });
+    controller.schema.types.set('server', { name: 'server', w: 100, h: 50, resizable: true, ...type });
+    const layer = () => ({ replaceChildren() { } });
+    Object.assign(controller, {
+        view: { x: 0, y: 0, zoom: 1 },
+        touches: new Map(),
+        layers: { guides: layer(), candidates: layer(), preview: layer() },
+        frameRequest: 0,
+        settleTimer: 0,
+        drag: null,
+        press: null,
+        shown: [],
+        hideReason() { },
+        foldGesture() { },
+        captureCover() { },
+        aimLinking() { },
+        updateHover() { },
+        focusPressed() { },
+        markSplit() { },
+        clearMarks() { },
+        concealPorts() { },
+        drawSelection() { },
+        setNotAllowed() { },
+        snapLines: () => ({ x: [], y: [] }),
+        frameNear: () => null,
+        showPlacement(placing, at, splits) { placing.allowed = true; controller.shown.push([placing.bounds, at, splits]); },
+        commitExternal(drop) { calls.push([drop.bounds, drop.inside, drop.startVersion]); return drop.allowed; },
+    });
+    const calls = [];
+    controller.root.setPointerCapture = () => { };
+    const at = (x, y, extra = {}) => ({ clientX: x + 10, clientY: y + 20, button: 0, pointerType: 'mouse', pointerId: 1, target: { closest: () => null }, preventDefault() { }, ...extra });
+    controller.applyTool();
+    return {
+        controller,
+        calls,
+        down: (x, y, extra) => controller.onPointerDown(at(x, y, extra)),
+        move: (x, y, extra) => { controller.onPointerMove(at(x, y, extra)); controller.renderDrag(); },
+        up: (x, y, extra) => controller.onPointerUp(at(x, y, extra)),
+    };
+}
+
+test('a drag with the place tool places the type with the dragged size', (t) => {
+    for (const [toX, toY, bounds] of [
+        [263, 188, { x: 100, y: 100, w: 160, h: 90 }],
+        [42, 188, { x: 40, y: 100, w: 60, h: 90 }],
+        [263, 31, { x: 100, y: 30, w: 160, h: 70 }],
+        [42, 31, { x: 40, y: 30, w: 60, h: 70 }],
+        [450, 188, { x: 100, y: 100, w: 350, h: 90 }],
+    ]) {
+        const { controller, calls, down, move, up } = sizingController(t);
+        down(103, 98);
+        move(150, 150);
+        assert.equal(controller.drag.kind, 'place');
+        controller.table.version = 8;
+        up(toX, toY);
+        assert.deepEqual(calls, [[bounds, true, 8]]);
+        assert.deepEqual(controller.shown.at(-1), [bounds, { x: 103, y: 98 }, false]);
+        assert.equal(controller.options.tool, 'select');
+        assert.ok(controller.placed);
+        assert.equal(controller.drag, null);
+    }
+});
+
+test('a dragged size keeps the smallest size of the type and Alt leaves the grid', (t) => {
+    const least = sizingController(t, {}, { minW: 80, minH: 40 });
+    least.down(100, 100);
+    least.move(120, 120);
+    least.up(90, 92);
+    assert.deepEqual(least.calls, [[{ x: 20, y: 60, w: 80, h: 40 }, true, 5]]);
+    const plain = sizingController(t);
+    plain.down(100, 100);
+    plain.move(120, 120);
+    plain.up(100, 101);
+    assert.deepEqual(plain.calls, [[{ x: 100, y: 100, w: 10, h: 10 }, true, 5]]);
+    const free = sizingController(t);
+    free.down(103, 98);
+    free.move(120, 120);
+    free.up(171, 163, { altKey: true });
+    assert.deepEqual(free.calls, [[{ x: 103, y: 98, w: 68, h: 65 }, true, 5]]);
+});
+
+test('both corners of a dragged size take the lines of the elements', (t) => {
+    const { controller, calls, down, move, up } = sizingController(t, { snapToElements: true });
+    controller.snapLines = () => ({ x: [{ value: 105 }, { value: 197 }], y: [{ value: 144 }] });
+    down(103, 98);
+    move(150, 120);
+    assert.ok(controller.placing.snappedX);
+    assert.ok(!controller.placing.snappedY);
+    move(150, 147);
+    assert.ok(controller.placing.snappedY);
+    up(194, 147);
+    assert.deepEqual(calls, [[{ x: 105, y: 100, w: 92, h: 44 }, true, 5]]);
+    const other = sizingController(t, { snapToElements: true });
+    other.controller.snapLines = controller.snapLines;
+    other.down(130, 146);
+    other.move(150, 180);
+    assert.ok(!other.controller.placing.snappedX);
+    assert.ok(other.controller.placing.snappedY);
+    other.move(194, 180);
+    assert.ok(other.controller.placing.snappedX);
+});
+
+test('the first corner of a dragged size stays where the drag began', (t) => {
+    const { controller, calls, down, move, up } = sizingController(t, { snapToElements: true });
+    controller.snapLines = () => ({ x: [{ value: 105 }], y: [] });
+    down(103, 98);
+    move(150, 150);
+    controller.snapLines = () => ({ x: [{ value: 90 }], y: [{ value: 80 }] });
+    controller.view.zoom = 0.1;
+    controller.refreshPlacing();
+    move(150, 150);
+    controller.view.zoom = 1;
+    controller.refreshPlacing();
+    up(171, 163);
+    assert.deepEqual(calls, [[{ x: 105, y: 100, w: 65, h: 60 }, true, 5]]);
+});
+
+test('a drag places the usual size where the size cannot change', (t) => {
+    for (const { options, type, near } of [{ type: { resizable: false } }, { options: { resizeEnabled: false } }, { type: { attachable: true }, near: {} }]) {
+        const { controller, down, move, up } = sizingController(t, options, type);
+        controller.frameNear = () => near ?? null;
+        down(103, 98);
+        move(150, 150);
+        assert.equal(controller.drag, null);
+        up(150, 150);
+        assert.deepEqual(named(controller, 'update').at(-1), ['update', { x: 150, y: 150 }]);
+        assert.ok(controller.placed);
+    }
+    const free = sizingController(t, {}, { attachable: true });
+    free.down(103, 98);
+    free.move(150, 150);
+    assert.equal(free.controller.drag.kind, 'place');
+    const near = sizingController(t);
+    near.controller.frameNear = () => ({});
+    near.down(103, 98);
+    near.move(150, 150);
+    assert.equal(near.controller.drag.kind, 'place');
+});
+
+test('a dragged size leaves nothing of the preview before it', (t) => {
+    const { controller, down, move } = sizingController(t, { snapToElements: true });
+    controller.snapLines = () => ({ x: [{ value: 105 }], y: [] });
+    Object.assign(controller.placing, { attach: { side: 'top', ratio: 0.5 }, lines: { x: [], y: [] } });
+    down(103, 98);
+    move(150, 160, { altKey: true });
+    assert.equal(controller.placing.attach, null);
+    assert.ok(controller.placing.alt);
+    assert.deepEqual(controller.placing.point, { x: 150, y: 160 });
+    move(150, 160);
+    assert.ok(!controller.placing.alt);
+    assert.equal(controller.placing.bounds.x, 105);
+    controller.updateModifiers({ key: 'Alt', altKey: true, shiftKey: false });
+    controller.renderDrag();
+    assert.ok(controller.placing.alt);
+    assert.equal(controller.placing.bounds.x, 103);
+});
+
+test('a dragged size looks for no link to splice into', () => {
+    const controller = placingController();
+    let looked = 0;
+    Object.assign(controller, {
+        schema: { types: new Map() },
+        table: { boxes: new Map(), countOfType: () => 0 },
+        boxAt: () => null,
+        clearMarks() { },
+        hideStickyReason() { },
+        setNotAllowed() { },
+        showReason() { },
+        reasonText: () => '',
+        markSplit(state, split) { state.split = split; },
+        spliceAt: () => { looked++; return { linkId: 'link' }; },
+        drawGuides() { },
+        drawExternalPreview() { },
+    });
+    const placing = { type: { name: 'server', w: 100, h: 50, topLevel: true }, bounds: { x: 0, y: 0, w: 1, h: 1 } };
+    controller.showPlacement(placing, { x: 0, y: 0 }, false);
+    assert.ok(placing.allowed);
+    assert.equal(placing.split, null);
+    assert.equal(looked, 0);
+    controller.showPlacement(placing, { x: 0, y: 0 }, true);
+    assert.equal(placing.split.linkId, 'link');
+});
+
+test('a finger pans with the place tool', (t) => {
+    const { controller, calls, down, move, up } = sizingController(t);
+    const touch = { pointerType: 'touch' };
+    let pans = 0;
+    controller.startPan = () => { pans++; };
+    down(103, 98, touch);
+    clearTimeout(controller.press.timer);
+    move(150, 150, touch);
+    assert.equal(pans, 1);
+    assert.equal(controller.drag, null);
+    up(150, 150, touch);
+    assert.deepEqual(calls, []);
+});
+
+test('a canceled drag places nothing and keeps the tool', (t) => {
+    const { controller, calls, down, move, up } = sizingController(t);
+    down(103, 98);
+    move(150, 150);
+    const frames = named(controller, 'frame').length;
+    controller.cancelDrag();
+    up(200, 200);
+    assert.deepEqual(calls, []);
+    assert.equal(controller.options.tool, 'place');
+    assert.ok(controller.placing);
+    assert.equal(named(controller, 'frame').length, frames + 1);
+});
+
+test('a drag ends with the tool it started with', (t) => {
+    const { controller, calls, down, move, up } = sizingController(t);
+    down(103, 98);
+    move(150, 150);
+    controller.setTool('select');
+    assert.equal(controller.drag, null);
+    assert.equal(controller.placing, null);
+    up(200, 200);
+    assert.deepEqual(calls, []);
+});
+
+test('a drag keeps the tool for the next one while it is locked or Ctrl was held', (t) => {
+    const locked = sizingController(t, { toolLocked: true });
+    locked.down(103, 98);
+    locked.move(150, 150);
+    locked.up(150, 150);
+    assert.equal(locked.controller.options.tool, 'place');
+    const held = sizingController(t);
+    held.down(103, 98, { ctrlKey: true });
+    held.move(150, 150);
+    held.up(150, 150);
+    assert.equal(held.controller.options.tool, 'place');
+    assert.ok(held.controller.placing);
+});
+
 test('a press released outside the view or while an answer is awaited places nothing', () => {
     const controller = placingController({ tool: 'place', placingType: 'server' });
     controller.applyTool();

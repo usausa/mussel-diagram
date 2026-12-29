@@ -173,6 +173,67 @@ public sealed class OperationCommitTests : BunitContext
     }
 
     [Fact]
+    public async Task ADropTakesASizeTheTypeAllows()
+    {
+        var diagram = new Diagram(Schema);
+        var dropping = new List<DiagramDroppingEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram).Add(p => p.Dropping, dropping.Add));
+
+        var accepted = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("vpc", new DiagramRect(10, 20, 640, 480), null, null, null, cut.Instance.ScriptVersion, 0));
+        var smallest = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("small", new DiagramRect(700, 0, 40, 40), null, null, null, cut.Instance.ScriptVersion, 0));
+
+        Assert.True(accepted.Accepted);
+        Assert.True(smallest.Accepted);
+        Assert.Equal([new DiagramRect(10, 20, 640, 480), new DiagramRect(700, 0, 40, 40)], dropping.Select(static x => x.Bounds));
+        Assert.Equal(new DiagramRect(10, 20, 640, 480), Assert.Single(diagram.Snapshot.Groups).Bounds);
+        diagram.Undo();
+        diagram.Undo();
+        Assert.Empty(diagram.Snapshot.Groups);
+    }
+
+    [Theory]
+    [InlineData("small", 39, 40, true)]
+    [InlineData("small", 40, 39, true)]
+    [InlineData("fit", 300, 200, true)]
+    [InlineData("fixed", 90, 40, true)]
+    [InlineData("fixed", 80, 60, true)]
+    [InlineData("server", 200, 50, false)]
+    [InlineData("server", 100, 90, false)]
+    public async Task ADropWithASizeTheTypeOrTheViewDoesNotAllowIsRejected(string type, double width, double height, bool resizeEnabled)
+    {
+        var diagram = new Diagram(Schema with { NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "fixed", Size = new DiagramSize(80, 40), Permissions = DiagramPermissions.All & ~DiagramPermissions.Resize }] });
+        var rejected = new List<DiagramCommitRejectedEventArgs>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.ResizeEnabled, resizeEnabled)
+            .Add(p => p.CommitRejected, rejected.Add));
+        var size = diagram.Schema.NodeTypes.Cast<DiagramBoxType>().Concat(diagram.Schema.GroupTypes).First(x => x.Name == type).Size;
+
+        var refused = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync(type, new DiagramRect(0, 0, width, height), null, null, null, cut.Instance.ScriptVersion, 0));
+        var usual = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync(type, new DiagramRect(0, 0, size.Width, size.Height), null, null, null, cut.Instance.ScriptVersion, refused.Rejections));
+
+        Assert.False(refused.Accepted);
+        Assert.Equal(DiagramReasonKind.Permission, Assert.Single(rejected).Reason.Kind);
+        Assert.True(usual.Accepted);
+    }
+
+    [Fact]
+    public void TheScriptTypesTellWhichCanBeResized()
+    {
+        var schema = Schema with
+        {
+            NodeTypes = [.. Schema.NodeTypes, new DiagramNodeType { Name = "fixed", Permissions = DiagramPermissions.All & ~DiagramPermissions.Resize }],
+            GroupTypes = [.. Schema.GroupTypes, new DiagramGroupType { Name = "zone", Kind = DiagramGroupKind.Overlay }]
+        };
+
+        var tables = ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(new Diagram(schema).Index, "size", true), MusselDiagramOptions.Default));
+
+        Assert.Equal(
+            ["server", "pinned", "small", "process", "vpc", "servers"],
+            tables.GetProperty("types").EnumerateArray().Where(static x => x.GetProperty("resizable").GetBoolean()).Select(static x => x.GetProperty("name").GetString()));
+    }
+
+    [Fact]
     public async Task CommitsThatWouldLeaveTheRangeAreRejected()
     {
         var diagram = new Diagram(Schema);
@@ -567,7 +628,7 @@ public sealed class OperationCommitTests : BunitContext
 
     private static Diagram CreateDiagram()
     {
-        var diagram = new Diagram(Schema);
+        var diagram = new Diagram(Schema) { RouteLimit = TimeSpan.FromMinutes(1) };
         diagram.Add(new DiagramGroup { Id = "vpc", Type = "vpc", Bounds = new DiagramRect(0, 0, 400, 300) });
         diagram.Add(new DiagramGroup { Id = "servers", Type = "servers", Bounds = new DiagramRect(420, 0, 400, 300) });
         diagram.Add(new DiagramGroup { Id = "fit", Type = "fit", Bounds = new DiagramRect(0, 1000, 100, 100) });

@@ -152,6 +152,7 @@ internal sealed partial class SnapshotEditor
 
         PlaceAttachments();
         ResizeOverlays();
+        ForgetReturned();
         if (OnlyFits && Changes.Updated.Keys.All(x => SnapshotContent.Same(source.Find(x)!, elements[x])))
         {
             Changes.Updated.Clear();
@@ -421,11 +422,7 @@ internal sealed partial class SnapshotEditor
 
     private void Add(DiagramElement element, bool route)
     {
-        if (String.IsNullOrEmpty(element.Id))
-        {
-            throw new DiagramException("An element has an empty ID.");
-        }
-
+        CheckId(element);
         if (elements.ContainsKey(element.Id))
         {
             throw new DiagramException($"The ID '{element.Id}' is already used.");
@@ -438,13 +435,11 @@ internal sealed partial class SnapshotEditor
                 ValidateBox(group);
                 Insert(group);
                 BoxAdded(group);
-                reorder |= group.ParentId is not null;
                 break;
             case DiagramNode node:
                 ValidateBox(node);
                 Insert(node);
                 BoxAdded(node);
-                dirty.Add(node.Bounds);
                 break;
             case DiagramLink link:
                 ValidateLink(link);
@@ -460,6 +455,14 @@ internal sealed partial class SnapshotEditor
         }
 
         Changes.MarkAdded(element.Id);
+    }
+
+    private static void CheckId(DiagramElement element)
+    {
+        if (String.IsNullOrEmpty(element.Id))
+        {
+            throw new DiagramException("An element has an empty ID.");
+        }
     }
 
     private void Insert(DiagramElement element)
@@ -518,23 +521,13 @@ internal sealed partial class SnapshotEditor
     public void Replace(DiagramElement element)
     {
         var current = elements.GetValueOrDefault(element.Id) ?? throw new DiagramException($"The element '{element.Id}' does not exist.");
-        if (current.GetType() != element.GetType())
-        {
-            throw new DiagramException($"The element '{element.Id}' cannot change into another kind of element.");
-        }
-
+        CheckKind(current, element);
         if (SnapshotContent.Same(current, element))
         {
             return;
         }
 
         Changes.Targets.Add(element.Id);
-
-        if ((current is DiagramGroup currentGroup) && (element is DiagramGroup newGroup) && (currentGroup.Kind != newGroup.Kind))
-        {
-            throw new DiagramException($"The kind of the group '{element.Id}' cannot change.");
-        }
-
         ValidateData(element);
         switch (element)
         {
@@ -546,92 +539,155 @@ internal sealed partial class SnapshotEditor
                     CheckCycle(box);
                 }
 
-                var boxParts = BoxParts(before, box);
                 Put(box);
-                Changes.MarkUpdated(box.Id, boxParts);
-                if (((boxParts & DiagramChangeParts.Collapsed) != 0) || (index.IsFolded(before) != index.IsFolded(box)) || (index.TreeArrangementOf(before) != index.TreeArrangementOf(box)))
-                {
-                    TreesChanged(box.Id);
-                }
-                else if (((boxParts & DiagramChangeParts.Parent) != 0) || (IsAttached(before) != IsAttached(box)))
-                {
-                    TreesChanged();
-                }
-
-                if ((boxParts & DiagramChangeParts.Parent) != 0)
-                {
-                    OpenParent(box);
-                }
-
-                var reshaped = index.ShownBounds(before) != index.ShownBounds(box);
-                if (reshaped || ((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size | DiagramChangeParts.Parent | DiagramChangeParts.Members)) != 0) || ((box is DiagramGroup) && !String.Equals(before.Type, box.Type, StringComparison.Ordinal)))
-                {
-                    touched.Add(box.Id);
-                    if (before.ParentId is { } formerParent)
-                    {
-                        touched.Add(formerParent);
-                    }
-                }
-
-                if ((box is DiagramGroup) && !String.Equals(before.Type, box.Type, StringComparison.Ordinal))
+                BoxReplaced(before, box);
+                if (IsRetyped(before, box))
                 {
                     touched.UnionWith(ChildrenMap().GetValueOrDefault(box.Id, []));
                 }
 
-                reorder |= (box is DiagramGroup) && ((boxParts & DiagramChangeParts.Parent) != 0);
-                if ((box is DiagramNode) && ((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size)) != 0))
+                if (LostPorts(before, box) is { } lost)
                 {
-                    dirty.Add(before.Bounds);
-                    dirty.Add(box.Bounds);
-                }
-
-                var labels = index.LabelsOf(before);
-                if (!labels.SequenceEqual(index.LabelsOf(box)))
-                {
-                    formerLabels.TryAdd(box.Id, labels);
-                }
-
-                RemoveLinksToLostPorts(before, box);
-                var portsChanged = PortsChanged(before, box);
-                if (reshaped || ((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size)) != 0) || (index.ShapeOf(before) != index.ShapeOf(box)) || !index.RadiusOf(before).Equals(index.RadiusOf(box)) || (index.OutlineOf(before) != index.OutlineOf(box)) || portsChanged)
-                {
-                    rerouted.Add(box.Id);
+                    RemoveLinksTo(new Dictionary<string, HashSet<string>>(StringComparer.Ordinal) { [box.Id] = lost });
                 }
 
                 break;
             case DiagramLink link:
                 ValidateLink(link);
-                var old = (DiagramLink)current;
-                var linkParts = LinkParts(old, link);
-                var connects = ((linkParts & DiagramChangeParts.Ends) != 0) || !String.Equals(old.Type, link.Type, StringComparison.Ordinal);
-                var turns = old.IsManual != link.IsManual;
-                var reroute = connects || turns || (FormOf(old) != FormOf(link)) || (link.Route.Length < 2) || !link.Route.All(IsInRouteRange);
-                if (connects || turns)
-                {
-                    LaneChanged(link.Id);
-                }
-
-                if (old.IsManual || link.IsManual)
-                {
-                    Put(Redraw(old, link, reroute));
-                }
-                else
-                {
-                    Put(reroute ? Track(RouteOf(link)) : link);
-                }
-
-                if (connects)
-                {
-                    LinkChanged(old, link);
-                }
-
-                Changes.MarkUpdated(link.Id, reroute ? linkParts | DiagramChangeParts.Route : linkParts);
+                ReplaceLink((DiagramLink)current, link);
                 break;
             case DiagramSharedItem item:
                 Put(item);
                 Changes.MarkUpdated(item.Id, SharedItemParts((DiagramSharedItem)current, item));
                 break;
         }
+    }
+
+    private static void CheckKind(DiagramElement current, DiagramElement element)
+    {
+        if (current.GetType() != element.GetType())
+        {
+            throw new DiagramException($"The element '{element.Id}' cannot change into another kind of element.");
+        }
+
+        if ((current is DiagramGroup former) && (element is DiagramGroup group) && (former.Kind != group.Kind))
+        {
+            throw new DiagramException($"The kind of the group '{element.Id}' cannot change.");
+        }
+    }
+
+    private static bool IsRetyped(DiagramBox before, DiagramBox box) =>
+        (box is DiagramGroup) && !String.Equals(before.Type, box.Type, StringComparison.Ordinal);
+
+    private void BoxReplaced(DiagramBox before, DiagramBox box)
+    {
+        var boxParts = BoxParts(before, box);
+        Changes.MarkUpdated(box.Id, boxParts);
+        if (((boxParts & DiagramChangeParts.Collapsed) != 0) || (index.IsFolded(before) != index.IsFolded(box)) || (index.TreeArrangementOf(before) != index.TreeArrangementOf(box)))
+        {
+            TreesChanged(box.Id);
+        }
+        else if (((boxParts & DiagramChangeParts.Parent) != 0) || (IsAttached(before) != IsAttached(box)))
+        {
+            TreesChanged();
+        }
+
+        if ((boxParts & DiagramChangeParts.Parent) != 0)
+        {
+            OpenParent(box);
+        }
+
+        var reshaped = index.ShownBounds(before) != index.ShownBounds(box);
+        if (reshaped || ((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size | DiagramChangeParts.Parent | DiagramChangeParts.Members)) != 0) || IsRetyped(before, box))
+        {
+            touched.Add(box.Id);
+            if (before.ParentId is { } formerParent)
+            {
+                touched.Add(formerParent);
+            }
+        }
+
+        reorder |= (box is DiagramGroup) && ((boxParts & DiagramChangeParts.Parent) != 0);
+        if ((box is DiagramNode) && ((boxParts & (DiagramChangeParts.Position | DiagramChangeParts.Size)) != 0))
+        {
+            dirty.Add(before.Bounds);
+            dirty.Add(box.Bounds);
+        }
+
+        var labels = index.LabelsOf(before);
+        if (!labels.SequenceEqual(index.LabelsOf(box)))
+        {
+            formerLabels.TryAdd(box.Id, labels);
+        }
+
+        if (PortsChanged(before, box) || !SameFigure(before, box))
+        {
+            rerouted.Add(box.Id);
+        }
+    }
+
+    private bool SameFigure(DiagramBox before, DiagramBox box) =>
+        (index.ShownBounds(before) == index.ShownBounds(box)) && (index.ShapeOf(before) == index.ShapeOf(box)) &&
+        index.RadiusOf(before).Equals(index.RadiusOf(box)) && (index.OutlineOf(before) == index.OutlineOf(box));
+
+    private void ForgetReturned()
+    {
+        if (rerouted.RemoveWhere(IsReturned) == 0)
+        {
+            return;
+        }
+
+        dirty.Clear();
+        foreach (var id in Changes.Ids)
+        {
+            var before = (source.Find(id) as DiagramNode)?.Bounds;
+            var after = (elements.GetValueOrDefault(id) as DiagramNode)?.Bounds;
+            if (before == after)
+            {
+                continue;
+            }
+
+            if (before is { } from)
+            {
+                dirty.Add(from);
+            }
+
+            if (after is { } to)
+            {
+                dirty.Add(to);
+            }
+        }
+    }
+
+    private bool IsReturned(string id) =>
+        (source.Find(id) is DiagramBox before) && (elements.GetValueOrDefault(id) is DiagramBox box) && SameFigure(before, box) && index.PortsOf(before).SequenceEqual(index.PortsOf(box));
+
+    private void ReplaceLink(DiagramLink old, DiagramLink link)
+    {
+        var linkParts = LinkParts(old, link);
+        var connects = ((linkParts & DiagramChangeParts.Ends) != 0) || !String.Equals(old.Type, link.Type, StringComparison.Ordinal);
+        var turns = old.IsManual != link.IsManual;
+        var reroute = connects || turns || (FormOf(old) != FormOf(link)) || (link.Route.Length < 2) || !link.Route.All(IsInRouteRange);
+        if (connects || turns)
+        {
+            LaneChanged(link.Id);
+        }
+
+        if (old.IsManual || link.IsManual)
+        {
+            Put(Redraw(old, link, reroute));
+        }
+        else
+        {
+            Put(reroute ? WithRoute(link) : link);
+        }
+
+        if (connects)
+        {
+            LinkChanged(old, link);
+        }
+
+        Changes.MarkUpdated(link.Id, reroute ? linkParts | DiagramChangeParts.Route : linkParts);
     }
 
     public void Move(IEnumerable<string> ids, DiagramPoint offset)
@@ -1134,43 +1190,40 @@ internal sealed partial class SnapshotEditor
         }
     }
 
-    private void RemoveLinksToLostPorts(DiagramBox before, DiagramBox after)
+    private HashSet<string>? LostPorts(DiagramBox before, DiagramBox after)
     {
         if (index.FindBoxType(after) is null)
         {
-            return;
+            return null;
         }
 
         var beforePorts = index.PortsOf(before);
         var afterPorts = index.PortsOf(after);
         if (beforePorts == afterPorts)
         {
-            return;
+            return null;
         }
 
         var kept = afterPorts.Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
         var lost = beforePorts.Select(static x => x.Id).Where(x => !kept.Contains(x)).ToHashSet(StringComparer.Ordinal);
-        if (lost.Count == 0)
-        {
-            return;
-        }
+        return lost.Count > 0 ? lost : null;
+    }
 
-        var targets = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var link in links.Items)
-        {
-            if (LosesEnd(link.Source) || LosesEnd(link.Target))
-            {
-                targets.Add(link.Id);
-            }
-        }
-
+    private void RemoveLinksTo(Dictionary<string, HashSet<string>> lost)
+    {
+        var targets = links.Items.Where(x => LosesEnd(x, lost)).Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
         if (targets.Count > 0)
         {
             Remove(targets);
         }
+    }
 
-        bool LosesEnd(DiagramLinkEnd end) =>
-            String.Equals(end.ElementId, after.Id, StringComparison.Ordinal) && (end.PortId is not null) && lost.Contains(end.PortId);
+    private static bool LosesEnd(DiagramLink link, Dictionary<string, HashSet<string>> lost)
+    {
+        return Loses(link.Source) || Loses(link.Target);
+
+        bool Loses(DiagramLinkEnd end) =>
+            (end.PortId is { } portId) && lost.TryGetValue(end.ElementId, out var ports) && ports.Contains(portId);
     }
 
     private void ValidateData(DiagramElement element)
@@ -1965,6 +2018,14 @@ internal sealed partial class SnapshotEditor
 
         OpenParent(box);
         touched.Add(box.Id);
+        if (box is DiagramNode)
+        {
+            dirty.Add(box.Bounds);
+        }
+        else
+        {
+            reorder |= box.ParentId is not null;
+        }
     }
 
     private void OpenParent(DiagramBox box)

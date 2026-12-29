@@ -114,6 +114,55 @@ public sealed class RandomChangeTests
         static DiagramRect BoundsOf(Diagram diagram, DiagramLinkEnd end) => ((DiagramBox)diagram.Find(end.ElementId)!).Bounds;
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(100, true)]
+    [InlineData(200, false)]
+    [InlineData(300, true)]
+    public void AMergeInAnyOrderGivesTheSameDiagram(int first, bool hand)
+    {
+        var count = 0;
+        for (var seed = first; seed < first + 40; seed++)
+        {
+            var changes = new RandomChanges(seed, seed % 2 == 0, hand);
+            changes.Apply(40, null);
+            var start = changes.Diagram.Snapshot;
+            changes.Apply(25, null);
+            var random = new RandomNumbers(seed);
+            DiagramElement[] list = [.. changes.Diagram.Snapshot.Elements.Values.OrderBy(static x => x.Id, StringComparer.Ordinal).Select(Moved)];
+            var expected = Merge(list);
+            Check(expected.Snapshot, expected.Index);
+            count += expected.Snapshot.Version > start.Version ? 1 : 0;
+            for (var i = 0; i < 6; i++)
+            {
+                var kinds = random.Shuffle([0, 1, 2, 3]);
+                DiagramElement[] order = [.. list.Where(IsNew), .. random.Shuffle(list.Where(x => !IsNew(x)))];
+                order = [.. order.OrderBy(x => x switch { DiagramNode => kinds[0], DiagramGroup => kinds[1], DiagramLink => kinds[2], _ => kinds[3] })];
+                var actual = Merge(order);
+                foreach (var element in expected.Snapshot.Elements.Values)
+                {
+                    Assert.True(SnapshotContent.Same(element, actual.Find(element.Id)!), $"Seed {seed}, order {i}: {element} | {actual.Find(element.Id)}");
+                }
+
+                Assert.True(SnapshotContent.Same(expected.Snapshot, actual.Snapshot), $"Seed {seed}, order {i}");
+            }
+
+            Diagram Merge(IEnumerable<DiagramElement> elements)
+            {
+                var diagram = new Diagram(changes.Diagram.Schema, start);
+                diagram.Merge(elements);
+                return diagram;
+            }
+
+            bool IsNew(DiagramElement element) => !start.Contains(element.Id);
+
+            DiagramElement Moved(DiagramElement element) =>
+                (element is DiagramBox box) && (random.Next(3) == 0) ? box with { Bounds = box.Bounds.Offset(new DiagramPoint(random.Next(400) - 200, random.Next(400) - 200)) } : element;
+        }
+
+        Assert.True(count > 30, $"{count}");
+    }
+
     private static string[] Boxes(Diagram diagram) =>
         [.. diagram.Snapshot.Groups.Concat<DiagramBox>(diagram.Snapshot.Nodes).Select(static x => $"{x.Id} {x.ParentId} {x.Collapsed} {x.Bounds}").Order(StringComparer.Ordinal)];
 

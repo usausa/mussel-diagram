@@ -4734,10 +4734,14 @@ export class DiagramController {
         placing.client = { x: event.clientX, y: event.clientY };
         placing.alt = event.altKey;
         placing.point = point;
-        placing.inside = true;
         placing.lines = null;
-        placing.startVersion = this.table.version;
         this.updateExternal(placing);
+        this.commitPlacing(placing, press);
+    }
+
+    commitPlacing(placing, press) {
+        placing.inside = true;
+        placing.startVersion = this.table.version;
         const drop = { ...placing };
         this.clearExternalMarks(placing);
         placing.inside = !press.touch;
@@ -4749,12 +4753,47 @@ export class DiagramController {
         }
     }
 
+    startPlacingSize(press) {
+        const placing = this.placing;
+        const type = placing?.type;
+        if (!type?.resizable || !this.options.resizeEnabled || (type.attachable && this.frameNear(press.world, type.name, null))) {
+            return false;
+        }
+        placing.lines = this.snapLines(new Set());
+        const snap = (axis) => this.snapAxisOrGrid(placing.lines[axis], [press.world[axis]], press.world[axis], false);
+        this.beginDrag({ kind: 'place', placing, press, startWorld: press.world, from: { x: snap('x'), y: snap('y') } });
+        return true;
+    }
+
+    updatePlacingSize(drag) {
+        const { placing, startWorld, world } = drag;
+        const { type } = placing;
+        placing.lines ??= this.snapLines(new Set());
+        const snap = (axis, value) => this.snapAxisOrGrid(placing.lines[axis], [value], value, drag.alt);
+        const free = { delta: 0, line: null };
+        const from = drag.alt ? { x: free, y: free } : drag.from;
+        const [toX, toY] = [snap('x', world.x), snap('y', world.y)];
+        const start = { x: startWorld.x + from.x.delta, y: startWorld.y + from.y.delta, w: 0, h: 0 };
+        const handle = `${world.y < startWorld.y ? 'n' : 's'}${world.x < startWorld.x ? 'w' : 'e'}`;
+        const edges = resizeEdges(start, handle, world.x + toX.delta - start.x, world.y + toY.delta - start.y);
+        placing.point = drag.point;
+        placing.alt = drag.alt;
+        placing.attach = null;
+        placing.snappedX = (from.x.line !== null) || (toX.line !== null);
+        placing.snappedY = (from.y.line !== null) || (toY.line !== null);
+        placing.bounds = limitResize(edges, handle, { minW: type.minW ?? MIN_SIZE, minH: type.minH ?? MIN_SIZE, inner: null });
+        this.showPlacement(placing, startWorld, false);
+    }
+
     endPlacing() {
         const placing = this.placing;
         if (!placing) {
             return;
         }
         this.placing = null;
+        if (this.drag?.placing === placing) {
+            this.cancelDrag(true);
+        }
         placing.watcher.disconnect();
         this.clearExternalMarks(placing);
         this.root.classList.remove('mussel-diagram-placing');
@@ -5371,11 +5410,9 @@ export class DiagramController {
             if (press.consumed) {
                 return;
             }
-            if (press.hit.kind === 'place') {
-                if (press.touch) {
-                    this.press = null;
-                    this.startPan(event);
-                }
+            if (press.touch && (press.hit.kind === 'place')) {
+                this.press = null;
+                this.startPan(event);
                 return;
             }
             if (this.panTool()) {
@@ -6331,6 +6368,9 @@ export class DiagramController {
             case 'end':
                 started = this.startReconnect(press);
                 break;
+            case 'place':
+                started = this.startPlacingSize(press);
+                break;
             case 'badge':
             case 'collapse':
                 break;
@@ -6382,6 +6422,9 @@ export class DiagramController {
             case 'resize':
                 this.updateResize(drag);
                 break;
+            case 'place':
+                this.updatePlacingSize(drag);
+                break;
             case 'connect':
             case 'reconnect':
                 this.updateConnect(drag);
@@ -6415,6 +6458,9 @@ export class DiagramController {
             case 'resize':
                 this.updateResize(drag);
                 break;
+            case 'place':
+                this.updatePlacingSize(drag);
+                break;
             case 'connect':
             case 'reconnect':
                 this.updateConnect(drag);
@@ -6440,6 +6486,9 @@ export class DiagramController {
                 break;
             case 'resize':
                 this.finishResize(drag);
+                break;
+            case 'place':
+                this.commitPlacing(drag.placing, drag.press);
                 break;
             case 'connect':
             case 'reconnect':
@@ -6477,6 +6526,9 @@ export class DiagramController {
         this.layers.preview.replaceChildren();
         this.hideReason();
         this.drawSelection();
+        if (drag.kind === 'place') {
+            this.requestFrame();
+        }
     }
 
     endDragState(drag) {
@@ -10024,7 +10076,12 @@ export class DiagramController {
         external.snappedX = !external.attach && (snapX.line !== null);
         external.snappedY = !external.attach && (snapY.line !== null);
         external.bounds = { x, y, w: type.w, h: type.h };
-        const group = external.attach ? this.table.boxes.get(external.attach.group) : this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && canNestAll(this.schema, type, box));
+        this.showPlacement(external, world, !type.group && !external.alt && !external.attach);
+    }
+
+    showPlacement(external, at, splits) {
+        const type = external.type;
+        const group = external.attach ? this.table.boxes.get(external.attach.group) : this.boxAt(at, (box) => (box.kind === 'group') && !box.locked && canNestAll(this.schema, type, box));
         const parent = group ? group.id : (canNestAll(this.schema, type, null) ? null : undefined);
         const full = isFull(this.schema, type, (name) => this.table.countOfType(name));
         external.parent = parent;
@@ -10035,7 +10092,7 @@ export class DiagramController {
         if (parent) {
             this.mark(this.element(parent), 'data-drop-target');
         }
-        const split = external.allowed && !type.group && !external.alt && !external.attach
+        const split = external.allowed && splits
             ? this.spliceAt(external.client, { id: '\u0000placed', type: type.name, kind: 'node', ...external.bounds, parent }, null)
             : null;
         this.markSplit(external, split);

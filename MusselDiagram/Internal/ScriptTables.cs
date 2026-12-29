@@ -85,6 +85,11 @@ internal static class ScriptTables
         !index.IsFolded(box) &&
         (index.FindBoxType(box) is not { Sizing: DiagramSizing.Content });
 
+    private static bool CanResize(DiagramBoxType type) =>
+        ((type.Permissions & DiagramPermissions.Resize) != 0) &&
+        (type is not DiagramGroupType { Kind: DiagramGroupKind.Overlay }) &&
+        (type.Sizing != DiagramSizing.Content);
+
     public static string FormName(DiagramLineForm? form) => form switch
     {
         DiagramLineForm.Straight => "straight",
@@ -295,6 +300,7 @@ internal static class ScriptTables
                 _ => null
             },
             Attachable = type is DiagramNodeType { Attachable: true },
+            Resizable = CanResize(type),
             TreeFlow = FlowName((type as DiagramNodeType)?.TreeArrangement),
             DarkIcon = (look.Icon is { } reference) && context.HasDarkIcon(reference),
             Max = type.MaxCount,

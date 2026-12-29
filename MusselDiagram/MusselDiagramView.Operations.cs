@@ -550,15 +550,17 @@ public sealed partial class MusselDiagramView
             return Reason(DiagramReasonKind.Changed);
         }
 
-        var minimum = Diagram.Index.FindBoxType(box)?.MinSize;
-        if (!ScriptTables.CanResize(box, Diagram.Index) ||
-            ((minimum is { } min) && ((bounds.Width < min.Width - 0.001) || (bounds.Height < min.Height - 0.001))))
+        if (!CanTakeSize(box, bounds))
         {
             return Reason(DiagramReasonKind.Permission);
         }
 
         return SnapshotEditor.IsInside(bounds) ? null : Reason(DiagramReasonKind.Nesting);
     }
+
+    private bool CanTakeSize(DiagramBox box, DiagramRect bounds) =>
+        ScriptTables.CanResize(box, Diagram.Index) &&
+        ((Diagram.Index.FindBoxType(box)?.MinSize is not { } minimum) || ((bounds.Width >= minimum.Width - 0.001) && (bounds.Height >= minimum.Height - 0.001)));
 
     private DiagramReason? CheckLabelMove(string linkId, string[] slots, DiagramLinkLabelPosition position, long startVersion)
     {

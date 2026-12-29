@@ -48,6 +48,69 @@ public sealed class PlaceE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ADragPlacesTheItemWithTheDraggedSize(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var groups = opened.View.Locator("g.mussel-diagram-group");
+        var preview = opened.View.Locator("g.mussel-diagram-drop-preview");
+        await Expect(groups).ToHaveCountAsync(4);
+
+        await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='group']").ClickAsync();
+        await DragAsync((330, 580), (110, 470));
+        await AssertSizeAsync(preview.Locator("> :first-child"), 110, 470, 220, 110);
+        await Expect(groups).ToHaveCountAsync(4);
+        await opened.Page.Mouse.UpAsync();
+
+        await Expect(groups).ToHaveCountAsync(5);
+        await Expect(preview).ToHaveCountAsync(0);
+        await Expect(Placing).ToHaveCountAsync(0);
+        await AssertSizeAsync(opened.View.Locator("g.mussel-diagram-group[data-selected] > .mussel-diagram-shape"), 110, 470, 220, 110);
+        await opened.Page.Keyboard.PressAsync("Control+z");
+        await Expect(groups).ToHaveCountAsync(4);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task EscapeEndsOnlyTheDragOfThePlaceTool(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        await Expect(Nodes).ToHaveCountAsync(13);
+
+        await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='rectangle']").ClickAsync();
+        await DragAsync((110, 470), (330, 580));
+        await opened.Page.Keyboard.PressAsync("Escape");
+        await opened.Page.Mouse.UpAsync();
+        await Expect(Placing).ToHaveCountAsync(1);
+        await Expect(Nodes).ToHaveCountAsync(13);
+
+        await ClickAsync(220, 520);
+        await Expect(Nodes).ToHaveCountAsync(14);
+        await AssertSizeAsync(opened.View.Locator("g.mussel-diagram-node[data-selected] > .mussel-diagram-shape"), 150, 490, 140, 60);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ADragPlacesAnItemThatKeepsItsSizeWhereItIsReleased(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var selected = opened.View.Locator("g.mussel-diagram-node[data-selected] > .mussel-diagram-shape");
+        await Expect(Nodes).ToHaveCountAsync(13);
+
+        await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-item]").ClickAsync();
+        await DragAsync((60, 470), (220, 530));
+        await opened.Page.Mouse.UpAsync();
+        await Expect(Nodes).ToHaveCountAsync(15);
+        await AssertSizeAsync(opened.View.Locator("g.mussel-diagram-node:has(> text.mussel-diagram-label[data-label='手順 1']) > .mussel-diagram-shape"), 90, 500, 100, 60);
+
+        await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='pin']").ClickAsync();
+        await DragAsync((21, 300), (100, 380));
+        await opened.Page.Mouse.UpAsync();
+        await Expect(Nodes).ToHaveCountAsync(16);
+        await AssertSizeAsync(selected, 76, 356, 48, 48);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task CtrlKeepsPlacingAndEscapeEndsIt(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);
@@ -199,6 +262,25 @@ public sealed class PlaceE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             }
             """,
             kind).ConfigureAwait(true);
+
+    private async Task DragAsync((float X, float Y) from, (float X, float Y) to)
+    {
+        var box = await opened!.View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
+        await opened.Page.Mouse.MoveAsync(box.X + from.X, box.Y + from.Y).ConfigureAwait(true);
+        await opened.Page.Mouse.DownAsync().ConfigureAwait(true);
+        await opened.Page.Mouse.MoveAsync(box.X + to.X, box.Y + to.Y, new() { Steps = 5 }).ConfigureAwait(true);
+    }
+
+    private async Task AssertSizeAsync(ILocator shape, double x, double y, double width, double height)
+    {
+        await Expect(shape).ToHaveCountAsync(1).ConfigureAwait(true);
+        var view = await opened!.View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
+        var box = await shape.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The shape is not shown.");
+        Assert.InRange(box.X - view.X, x - 8, x + 8);
+        Assert.InRange(box.Y - view.Y, y - 8, y + 8);
+        Assert.InRange(box.Width, width - 12, width + 12);
+        Assert.InRange(box.Height, height - 12, height + 12);
+    }
 
     private async Task ClickAsync(float x, float y)
     {

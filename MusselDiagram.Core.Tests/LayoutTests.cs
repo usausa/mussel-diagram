@@ -451,12 +451,22 @@ public sealed class LayoutTests
         AssertSameAfterLoading(diagram);
     }
 
-    [Fact]
-    public void AStretchedChildTakesItsOwnSizeWhenItsParentNoLongerStretches()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStretchedChildTakesItsOwnSizeWhenItsParentNoLongerStretches(bool merge)
     {
         var diagram = Pool();
+        var pool = (DiagramGroup)diagram.Find("pool")! with { Type = "rows" };
 
-        diagram.Replace((DiagramGroup)diagram.Find("pool")! with { Type = "rows" });
+        if (merge)
+        {
+            diagram.Merge([pool]);
+        }
+        else
+        {
+            diagram.Replace(pool);
+        }
 
         Assert.Equal([400, 110, 60], Heights(diagram, "tall", "small", "empty"));
         AssertSameAfterLoading(diagram);
