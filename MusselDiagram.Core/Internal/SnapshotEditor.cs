@@ -408,23 +408,23 @@ internal sealed partial class SnapshotEditor
     {
         while (pendingRoutes.Count > 0)
         {
-            PendingRoute[] waiting = [.. pendingRoutes];
+            PendingRoute[] batch = [.. pendingRoutes];
             pendingRoutes.Clear();
             var latest = new Dictionary<string, PendingRoute>(StringComparer.Ordinal);
-            var tasks = new Task[waiting.Length];
-            for (var i = 0; i < waiting.Length; i++)
+            var tasks = new Task[batch.Length];
+            for (var i = 0; i < batch.Length; i++)
             {
-                if (latest.TryGetValue(waiting[i].LinkId, out var replaced))
+                if (latest.TryGetValue(batch[i].LinkId, out var replaced))
                 {
                     replaced.Cancellation.Cancel();
                 }
 
-                latest[waiting[i].LinkId] = waiting[i];
-                tasks[i] = waiting[i].Task;
+                latest[batch[i].LinkId] = batch[i];
+                tasks[i] = batch[i].Task;
             }
 
             Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
-            foreach (var route in waiting)
+            foreach (var route in batch)
             {
                 route.Cancellation.Dispose();
                 if (ReferenceEquals(latest[route.LinkId], route))

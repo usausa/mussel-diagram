@@ -447,7 +447,7 @@ public sealed class ParityTests
             File.Delete(file);
         }
 
-        DiagramLinkEnd EndOf(string id) => new(id, random.Pick<string?>([null, "p0", "p1", "p2", "p3", "p4"]));
+        DiagramLinkEnd EndOf(string id) => new(id, random.Pick([null, "p0", "p1", "p2", "p3", "p4"]));
 
         DiagramNodeType TypeOf(int number) => new()
         {
@@ -465,7 +465,7 @@ public sealed class ParityTests
             SwitchGroup = random.Pick(groups),
             MaxLinks = random.Next(3) == 0 ? 1 : null,
             Direction = random.Pick([DiagramPortDirection.Both, DiagramPortDirection.Both, DiagramPortDirection.In, DiagramPortDirection.Out]),
-            Kind = random.Pick<string?>([null, null, "a", "b"])
+            Kind = random.Pick([null, null, "a", "b"])
         };
     }
 

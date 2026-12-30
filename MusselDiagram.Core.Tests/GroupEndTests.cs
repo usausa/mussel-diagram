@@ -1,7 +1,5 @@
 namespace MusselDiagram;
 
-using System.Collections.Immutable;
-
 using static MusselDiagram.TestDiagrams;
 
 public sealed class GroupEndTests

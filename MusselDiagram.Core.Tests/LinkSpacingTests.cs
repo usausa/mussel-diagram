@@ -555,7 +555,7 @@ public sealed class LinkSpacingTests
         public Task<DiagramRouteResult> RouteAsync(DiagramRouteRequest request, CancellationToken cancellationToken)
         {
             var (start, end) = (request.Source.Position, request.Target.Position);
-            return Task.FromResult(new DiagramRouteResult { Points = [start, new DiagramPoint(350, start.Y), new DiagramPoint(350, end.Y), end] });
+            return Task.FromResult(new DiagramRouteResult { Points = [start, start with { X = 350 }, end with { X = 350 }, end] });
         }
     }
 }

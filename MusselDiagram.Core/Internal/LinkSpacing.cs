@@ -27,7 +27,8 @@ internal sealed class LinkSpacing(LinkSegments segments, double grid, Func<strin
         var length = routes.Min(static x => x.Length);
         for (var i = 1; i < length - 2; i++)
         {
-            var lines = routes.Select(x => LineOf(x, i)).ToArray();
+            var index = i;
+            var lines = routes.Select(x => LineOf(x, index)).ToArray();
             var isLevel = lines[0].IsLevel;
             var (low, high) = (lines.Min(static x => x.Line.At), lines.Max(static x => x.Line.At));
             var middle = new LinkSegment(string.Empty, (low + high) / 2, lines.Average(static x => x.Line.From), lines.Average(static x => x.Line.To));

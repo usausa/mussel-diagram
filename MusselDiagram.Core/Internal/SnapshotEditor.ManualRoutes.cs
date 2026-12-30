@@ -30,11 +30,11 @@ internal sealed partial class SnapshotEditor
         }
 
         var (start, end) = OpenEnds(link, elements.GetValueOrDefault);
-        (manualPlaces ??= new Dictionary<string, (ManualPlace Source, ManualPlace Target)>(StringComparer.Ordinal))[link.Id] = (PlaceOf(start), PlaceOf(end));
+        (manualPlaces ??= new Dictionary<string, (ManualPlace Source, ManualPlace Target)>(StringComparer.Ordinal))[link.Id] = (ManualPlaceOf(start), ManualPlaceOf(end));
         staleLinks.Add(link.Id);
         return link with { Route = link.OwnRoute, RouteError = null, HandRoute = default, OpenRoute = null };
 
-        ManualPlace PlaceOf(DiagramLinkEnd at) => new(at.ElementId, ((DiagramBox)elements[at.ElementId]).Bounds);
+        ManualPlace ManualPlaceOf(DiagramLinkEnd at) => new(at.ElementId, ((DiagramBox)elements[at.ElementId]).Bounds);
     }
 
     private DiagramLink Redraw(DiagramLink before, DiagramLink link, bool refits)
@@ -147,9 +147,9 @@ internal sealed partial class SnapshotEditor
         DiagramRect? PlaceIn(DiagramLinkEnd open, DiagramLinkEnd at) => open == at ? ((DiagramBox)elements[open.ElementId]).Bounds : null;
     }
 
-    private (DiagramLinkEnd Source, DiagramLinkEnd Target) OpenEnds(DiagramLink link, Func<string, DiagramElement?> find)
+    private (DiagramLinkEnd Source, DiagramLinkEnd Target) OpenEnds(DiagramLink link, Func<string, DiagramElement?> lookup)
     {
-        var (start, end) = EndsAtGroup(link) ? GroupEnds.Of(link, find) : default;
+        var (start, end) = EndsAtGroup(link) ? GroupEnds.Of(link, lookup) : default;
         return (start is null ? link.Source : new DiagramLinkEnd(start), end is null ? link.Target : new DiagramLinkEnd(end));
     }
 

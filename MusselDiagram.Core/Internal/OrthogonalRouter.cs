@@ -195,16 +195,16 @@ internal static class OrthogonalRouter
             return trims ? Trim(Trim(wide, rect, startOut), rect, endOut) : wide;
         }
 
-        DiagramPoint Reachable(DiagramPoint near, DiagramPoint far)
+        DiagramPoint Reachable(DiagramPoint near, DiagramPoint goal)
         {
-            if (near == far)
+            if (near == goal)
             {
-                return far;
+                return goal;
             }
 
             found.Clear();
-            obstacles.Query(LinkEnds.Union(new DiagramRect(near.X - margin, near.Y - margin, margin * 2, margin * 2), new DiagramRect(far.X - margin, far.Y - margin, margin * 2, margin * 2)), sourceId, targetId, found);
-            return SegmentCrosses(near, far, Inflate(source, sourceMargin)) || SegmentCrosses(near, far, Inflate(target, targetMargin)) || found.Exists(x => SegmentCrosses(near, far, Inflate(x, margin))) ? near : far;
+            obstacles.Query(LinkEnds.Union(new DiagramRect(near.X - margin, near.Y - margin, margin * 2, margin * 2), new DiagramRect(goal.X - margin, goal.Y - margin, margin * 2, margin * 2)), sourceId, targetId, found);
+            return SegmentCrosses(near, goal, Inflate(source, sourceMargin)) || SegmentCrosses(near, goal, Inflate(target, targetMargin)) || found.Exists(x => SegmentCrosses(near, goal, Inflate(x, margin))) ? near : goal;
         }
 
         bool Trapped(DiagramPoint point)

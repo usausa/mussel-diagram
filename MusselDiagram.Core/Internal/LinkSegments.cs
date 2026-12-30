@@ -1,7 +1,5 @@
 namespace MusselDiagram.Internal;
 
-using System.Collections.Immutable;
-
 internal readonly record struct LinkSegment(string Id, double At, double From, double To);
 
 internal sealed class LinkSegments(SchemaIndex schema)

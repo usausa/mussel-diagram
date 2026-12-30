@@ -361,7 +361,7 @@ public sealed class OpenRouteTests
             diagram.Connect(turned ? Link("2", "b", "a", "in", "out") : Link("2", "a", "b", "out", "in") with { Look = new DiagramLinkLook { StrokeWidth = 2 } });
         }
 
-        var routes = Routes();
+        var routes = Pair();
         Assert.Contains("330,75 -30,75", routes[0], StringComparison.Ordinal);
         Fold(diagram, "g", true);
         diagram.Delete(["pq"]);
@@ -371,9 +371,9 @@ public sealed class OpenRouteTests
 
         Fold(diagram, "g", false);
 
-        Assert.Equal(routes, Routes());
+        Assert.Equal(routes, Pair());
 
-        string[] Routes() => [Text(LinkOf(diagram).Route), Text(((DiagramLink)diagram.Find("2")!).Route)];
+        string[] Pair() => [Text(LinkOf(diagram).Route), Text(((DiagramLink)diagram.Find("2")!).Route)];
     }
 
     [Fact]

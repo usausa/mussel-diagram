@@ -83,7 +83,7 @@ internal sealed partial class SnapshotEditor
 
     private LinkSpacing SpacingOf(DiagramLink link)
     {
-        var (source, target) = ShownEnds(link);
+        var (from, to) = ShownEnds(link);
         var together = KnowsLanes ? Lanes().Find(link.Id) is LinkLane lane ? lane.Set.Ids : [] : [];
         return new LinkSpacing(Segments(), index.Schema.GridSize, IsShown, IsApart);
 
@@ -99,7 +99,7 @@ internal sealed partial class SnapshotEditor
             }
 
             var (start, end) = ShownEnds((DiagramLink)elements[id]);
-            return (start != source) && (end != target);
+            return (start != from) && (end != to);
         }
     }
 
