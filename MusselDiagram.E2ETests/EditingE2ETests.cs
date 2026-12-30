@@ -352,11 +352,11 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     {
         opened = await app.OpenAsync(string.Empty, mode);
         var links = opened.View.Locator("g.mussel-diagram-link");
-        await Expect(links).ToHaveCountAsync(9);
+        await Expect(links).ToHaveCountAsync(10);
 
         await DragInAsync(opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']"), 130, 180);
 
-        await Expect(links).ToHaveCountAsync(10);
+        await Expect(links).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
     }
 
@@ -426,7 +426,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(opened.View.Locator("g.mussel-diagram-link[data-split-target]")).ToHaveCountAsync(1);
         await page.Mouse.UpAsync();
 
-        await Expect(links).ToHaveCountAsync(10);
+        await Expect(links).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-link[data-split-target]")).ToHaveCountAsync(0);
     }
 
@@ -451,7 +451,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await page.Mouse.UpAsync();
         await page.Keyboard.UpAsync("Shift");
 
-        await Expect(links).ToHaveCountAsync(10);
+        await Expect(links).ToHaveCountAsync(11);
         await Expect(star).ToHaveAttributeAsync("transform", new Regex($"^{Regex.Escape(x)},"));
     }
 

@@ -7,6 +7,8 @@ using MusselDiagram.Internal;
 
 public sealed class DiagramSnapshot
 {
+    private LinkSegments? segments;
+
     internal DiagramSnapshot(
         long version,
         ImmutableDictionary<string, DiagramElement> elements,
@@ -17,8 +19,10 @@ public sealed class DiagramSnapshot
         ObstacleIndex? obstacles = null,
         TreeIndex? trees = null,
         LinkLanes? lanes = null,
-        int manualLinks = 0)
+        int manualLinks = 0,
+        LinkSegments? segments = null)
     {
+        this.segments = segments;
         CachedObstacles = obstacles;
         CachedTrees = trees;
         CachedLanes = lanes;
@@ -60,7 +64,11 @@ public sealed class DiagramSnapshot
     internal LinkLanes? CachedLanes { get; private set; }
 
     internal DiagramSnapshot WithVersion(long version) =>
-        version == Version ? this : new DiagramSnapshot(version, Elements, Nodes, Groups, Links, SharedItems, CachedObstacles, CachedTrees, CachedLanes, ManualLinks);
+        version == Version ? this : new DiagramSnapshot(version, Elements, Nodes, Groups, Links, SharedItems, CachedObstacles, CachedTrees, CachedLanes, ManualLinks, TakeSegments());
+
+    internal bool HasSegments => segments is not null;
+
+    internal LinkSegments? TakeSegments() => Interlocked.Exchange(ref segments, null);
 
     private Lookup Index => field ??= new Lookup(this);
 

@@ -192,6 +192,8 @@ public sealed record DiagramLinkType : DiagramType
 
     public DiagramMarker TargetMarker { get; init; } = DiagramMarker.Arrow;
 
+    public double MarkerSize { get; init; } = 10;
+
     public ImmutableArray<DiagramLinkLabelSlot> Slots { get; init; } = [];
 
     public IDiagramRouter? Router { get; init; }
@@ -203,6 +205,8 @@ public sealed record DiagramLinkType : DiagramType
     public bool AllowCrossParent { get; init; } = true;
 
     public bool AllowCycles { get; init; } = true;
+
+    public bool EndsAtGroup { get; init; }
 
     public bool Tree { get; init; }
 
@@ -330,6 +334,8 @@ public sealed record DiagramPortDefinition
     public string? Label { get; init; }
 
     public DiagramPortVisibility Visibility { get; init; }
+
+    public string? SwitchGroup { get; init; }
 }
 
 public sealed record DiagramPort

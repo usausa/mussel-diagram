@@ -120,7 +120,7 @@ internal sealed partial class SnapshotEditor
 
     public bool DeferRoutes { get; init; }
 
-    public RouteBudget? Budget { get; init; }
+    public RouteBudget? Budget { get; set; }
 
     public bool WaitForRoutes { get; init; }
 
@@ -135,7 +135,7 @@ internal sealed partial class SnapshotEditor
     private ObstacleIndex Obstacles => obstacles ??= nodesChanged ? new ObstacleIndex(VisibleNodes(), index) : source.ObstaclesFor(index);
 
     public DiagramSnapshot Build(long version) =>
-        new(version, elements.ToImmutable(), nodes.ToImmutable(), groups.ToImmutable(), links.ToImmutable(), sharedItems.ToImmutable(), nodesChanged ? obstacles : source.CachedObstacles, currentTrees, currentLanes, manualLinks);
+        new(version, elements.ToImmutable(), nodes.ToImmutable(), groups.ToImmutable(), links.ToImmutable(), sharedItems.ToImmutable(), nodesChanged ? obstacles : source.CachedObstacles, currentTrees, currentLanes, manualLinks, TakeSegments());
 
     public void Complete()
     {
@@ -169,6 +169,7 @@ internal sealed partial class SnapshotEditor
             return;
         }
 
+        SwitchNearestPorts();
         if (treesEdited)
         {
             UpdateHidden();
@@ -180,6 +181,7 @@ internal sealed partial class SnapshotEditor
             FindMovedLanes();
             if (treesEdited)
             {
+                KeepOpenRoutes();
                 FindStaleLinks();
             }
 
@@ -190,6 +192,7 @@ internal sealed partial class SnapshotEditor
         rerouted.Clear();
         dirty.Clear();
         staleLinks.Clear();
+        reopened.Clear();
         formerLabels.Clear();
         places.Clear();
         grown.Clear();
@@ -491,6 +494,7 @@ internal sealed partial class SnapshotEditor
                 break;
             case DiagramLink link:
                 links.Add(link);
+                RouteChanged(null, link);
                 manualLinks += link.IsManual ? 1 : 0;
                 break;
             case DiagramSharedItem item:
@@ -711,7 +715,7 @@ internal sealed partial class SnapshotEditor
         }
         else
         {
-            Put(reroute ? WithRoute(link) : link);
+            Put(reroute ? WithRoute(link with { OpenRoute = null }) : link);
         }
 
         if (connects)
@@ -1190,6 +1194,7 @@ internal sealed partial class SnapshotEditor
             if (elements.GetValueOrDefault(id) is DiagramLink link)
             {
                 LaneChanged(id);
+                RouteChanged(link, null);
                 manualLinks -= link.IsManual ? 1 : 0;
             }
 
@@ -1420,6 +1425,11 @@ internal sealed partial class SnapshotEditor
             throw new DiagramException($"The look of '{id}' has a corner radius that is not a finite number of zero or more.");
         }
 
+        if ((look.MarkerSize is { } size) && !LookValues.IsWidth(size))
+        {
+            throw new DiagramException($"The look of '{id}' has a marker size that is not a finite number of zero or more.");
+        }
+
         if (((look.Dash is { } dash) && !LookValues.IsKnown(dash, LookValues.DashNames)) ||
             ((look.SourceMarker is { } source) && !LookValues.IsKnown(source, LookValues.MarkerNames)) ||
             ((look.TargetMarker is { } target) && !LookValues.IsKnown(target, LookValues.MarkerNames)) ||
@@ -1550,7 +1560,7 @@ internal sealed partial class SnapshotEditor
         (elements.GetValueOrDefault(link.Source.ElementId) is DiagramBox) && (elements.GetValueOrDefault(link.Target.ElementId) is DiagramBox);
 
     private (DiagramLinkEnd Source, DiagramLinkEnd Target) ShownEnds(DiagramLink link) =>
-        index.HasCollapsibleGroups && (!treesEdited || (currentTrees is not null)) ? Trees().ShownEnds(link) : (link.Source, link.Target);
+        (index.HasCollapsibleGroups || index.HasGroupEnds) && (!treesEdited || (currentTrees is not null)) ? Trees().ShownEnds(link) : (link.Source, link.Target);
 
     private (LinkAnchor Start, LinkAnchor End) AnchorsOf(DiagramLink link)
     {
@@ -1596,7 +1606,7 @@ internal sealed partial class SnapshotEditor
         IsTreeLink(link) && (!treesEdited || (currentTrees is not null)) ? TreeLayoutOf(link, Trees()) : null;
 
     private IDiagramTreeLayout? TreeLayoutOf(DiagramLink link, TreeIndex trees) =>
-        (trees.HoldersOf(link) == (null, null)) &&
+        (trees.ShownEnds(link) == (link.Source, link.Target)) &&
         String.Equals(trees.ParentLinkOf(link.Target.ElementId), link.Id, StringComparison.Ordinal) &&
         (elements.GetValueOrDefault(trees.RootOf(link.Target.ElementId)) is DiagramBox root)
             ? index.TreeArrangementOf(root)
@@ -1606,7 +1616,7 @@ internal sealed partial class SnapshotEditor
     {
         var trees = Trees();
         var former = source.TreesOf(index);
-        var folds = trees.HasHolders || former.HasHolders;
+        var folds = trees.HasHolders || former.HasHolders || index.HasGroupEnds;
         if (!folds && !index.HasTreeLinks)
         {
             return;
@@ -1614,13 +1624,16 @@ internal sealed partial class SnapshotEditor
 
         foreach (var link in links.Items)
         {
-            if ((folds && (source.Find(link.Id) is DiagramLink before) && (former.HoldersOf(before) != trees.HoldersOf(link))) ||
+            if ((folds && (source.Find(link.Id) is DiagramLink before) && !SameEnds(before, former, link, trees)) ||
                 ((IsTreeLink(link) || (folds && Changes.HasNewRoute(link.Id))) && (link.Route.Length >= 2) && HasEnds(link) && !Meets(link.Route, AnchorsOf(link))))
             {
                 staleLinks.Add(link.Id);
             }
         }
     }
+
+    private static bool SameEnds(DiagramLink before, TreeIndex former, DiagramLink link, TreeIndex trees) =>
+        former.ShownEnds(before) == trees.ShownEnds(link);
 
     private void FindMovedLanes()
     {
@@ -1672,7 +1685,7 @@ internal sealed partial class SnapshotEditor
         {
             if (!force && (Budget is { Exceeded: true }) && (course.Form == DiagramLineForm.Orthogonal))
             {
-                if (course.Clear(Obstacles, link.Source.ElementId, link.Target.ElementId) is not { } clear)
+                if (course.Clear(Obstacles, link.Source.ElementId, link.Target.ElementId, laneRoutes, Space) is not { } clear)
                 {
                     deferred.Add(link.Id);
                     return (Provisional(link, course), null);
@@ -1683,7 +1696,7 @@ internal sealed partial class SnapshotEditor
             }
 
             deferred.Remove(link.Id);
-            var route = course.Route(Obstacles, link.Source.ElementId, link.Target.ElementId, laneRoutes);
+            var route = course.Route(Obstacles, link.Source.ElementId, link.Target.ElementId, laneRoutes, Space);
             return (link with { Route = route, RouteState = DiagramRouteState.Routed, RouteError = null }, null);
         }
 
@@ -1722,6 +1735,8 @@ internal sealed partial class SnapshotEditor
         {
             cancellation?.Dispose();
         }
+
+        ImmutableArray<DiagramPoint> Space(ImmutableArray<DiagramPoint> route, RouteRoom room) => SpaceOut(link, route, room);
     }
 
     private static DiagramLink Provisional(DiagramLink link, LinkCourse course) =>
@@ -1794,10 +1809,17 @@ internal sealed partial class SnapshotEditor
         var former = source.TreesOf(index);
         var laid = new HashSet<string>(StringComparer.Ordinal);
         var partners = new HashSet<string>(StringComparer.Ordinal);
+        var turns = new List<string>();
         foreach (var link in links.AsSpan())
         {
             if (link.IsManual)
             {
+                continue;
+            }
+
+            if (reopened.Contains(link.Id))
+            {
+                laid.Add(link.Id);
                 continue;
             }
 
@@ -1829,7 +1851,7 @@ internal sealed partial class SnapshotEditor
                 }
             }
 
-            Reroute(link, false);
+            turns.Add(link.Id);
             if (lanes.Find(link.Id) is LinkLane lane)
             {
                 laid.Add(link.Id);
@@ -1839,8 +1861,12 @@ internal sealed partial class SnapshotEditor
 
         providedRoutes = null;
         partners.ExceptWith(laid);
-        foreach (var id in partners)
+        turns.AddRange(partners);
+        waiting.UnionWith(turns);
+        turns.AddRange(reopened.Where(Overlaps));
+        foreach (var id in turns)
         {
+            waiting.Remove(id);
             Reroute((DiagramLink)elements[id], false);
         }
     }
@@ -1993,7 +2019,7 @@ internal sealed partial class SnapshotEditor
         if (currentLanes is null)
         {
             var scene = new LinkScene(index, Trees(), elements.GetValueOrDefault, () => Obstacles);
-            currentLanes = lanesEdited || (treesEdited && !scene.Trees.SameHidden(source.TreesOf(index)))
+            currentLanes = lanesEdited || (treesEdited && !scene.Trees.SameShown(source.TreesOf(index)))
                 ? LinkLanes.Create(links.AsSpan(), scene)
                 : source.LanesOf(index).With(editedLinks, boxesChanged, source.Links.AsSpan(), links.AsSpan(), scene);
         }
@@ -2003,9 +2029,11 @@ internal sealed partial class SnapshotEditor
 
     private bool IsTreeLink(DiagramLink link) => index.FindLinkType(link.Type) is { Tree: true };
 
+    private bool EndsAtGroup(DiagramLink link) => index.FindLinkType(link.Type) is { EndsAtGroup: true };
+
     private void TreesChanged(params ReadOnlySpan<string> ids)
     {
-        if (!index.CanHide)
+        if (!index.NeedsTrees)
         {
             return;
         }
@@ -2048,7 +2076,7 @@ internal sealed partial class SnapshotEditor
 
     private void LinkChanged(DiagramLink? before, DiagramLink after)
     {
-        if (!IsTreeLink(after) && ((before is null) || !IsTreeLink(before)) && !HasCollapsed())
+        if (!IsTreeLink(after) && !EndsAtGroup(after) && ((before is null) || (!IsTreeLink(before) && !EndsAtGroup(before))) && !HasCollapsed())
         {
             return;
         }
@@ -2068,7 +2096,7 @@ internal sealed partial class SnapshotEditor
         }
     }
 
-    private bool HasCollapsed() => index.CanHide && ((treesEdited && (currentTrees is null)) || Trees().HasCollapsed);
+    private bool HasCollapsed() => index.NeedsTrees && ((treesEdited && (currentTrees is null)) || Trees().HasCollapsed);
 
     private TreeIndex Trees()
     {
@@ -2090,7 +2118,7 @@ internal sealed partial class SnapshotEditor
 
     private IReadOnlyList<DiagramNode> VisibleNodes()
     {
-        if (!index.CanHide)
+        if (!index.NeedsTrees)
         {
             return nodes.Items;
         }
@@ -2305,7 +2333,7 @@ internal sealed partial class SnapshotEditor
         }
 
         shownTrees = after;
-        if (before.SameHidden(after))
+        if (before.SameShown(after))
         {
             return;
         }
@@ -2944,6 +2972,7 @@ internal sealed partial class SnapshotEditor
             case DiagramLink link:
                 var former = (DiagramLink)old;
                 links.Set(former, link);
+                RouteChanged(former, link);
                 manualLinks += (link.IsManual ? 1 : 0) - (former.IsManual ? 1 : 0);
                 if (ChangesLane(former, link))
                 {

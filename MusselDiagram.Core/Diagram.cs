@@ -21,6 +21,8 @@ public sealed class Diagram
 
     private long unpublishedSince;
 
+    private (DiagramSnapshot Source, SchemaIndex Index, SnapshotEditor Editor)? background;
+
     private static readonly DiagramWriteOptions SkipHistory = new() { History = DiagramHistoryMode.Skip };
 
     private static readonly DiagramWriteOptions MergeHistory = new() { History = DiagramHistoryMode.Merge };
@@ -316,7 +318,7 @@ public sealed class Diagram
     internal void Write(DiagramWriteOptions? options, DiagramChangeOrigin origin, Action<SnapshotEditor> edit, bool fromRouter = false, bool fit = false)
     {
         var before = Snapshot;
-        var editor = new SnapshotEditor(before, Index) { Contents = contents, OnlyFits = fit, Budget = updateDepth > 0 ? updateBudget : NewBudget(RouteLimit), WaitForRoutes = !CanDefer };
+        var editor = new SnapshotEditor(before, Index) { Contents = contents, OnlyFits = fit, SwitchPorts = !fit, Budget = updateDepth > 0 ? updateBudget : NewBudget(RouteLimit), WaitForRoutes = !CanDefer };
         edit(editor);
         editor.Complete();
         if (fit)
@@ -696,7 +698,9 @@ public sealed class Diagram
         }
 
         var source = Snapshot;
-        var editor = new SnapshotEditor(source, Index) { Budget = NewBudget(BackgroundRouteLimit) };
+        var editor = (background is { } running) && ReferenceEquals(running.Source, source) && ReferenceEquals(running.Index, Index) ? running.Editor : new SnapshotEditor(source, Index);
+        editor.Budget = NewBudget(BackgroundRouteLimit);
+        background = (source, Index, editor);
         deferredLinks.ExceptWith(editor.RouteDeferred(deferredLinks));
         foreach (var id in editor.Changes.Updated.Keys)
         {
@@ -714,6 +718,10 @@ public sealed class Diagram
         if (deferredLinks.Count > 0)
         {
             Schedule();
+        }
+        else
+        {
+            background = null;
         }
     }
 

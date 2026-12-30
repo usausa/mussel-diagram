@@ -150,6 +150,8 @@ internal sealed record ScriptPort
     public bool Hidden { get; init; }
 
     public bool Hover { get; init; }
+
+    public string? Group { get; init; }
 }
 
 internal sealed record ScriptBox
@@ -265,11 +267,15 @@ internal sealed record ScriptLink
 
     public string? SourceBand { get; init; }
 
+    public string? SourceGroup { get; init; }
+
     public required string Target { get; init; }
 
     public string? TargetPort { get; init; }
 
     public string? TargetBand { get; init; }
+
+    public string? TargetGroup { get; init; }
 
     public required double Stub { get; init; }
 
@@ -290,6 +296,8 @@ internal sealed record ScriptLink
     public required bool Editable { get; init; }
 
     public bool? Tree { get; init; }
+
+    public bool? Switches { get; init; }
 
     public ScriptLane? Lane { get; init; }
 
@@ -414,6 +422,8 @@ internal sealed record ScriptLinkType
     public required bool AllowCrossParent { get; init; }
 
     public required bool AllowCycles { get; init; }
+
+    public bool? EndsAtGroup { get; init; }
 
     public string? Style { get; init; }
 

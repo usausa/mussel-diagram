@@ -93,7 +93,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - Positions and sizes are in world coordinates (CSS pixels at 100% zoom, y pointing down). Children are not relative to their parent. There is no origin, and boxes lie inside ±1e12 (Snapshots and changes)
 - The position is the top left corner. There is no rotation or flipping
 - Nodes and groups draw the icon of their type, or the `Icon` of the element when it has one (the ID of an imported icon, or an image URL; empty for no icon, not even that of the type). Importing is in Palette and AWS architecture diagrams
-- Nodes and groups can each have a `Look` (`DiagramBoxLook`) with a fill, a stroke color, a stroke width, a dash and a text color, and links a `Look` (`DiagramLinkLook`) with a color, a width, a dash, source and target markers, a line form and a corner radius. Items left null use the values of the type
+- Nodes and groups can each have a `Look` (`DiagramBoxLook`) with a fill, a stroke color, a stroke width, a dash and a text color, and links a `Look` (`DiagramLinkLook`) with a color, a width, a dash, source and target markers, a marker size, a line form and a corner radius. Items left null use the values of the type
 - Nodes, groups and links also have a lock (`Locked`) and element permissions (`Permissions`) (Types and rules)
 
 ### Labels
@@ -124,7 +124,7 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 - A node or a group with tree links going out can be collapsed (`Collapsed`), and so can a tree group of a `Collapsible` type (not by default). It is saved and undone like any other change
 - A collapsed element hides what its tree links reach, the descendants of the tree groups among them, and the links with a hidden end. Hidden elements are not drawn, hit or selected (collapsing takes them out of the selection), and keys, export, fitting the view, routes and arranging leave them out
 - A collapsed group of a `Collapsible` type also hides its descendants, the elements on its frame included, and takes the form of its header band: the top left and the width stay, and the height is the top padding of the type (at least 24 px, at most the height of the group). The band stands for the group in drawing, hit testing, snapping, fitting, arranging and export, and a parent sized to its contents shrinks to it. `Bounds` keeps the open size
-- A link between a descendant of a collapsed group and an element outside it is drawn to the band, the outermost one when collapsed groups are nested. A link with both ends at the same band is hidden. The ends in the model do not change, and expanding routes the link to them again in the same change
+- A link between a descendant of a collapsed group and an element outside it is drawn to the band, the outermost one when collapsed groups are nested. A link with both ends at the same band is hidden. The ends in the model do not change, and expanding routes the link to them again in the same change, along its former route when it still fits (Link routes)
 - Moving a collapsed element moves what it hides too. Adding a child to a collapsed element, by a tree link or into a group, or dropping one on an element with tree links, expands it in the same change (only that element, not the collapsed groups around it). Nothing can be dropped into a collapsed group
 - A collapsed group stays collapsed when it is loaded or pasted with its contents, and when undo brings its contents back
 
@@ -292,11 +292,13 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Required | An error in the whole-diagram check when nothing is connected |
 | Peer types | The types the element at the other end may have (`Accepts`) and may not have (`Rejects`) |
 | Link type | The type of the links that start at this port (not used on an in port) |
+| Switch group | Links change to the nearest of the ports with the same name (`SwitchGroup`, below) |
 | Label | The name shown on hover |
 | Visibility | Always, only while a connection is dragged (Connecting), or on hover (below) |
 
 - A type without ports makes the whole element one connection point, in both directions and without a kind. A type with ports declares whether the whole element connects too
 - A type that derives its ports from the data (an output per branch) registers a function that returns the ports from the data. The diagram computes them per snapshot
+- When the relative position or the size of its two elements changes, a link at a port with a `SwitchGroup` changes, in the same change, to the port of that name nearest to the other end, or to the nearest pair when both ends have one. Equal distances change nothing. A pair that the connection rules or the permissions (a lock of the link too) refuse is passed over for the next nearest. Changes through the methods of the app switch ports too. Hand-made routes, links from an element to itself, links whose ends the same change sets, `Merge`, undo and redo, and loading do not
 - The type of a new link is the declaration of the port at its source, otherwise the `LinkType` of the view (which the app switches from its toolbar), otherwise the default link type of the schema, otherwise the first link type
 
 ### Connection rules
@@ -586,7 +588,7 @@ When a link is the only selected element, handles on its route change it by hand
 - They need the move permission of the link (a lock stops it) and `MoveEnabled`. A link with an end drawn to the band of a collapsed group, or with more than 200 points, has none
 - At an end attached to a whole element, the segment slides along the side. Beyond the side, and at a port, the end stays, and a step leads from it to the segment
 - A segment within 5 px on screen of the next parallel one joins it. A bend as near to the straight line between its neighbours is removed, and so is a bend that is double-clicked. A straight link without bends is automatic again
-- Otherwise segments snap to the centers and ports of the two elements, and bends to the points next to them (`SnapToElements` and `SnapTolerance`), and then to the grid. With Alt held, nothing snaps
+- Otherwise segments snap to the centers and ports of the two elements, and bends to the points next to them (`SnapToElements` and `SnapTolerance`), and then to the grid. With Alt held, nothing snaps. With Shift held, a bend of a straight link stays on the lines at every 45° from the points next to it: at a crossing of two of them when one is near, and otherwise on the grid along its line
 - JS draws the route while dragging, and the release commits it as one change. Esc cancels it, and so does a change from elsewhere to the link or its end elements
 - A press without a drag acts on the link: a click, a double-click (except on a bend), a right-click and a long press
 - `ResetRoutes` makes the routes of the selected links automatic again
@@ -800,24 +802,36 @@ The link type declares the form, and the `Look` of a link can change it for that
 |---|---|
 | Orthogonal (default) | Horizontal and vertical segments. It avoids nodes |
 | Straight | One segment between the ends |
-| Curved | A cubic Bézier. The control points stick out from each end in the direction of the end |
+| Curved | A cubic Bézier. The control points stick out from each end in the direction of the end. It goes around with rounded bends when the other end is behind (below) |
 
 - The direction of an end is outwards from the side of its port, or, for a whole element, outwards from the side facing the other end
 - An end attached to a whole element lies on the outline where it faces the other end
   - Orthogonal: where the facing sides of the two elements overlap, both ends lie on one line through the middle of the overlap, and the link is straight. A port counts as its point, and the 5 px next to a corner are not used. When the overlap is only a part of both sides, the line is on the grid line nearest its middle, if there is one. Without an overlap, the end leaves from the middle of the side facing the other end
   - Straight and curved: where the line from the center to the other center (or port) crosses the outline
 - In a tree arranged by its root (Layout), an end of a parent link without a port leaves from the middle of the side along the flow instead: the right of the parent and the left of the child in a tree to the right (likewise in the other directions), and in a mind map the right of the parent and the left of the child when the child is on the right, the reverse on the left. Links whose tree changed are routed again at the end of the change, and the lines JS draws while dragging follow the same rule
+- When the ends of a curved link face away from each other and the other end is behind, the link goes around by the computation of orthogonal routes, which avoids the nodes: between the two boxes when there is room, otherwise below both (to the right of both when the ends are vertical). The bends are rounded by the corner radius of the type and the `Look`, or by 10 when it is 0
+- A link of a type with `EndsAtGroup` is drawn from the frame of the outermost tree group around each end that does not contain the other end, without ports. The ends in the model do not change: selecting and keys treat the link as attached to its elements, and its ends can be reconnected. An element on the frame of that group keeps the end
 - Links between the same two elements, and links from an element to itself, are in Parallel links and self links
-- A corner radius (`CornerRadius`, 0 by default) rounds the bends of a polyline with quadratic Bézier curves. The rounding shrinks to half of the shorter segment beside the bend. It does not apply to curves. The `Look` of a link can change it for that link. Labels and badges are placed along the polyline before rounding
+- A corner radius (`CornerRadius`, 0 by default) rounds the bends of a polyline with quadratic Bézier curves. The rounding shrinks to half of the shorter segment beside the bend. On a curved link it applies only where the link goes around. The `Look` of a link can change it for that link. Labels and badges are placed along the polyline before rounding
 
 ### Orthogonal routes
 
-- A route leaves each end straight out before it turns, for the stub length of the link type (default 20) from the bounds of the element, or from outside the label that the end stops in front of (Ends). Where another element leaves no room for that turn, the route turns closer to the element, just outside the margin
+- A route leaves each end straight out before it turns, for the stub length of the link type (default 20) from the bounds of the element, or from outside the label that the end stops in front of (Ends), and on to the next grid line. Where the other end or another element leaves no room for that extension, it turns at the stub length. Where another element leaves no room for that turn, the route turns closer to the element, just outside the margin
 - It avoids the nodes as rectangles with a margin (default 10). The two end elements are avoided too, beyond the stubs, with half the stub length as the margin when that is smaller. Groups, collapsed ones included, and the labels of other elements are not avoided, and routes may cross group frames
 - It takes the route with the lowest length plus a penalty per bend. The same layout always gives the same route
-- Bends lie on the grid of the schema (`GridSize`). The bend between the stubs is on the grid line nearest the middle, in the middle when no grid line is between the stubs, or halfway between the elements when they are so close that the grid line would touch one of them. Between ends on the same side, the bend is at the end of the outer stub. Turns around nodes are on the grid lines just outside the margin. The stubs are not rounded, and where the ends lie is in Line forms. `GridSize` 0 turns this off
+- Bends lie on the grid of the schema (`GridSize`). The bend between the stubs is on the grid line nearest the middle, in the middle when no grid line is between the stubs, or halfway between the elements when they are so close that the grid line would touch one of them. Between ends on the same side, the bend is at the end of the outer stub. Turns around nodes are on the grid lines just outside the margin. Where the ends lie is in Line forms. `GridSize` 0 turns this off
 - Points on one straight line are removed
 - When no route avoids the nodes (for example, the end of a stub is inside another node), the simple orthogonal route that does not avoid them is used
+
+### Overlapping links
+
+When an orthogonal link, or a curved one that goes around, is routed, its segments that lie on other links move to the next free grid line. The links that are already drawn stay.
+
+- A segment between the first and the last one moves when it runs less than 5 px beside a parallel segment of another link. A set of parallel links moves as a whole
+- It moves to the nearest grid line where nothing overlaps, up to 160 px to either side (in steps of 10 px when the grid is 0). When both sides are free, it takes the one that crosses fewer links, and then the nearer one. It keeps the margins of the elements and puts no other segment onto a link. Without such a line, the overlap stays
+- Links that leave the same source, or enter the same target, may share a line (branches and joins). Hidden links, provisional routes and curves do not count. Straight links and hand-made routes count but never move
+- Routes given by the router of the app or a layout, loops and hand-made routes do not move. The form of a link can therefore depend on the order in which the links were routed
+- The lines JS draws while dragging do not look for overlaps. C# moves them after the commit
 
 ### Parallel links and self links
 
@@ -829,7 +843,7 @@ Links between the same two elements run side by side, and a link from an element
 - Where a set of orthogonal links does not fit between the nodes, the whole set goes around them. When there is no other way, the links come closer, and their labels can then overlap
 - An end attached to a whole element moves along its side, or along the outline when the link is straight or curved, and keeps away from the ports there that other links of the set use. An end at a port stays
 - Links between the same two ports part beyond the stub when orthogonal, bend in the middle when straight, and bulge when curved. Other curved links with an end at a port stay as they are
-- When a set of orthogonal links turns, the stubs are longer by half of its width
+- When a set of orthogonal links turns, half of its width is added to the stubs after they reach the grid line
 - A link from an element to itself loops around a corner: the first link at the top right, the next ones at the bottom right, the bottom left and the top left, and the fifth at the top right again, one lap further out. A free corner comes before one where the loop would hit a node
 - A loop leaves its side a quarter of the shorter side of the element away from the middle, runs around the corner at the stub length from the element and its outside labels, and comes back to the next side. It has right angles when the link is orthogonal or straight, and is round when curved. With one end at a port, it takes one of the two corners beside the port. With both ends at ports, the link is routed like any other
 
@@ -858,12 +872,12 @@ A link can jump over the other links it crosses. `Jump` of the link type, or of 
 ### When routes are computed again
 
 - When an element is added, deleted, moved or resized, the links attached to it, and the links whose routes pass within the margin of its rectangle before or after, are computed again. The routes of the other links do not change
-- When the ports of an element or the sizes of the labels outside it change, the links attached to it are computed again. When an element collapses or expands, the links whose drawn ends change are, and those passing the nodes that were hidden or show again
+- When the ports of an element or the sizes of the labels outside it change, the links attached to it are computed again. When an element collapses or expands, the links whose drawn ends change are, and those passing the nodes that were hidden or show again. When a group expands, an automatic link that was drawn to its band gets back the route from before the collapse, if its ends, the nodes around it and its set of parallel links are the same and no link drawn meanwhile lies on it. That route is not saved
 - When a link joins or leaves a set of parallel links, or their labels at the middle or their ports change, the whole set is computed again
 - The new routes are in the same change as the operation, for up to 20 ms of computing per change. Beyond that, a link whose simple route avoids the nodes gets it at once, and the others get a provisional simple route and are computed afterwards, 4 ms at a time with the browser drawing in between. Loading works the same way
 - The later results join the change without a new undo step. They are written together when all are done, or when the oldest has waited a second. A result that crosses a node added or moved in the meantime is computed again, and so are such links after undoing a step that moved nodes
 - Computing afterwards needs the browser (WebAssembly) or a `SynchronizationContext` (Blazor Server). Elsewhere, such as in a console or on a server without a view, every route is computed in the change, and the change waits for asynchronous routers
-- While dragging, JS draws a simple route that does not avoid nodes (the same form, with 1 or 2 bends, and parallel links side by side), and the route of C# replaces it after the commit. Hand-made routes are drawn as C# will fit them. A link being drawn or reconnected runs alone until then, and a loop being drawn takes its corner without looking at the nodes
+- While dragging, JS draws a simple route that does not avoid nodes (the same form, with 1 or 2 bends, and parallel links side by side), and the route of C# replaces it after the commit. Links at ports with a `SwitchGroup` are drawn at the nearest ports, without asking the connection rule of the app. Hand-made routes are drawn as C# will fit them. A link being drawn or reconnected runs alone until then, and a loop being drawn takes its corner without looking at the nodes
 - Computed routes are saved, and loading computes again only the links without a route, with a point beyond ±2e12, or whose ends no longer match, and parallel links that lie on each other (Saving and export)
 
 ### Replacing the router and reading routes
@@ -877,7 +891,7 @@ A link can jump over the other links it crosses. `Jump` of the link type, or of 
 
 ### Ends
 
-- The end markers are none, arrow, open arrow, circle and diamond, chosen separately for the source and the target (link type, and the `Look` of a link)
+- The end markers are none, arrow, open arrow, circle and diamond, chosen separately for the source and the target (link type, and the `Look` of a link). Both have the same size (`MarkerSize`, 10 px by default), and the stub length does not grow with it
 - An end attached to a whole element stops at its outline: the shape with its rounded corners, or the bounds for icons (an AWS resource icon stops at its 48 px frame)
   - A path shape counts as closed, and only inside its bounds. An orthogonal line looks for the outline up to the second diagonal of the bounds, a straight or curved line takes the farthest one from the center, and an end that finds none stops at the bounds
 - An end attached to a port stops at the port
@@ -1147,7 +1161,7 @@ On release (for a command, when it runs), JS sends the operation and the selecti
 | 5 | The model is written. Dependent changes (descendants, group sizes, deleting attached links, routes) are in the same change | — |
 | 6 | The after event (`…ed`) and `Diagram.Changed` | — |
 
-- When a commit is rejected, the commits sent before JS received that answer are rejected too, without a reason. The first commit after one that failed or got no answer is the exception: it is made on the display that went back, so JS sends it as knowing every rejection, and its answer gives JS the count again. When it carries the version it started from (a move, a resize, a reconnection, a route, a drop or text), C# rejects it as changed if the diagram changed after that version, by this view too
+- When a commit is rejected, the commits sent before JS received that answer are rejected too, without a reason. The first commit after one that failed or got no answer is the exception: it is made on the display that went back, so JS sends it as knowing every rejection, and its answer gives JS the count again. When it carries the version it started from (a move, a resize, a reconnection, a route, a drop or text), C# rejects it as changed if an operation of a user, in this view too, changed the diagram after that version. Changes of the app and routes that arrive later are checked by step 1, as for any commit
 - When the diagram changes while step 4 is awaited, steps 1 to 3 run again before writing
 - When the view gets another `Diagram` while an operation waits, or after JS sent it, nothing is written to either diagram, and `CommitRejected` reports it as changed. A cut then deletes nothing
 - A built-in command that a handler of the before or after event, or of `CommitRejected`, starts runs at once, inside the operation, whether the handler awaits it or not. A command that is not awaited is inside the operation only until the handler returns

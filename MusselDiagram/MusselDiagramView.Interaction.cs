@@ -237,9 +237,12 @@ public sealed partial class MusselDiagramView
 
     private void OnDiagramChanged(object? sender, DiagramChangedEventArgs e)
     {
-        changedVersion = ScriptVersion + 1;
         corrections.Follow(e);
-        if (!writing || (e.Origin != DiagramChangeOrigin.User))
+        if (writing && (e.Origin == DiagramChangeOrigin.User))
+        {
+            changedVersion = ScriptVersion + 1;
+        }
+        else
         {
             stamps.Record(e, ScriptVersion + 1);
         }

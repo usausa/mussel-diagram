@@ -2,6 +2,7 @@ namespace MusselDiagram;
 
 using MusselDiagram.Internal;
 
+using static MusselDiagram.QueueContext;
 using static MusselDiagram.TestDiagrams;
 
 public sealed class RoutingTests
@@ -52,15 +53,78 @@ public sealed class RoutingTests
     }
 
     [Theory]
+    [InlineData("0,0 Right|200,100 Top", "20,0 200,80")]
+    [InlineData("5,0 Right|200,105 Top", "30,0 200,80")]
+    [InlineData("5,0 Right|27,105 Top", "25,0 27,80")]
+    [InlineData("5,0 Right|24,105 Top", "30,0 24,80")]
+    [InlineData("0,83 Right|205,105 Top", "20,83 205,85")]
+    [InlineData("0,86 Right|205,105 Top", "20,86 205,80")]
+    [InlineData("0,0 Right|45,50 Left", "20,0 20,50")]
+    [InlineData("0,0 Right|65,50 Left", "20,0 40,50")]
+    [InlineData("3,0 Right|45,50 Left", "23,0 25,50")]
+    [InlineData("3,0 Right|5,50 Right", "30,0 30,50")]
+    public void TheStubsReachTheNextGridLineWhereTheOtherEndLeavesRoom(string ends, string expected)
+    {
+        var anchors = ends.Split('|').Select(static x => x.Split(' ')).Select(static x => new Internal.LinkAnchor(Points(x[0])[0], Enum.Parse<DiagramSide>(x[1]), default)).ToArray();
+
+        var (start, end) = Internal.LinkRouting.Outs(anchors[0], anchors[1], 20, 20, 0, 10);
+
+        Assert.Equal(expected, Text([start, end]));
+    }
+
+    [Theory]
+    [InlineData(false, "100,25 585,25 585,225 605,225")]
+    [InlineData(true, "605,225 585,225 585,25 100,25")]
+    public void AStubStaysShortWhereANodeIsOnTheNextGridLine(bool reversed, string expected)
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 605, 200));
+        diagram.Add(Node("wall", 0, 0) with { Bounds = new DiagramRect(472, 180, 100, 90) });
+
+        diagram.Connect(reversed ? Link("ab", "b", "a") : Link("ab", "a", "b"));
+
+        Assert.Equal(expected, Text(Route(diagram, "ab")));
+    }
+
+    [Fact]
+    public void CurvesThatTurnBackGoBelowWhenTheyDoNotAllFitBetweenTheElements()
+    {
+        var diagram = new Diagram(Schema with { LinkTypes = [.. Schema.LinkTypes, new DiagramLinkType { Name = "curve", Form = DiagramLineForm.Curved }] });
+        diagram.Add(Node("a", 0, 0, type: "service"));
+        diagram.Add(Node("b", -300, 75, type: "service"));
+
+        diagram.Connect(Link("1", "a", "b", "out", "in", "curve"));
+        Assert.Equal("100,25 120,25 120,60 -320,60 -320,100 -300,100", Text(Route(diagram, "1")));
+
+        diagram.Connect(Link("2", "b", "a", "in", "out", "curve"));
+        Assert.Equal(160, Route(diagram, "1").Max(static x => x.Y));
+        Assert.Equal(150, Route(diagram, "2").Max(static x => x.Y));
+        Assert.All([Route(diagram, "1"), Route(diagram, "2")], static x => Assert.DoesNotContain(x, static y => (y.Y > 50) && (y.Y < 75)));
+    }
+
+    [Fact]
+    public void ACurvedLoopFromAPortStaysRound()
+    {
+        var diagram = new Diagram(Schema with { LinkTypes = [new DiagramLinkType { Name = "arrow", AllowSelf = true }, new DiagramLinkType { Name = "curve", Form = DiagramLineForm.Curved, AllowSelf = true, AllowDuplicate = true }] });
+        diagram.Add(Node("a", 0, 0, type: "service"));
+
+        diagram.Connect(Link("in", "a", "a", "in", null, "curve"));
+        diagram.Connect(Link("out", "a", "a", "out", null, "curve"));
+
+        Assert.Equal(["0,25 -66.88,25 37.5,109.58 37.5,50", "100,25 166.88,25 62.5,-59.58 62.5,0"], [Text(Route(diagram, "in")), Text(Route(diagram, "out"))]);
+    }
+
+    [Theory]
     [InlineData("out", "out", 0, 200, "100,25 120,25 120,225 100,225")]
     [InlineData("out", "out", 40, 200, "100,25 160,25 160,225 140,225")]
     [InlineData("out", "out", -53, 200, "100,25 120,25 120,225 47,225")]
-    [InlineData("in", "in", -47, 200, "0,25 -67,25 -67,225 -47,225")]
+    [InlineData("in", "in", -47, 200, "0,25 -70,25 -70,225 -47,225")]
     [InlineData("in", "in", 40, 200, "0,25 -20,25 -20,225 40,225")]
     [InlineData("top", "top", 200, -40, "25,0 25,-60 225,-60 225,-40")]
     [InlineData("top", "top", 200, 40, "25,0 25,-20 225,-20 225,40")]
-    [InlineData("bottom", "bottom", 200, 40, "50,54 50,114 250,114 250,94")]
-    [InlineData("bottom", "bottom", 200, -40, "50,54 50,74 250,74 250,14")]
+    [InlineData("bottom", "bottom", 200, 40, "50,54 50,120 250,120 250,94")]
+    [InlineData("bottom", "bottom", 200, -40, "50,54 50,80 250,80 250,14")]
     public void LinksBetweenPortsOfTheSameSideTurnBeyondBothElements(string source, string target, double x, double y, string expected)
     {
         var diagram = Pair(x, y);
@@ -248,6 +312,28 @@ public sealed class RoutingTests
         Assert.Equal("M100,25C250,25 250,25 400,25", diagram.GetLinkGeometry("ab")!.Path);
     }
 
+    [Theory]
+    [InlineData(-300, 200, null, "100,25 120,25 120,130 -320,130 -320,225 -300,225")]
+    [InlineData(-300, 20, null, "100,25 120,25 120,90 -320,90 -320,45 -300,45")]
+    [InlineData(-300, 200, "-120,60,40,120", "100,25 120,25 120,190 -320,190 -320,225 -300,225")]
+    [InlineData(300, 200, null, "100,25 241.42,25 158.58,225 300,225")]
+    public void ACurveThatHasToTurnBackGoesAroundTheElements(double x, double y, string? wall, string expected)
+    {
+        var diagram = new Diagram(Schema with { LinkTypes = [.. Schema.LinkTypes, new DiagramLinkType { Name = "curve", Form = DiagramLineForm.Curved }] });
+        diagram.Add(Node("a", 0, 0, type: "service"));
+        diagram.Add(Node("b", x, y, type: "service"));
+        if (wall is not null)
+        {
+            diagram.Add(Node("wall", 0, 0) with { Bounds = Rect(wall) });
+        }
+
+        diagram.Connect(Link("ab", "a", "b", "out", "in", "curve"));
+
+        Assert.Equal(expected, Text(Route(diagram, "ab")));
+        Assert.Equal(x > 0, diagram.GetLinkGeometry("ab")!.Path.Contains('C', StringComparison.Ordinal));
+        Assert.Equal(x < 0, diagram.GetLinkGeometry("ab")!.Path.StartsWith("M100,25L110,25Q120,25 120,35", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ACurveReachesOutAtMostTheRangeOfBoxesFromItsEnds()
     {
@@ -255,9 +341,9 @@ public sealed class RoutingTests
         diagram.Add(Node("a", 1e12 - 100, 0, type: "service"));
         diagram.Add(Node("b", -1e12, 1e12 - 50, type: "service"));
 
-        diagram.Connect(Link("ab", "a", "b", "out", "in", "curve"));
+        diagram.Connect(Link("ab", "a", "b", "out", "out", "curve"));
 
-        Assert.Equal([new DiagramPoint(1e12, 25), new DiagramPoint(2e12, 25), new DiagramPoint(-2e12, 1e12 - 25), new DiagramPoint(-1e12, 1e12 - 25)], Route(diagram, "ab"));
+        Assert.Equal([new DiagramPoint(1e12, 25), new DiagramPoint(2e12, 25), new DiagramPoint(100, 1e12 - 25), new DiagramPoint(-1e12 + 100, 1e12 - 25)], Route(diagram, "ab"));
     }
 
     [Fact]
@@ -291,11 +377,11 @@ public sealed class RoutingTests
         diagram.Add(Node("c", 0, 1e12 - 50, type: "upright"));
         diagram.Add(Node("d", 1e12 - 100, -1e12, type: "upright"));
 
-        diagram.Connect(Link("ab", "a", "b", "out", "in", "curve"));
-        diagram.Connect(Link("cd", "c", "d", "out", "in", "curve"));
+        diagram.Connect(Link("ab", "a", "b", "out", "out", "curve"));
+        diagram.Connect(Link("cd", "c", "d", "out", "out", "curve"));
 
-        Assert.Equal([new DiagramPoint(1e12 + 10, 25), new DiagramPoint(2e12, 25), new DiagramPoint(-2e12, 1e12 - 25), new DiagramPoint(-1e12 - 10, 1e12 - 25)], Route(diagram, "ab"));
-        Assert.Equal([new DiagramPoint(50, 1e12 + 10), new DiagramPoint(50, 2e12), new DiagramPoint(1e12 - 50, -2e12), new DiagramPoint(1e12 - 50, -1e12 - 10)], Route(diagram, "cd"));
+        Assert.Equal([new DiagramPoint(1e12 + 10, 25), new DiagramPoint(2e12, 25), new DiagramPoint(110, 1e12 - 25), new DiagramPoint(-1e12 + 110, 1e12 - 25)], Route(diagram, "ab"));
+        Assert.Equal([new DiagramPoint(50, 1e12 + 10), new DiagramPoint(50, 2e12), new DiagramPoint(1e12 - 50, 60), new DiagramPoint(1e12 - 50, -1e12 + 60)], Route(diagram, "cd"));
     }
 
     [Fact]
@@ -809,9 +895,9 @@ public sealed class RoutingTests
         var start = new LinkAnchor(new DiagramPoint(first.Right, first.Y + 10), DiagramSide.Right, first);
         var end = new LinkAnchor(new DiagramPoint(last.X, last.Y + 10), DiagramSide.Left, last);
 
-        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), nodes[0].Id, nodes[^1].Id, 10);
+        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), nodes[0].Id, nodes[^1].Id, 10, false);
 
-        Assert.Equal(LinkRouting.Orthogonal(start, end, 20, 10), route);
+        Assert.Equal(LinkRouting.Orthogonal(start, end, 20, 0, 10), route);
     }
 
     [Fact]
@@ -842,9 +928,9 @@ public sealed class RoutingTests
         var start = new LinkAnchor(new DiagramPoint(40, 220), DiagramSide.Right, nodes[0].Bounds);
         var end = new LinkAnchor(new DiagramPoint(300, 220), DiagramSide.Left, nodes[1].Bounds);
 
-        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), "s", "t", 10);
+        var route = OrthogonalRouter.Route(start, end, 20, 10, new ObstacleIndex(nodes), "s", "t", 10, false);
 
-        Assert.Equal(LinkRouting.Orthogonal(start, end, 20, 10), route);
+        Assert.Equal(LinkRouting.Orthogonal(start, end, 20, 0, 10), route);
     }
 
     [Theory]
@@ -1311,21 +1397,6 @@ public sealed class RoutingTests
         return new DiagramRect(middle.X - 10, middle.Y - 10, 20, 20);
     }
 
-    private static void RunWith(Action<QueueContext> test)
-    {
-        var previous = SynchronizationContext.Current;
-        var context = new QueueContext();
-        SynchronizationContext.SetSynchronizationContext(context);
-        try
-        {
-            test(context);
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previous);
-        }
-    }
-
     private static void RunWithoutContext(Action test)
     {
         var previous = SynchronizationContext.Current;
@@ -1427,10 +1498,10 @@ public sealed class RoutingTests
         var (start, end, obstacles) = (AnchorOn(source, nodes[0].Bounds), AnchorOn(target, nodes[1].Bounds), new ObstacleIndex(nodes));
         if (spread == 0)
         {
-            return OrthogonalRouter.Route(start, end, stub, margin, obstacles, nodes[0].Id, nodes[1].Id, 10);
+            return OrthogonalRouter.Route(start, end, stub, margin, obstacles, nodes[0].Id, nodes[1].Id, 10, false);
         }
 
-        var lane = new LaneRoute(start, end, stub, margin, spread, 10, nodes[0].Id, nodes[1].Id);
+        var lane = new LaneRoute(start, end, stub, margin, spread, 10, nodes[0].Id, nodes[1].Id, false);
         return OrthogonalRouter.Wide(lane, obstacles) ?? OrthogonalRouter.Narrow(lane, obstacles);
     }
 

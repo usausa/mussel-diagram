@@ -199,7 +199,8 @@ internal static class Clipboard
                         Route = link.IsManual ? [.. link.OwnRoute.Select(x => new DiagramPoint(x.X + offset.X, x.Y + offset.Y))] : [],
                         RouteState = link.IsManual ? DiagramRouteState.Manual : DiagramRouteState.Provisional,
                         RouteError = null,
-                        HandRoute = default
+                        HandRoute = default,
+                        OpenRoute = null
                     });
                     break;
                 case DiagramSharedItem item when !snapshot.Contains(item.Id):

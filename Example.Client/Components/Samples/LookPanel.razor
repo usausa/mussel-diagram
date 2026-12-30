@@ -37,6 +37,13 @@
                 <MudSelectItem Value="@item">@text</MudSelectItem>
             }
         </MudSelect>
+        <MudSelect T="string" Label="印の大きさ" Value="@WidthOf(link.Look?.MarkerSize)" ValueChanged="@(v => ChangeLinks(x => x with { MarkerSize = ReadWidth(v) }))" data-field="link-marker-size">
+            <MudSelectItem Value="@Keep">既定</MudSelectItem>
+            @foreach (var size in MarkerSizes)
+            {
+                <MudSelectItem Value="@size">@size</MudSelectItem>
+            }
+        </MudSelect>
         <MudSelect T="string" Label="線の形" Value="@CodeOf(link.Look?.Form, Forms)" ValueChanged="@(v => ChangeLinks(x => x with { Form = ValueOf(v, Forms) }))" data-field="link-form">
             <MudSelectItem Value="@Keep">既定</MudSelectItem>
             @foreach (var (item, text) in Items(Forms))

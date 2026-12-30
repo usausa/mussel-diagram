@@ -190,7 +190,7 @@ public sealed class LinkLaneTests
         var obstacles = diagram.Snapshot.ObstaclesFor(diagram.Index);
         var lane = new LinkLane(0, new LaneSet([default, default], 0, 0), false);
         var shift = new LaneShift(lane, diagram.Index.EndOf((DiagramNode)diagram.Find("a")!, null), diagram.Index.EndOf((DiagramNode)diagram.Find("b")!, null), null, DiagramLineForm.Orthogonal, 10, null);
-        var route = new LaneRoute(shift.From, shift.To, 20, 10, 5, 10, "a", "b");
+        var route = new LaneRoute(shift.From, shift.To, 20, 10, 5, 10, "a", "b", false);
         var routes = new LaneRoutes();
 
         var points = Find(route, obstacles);
@@ -199,7 +199,7 @@ public sealed class LinkLaneTests
         Assert.False(points == Find(route with { Spread = 10 }, obstacles));
         Assert.False(points == Find(route, new ObstacleIndex([], diagram.Index)));
 
-        ImmutableArray<DiagramPoint> Find(LaneRoute wanted, ObstacleIndex among) => routes.Find(wanted, default, shift, among).Points;
+        ImmutableArray<DiagramPoint> Find(LaneRoute wanted, ObstacleIndex among) => routes.Find(wanted, default, shift, among, null).Points;
     }
 
     private static ImmutableArray<DiagramPortDefinition> PortsOf(DiagramBox box) =>

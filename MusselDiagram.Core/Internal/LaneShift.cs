@@ -27,6 +27,8 @@ internal sealed class LaneShift
 
     private readonly bool isHeld;
 
+    private readonly bool turnsBack;
+
     private readonly Join fromJoin;
 
     private readonly Join toJoin;
@@ -39,9 +41,10 @@ internal sealed class LaneShift
 
     private readonly LinkAnchor last;
 
-    public LaneShift(LinkLane lane, LinkEndBox source, LinkEndBox target, DiagramLinkType? type, DiagramLineForm form, double grid, IDiagramTreeLayout? tree)
+    public LaneShift(LinkLane lane, LinkEndBox source, LinkEndBox target, DiagramLinkType? type, DiagramLineForm form, double grid, IDiagramTreeLayout? tree, bool turnsBack = false)
     {
         this.lane = lane;
+        this.turnsBack = turnsBack;
         this.form = form;
         this.grid = grid;
         stub = type?.StubLength ?? LinkRouting.DefaultStubLength;
@@ -71,7 +74,7 @@ internal sealed class LaneShift
         if ((form == DiagramLineForm.Orthogonal) || LinkEnds.FollowsTree(tree))
         {
             var isHorizontal = LinkRouting.IsHorizontal(start.Side);
-            var isStraight = (form != DiagramLineForm.Orthogonal) || (LinkRouting.Orthogonal(From, To, stub, grid).Length == 2);
+            var isStraight = (form != DiagramLineForm.Orthogonal) || (LinkRouting.Line(From, To, stub, 0, grid, turnsBack).Length == 2);
             var turns = !isStraight && (start.Side != end.Side);
             var (startSide, endSide) = (LinkRouting.Turn(start.Side, -1), LinkRouting.Turn(end.Side, 1));
             var room = Math.Max(0, Math.Min(
@@ -154,7 +157,7 @@ internal sealed class LaneShift
     {
         if (form == DiagramLineForm.Orthogonal)
         {
-            return Lay(LinkRouting.Orthogonal(From, To, stub + Spread, grid));
+            return Lay(LinkRouting.Line(From, To, stub, Spread, grid, turnsBack));
         }
 
         if (form == DiagramLineForm.Straight)
@@ -165,21 +168,26 @@ internal sealed class LaneShift
         return InOrder(Bend(LinkRouting.Curve(first, last, stub)));
     }
 
-    public ImmutableArray<DiagramPoint> Route(ObstacleIndex obstacles, string sourceId, string targetId, LaneRoutes routes)
+    public ImmutableArray<DiagramPoint> Route(ObstacleIndex obstacles, string sourceId, string targetId, LaneRoutes routes, RouteSpacing? space)
     {
         if (form != DiagramLineForm.Orthogonal)
         {
             return Simple();
         }
 
-        if (isHeld && (Clear(obstacles, sourceId, targetId) is { } clear))
+        if (isHeld && (Straight(obstacles, sourceId, targetId) is { } straight))
         {
-            return clear;
+            return Lay(straight);
         }
 
-        var (fromId, toId) = lane.Reversed ? (targetId, sourceId) : (sourceId, targetId);
-        var path = routes.Find(new LaneRoute(From, To, stub, margin, Spread, grid, fromId, toId), lane.Ends, this, obstacles);
+        var path = routes.Find(RouteOf(sourceId, targetId), lane.Ends, this, obstacles, space);
         return Lay(path.Points, path.Ratios);
+    }
+
+    private LaneRoute RouteOf(string sourceId, string targetId)
+    {
+        var (fromId, toId) = lane.Reversed ? (targetId, sourceId) : (sourceId, targetId);
+        return new LaneRoute(From, To, stub, margin, Spread, grid, fromId, toId, turnsBack);
     }
 
     public bool Crosses(LanePath path, LaneRoute route, ObstacleIndex obstacles)
@@ -281,8 +289,24 @@ internal sealed class LaneShift
         return new LanePath(points, [.. rooms.Select(x => Math.Clamp(x / Spread, 0, 1))]);
     }
 
-    public ImmutableArray<DiagramPoint>? Clear(ObstacleIndex obstacles, string sourceId, string targetId) =>
-        OrthogonalRouter.Clear(From, To, stub + Spread, isHeld ? margin : margin + Spread, obstacles, sourceId, targetId, grid, stub + Spread) is { } route ? Lay(route) : null;
+    public ImmutableArray<DiagramPoint>? Clear(ObstacleIndex obstacles, string sourceId, string targetId, LaneRoutes routes, RouteSpacing? space)
+    {
+        var route = RouteOf(sourceId, targetId);
+        if (!isHeld && routes.TryFind(route, lane.Ends, obstacles, out var path))
+        {
+            return Lay(path.Points, path.Ratios);
+        }
+
+        if (Straight(obstacles, sourceId, targetId) is not { } clear)
+        {
+            return null;
+        }
+
+        return Lay(isHeld ? clear : routes.Keep(new LanePath(clear, default), route, lane.Ends, this, obstacles, space).Points);
+    }
+
+    private ImmutableArray<DiagramPoint>? Straight(ObstacleIndex obstacles, string sourceId, string targetId) =>
+        OrthogonalRouter.Clear(From, To, stub, Spread, isHeld ? margin : margin + Spread, obstacles, sourceId, targetId, grid, stub + Spread, turnsBack);
 
     public ImmutableArray<DiagramPoint> Shift(ImmutableArray<DiagramPoint> route)
     {

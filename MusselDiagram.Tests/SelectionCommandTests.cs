@@ -26,7 +26,7 @@ public sealed class SelectionCommandTests : BunitContext
             }
         ],
         GroupTypes = [new DiagramGroupType { Name = "area", Collapsible = true, ConnectsAsWhole = true }],
-        LinkTypes = [new DiagramLinkType { Name = "arrow" }, new DiagramLinkType { Name = "dashed" }, new DiagramLinkType { Name = "branch", Tree = true }],
+        LinkTypes = [new DiagramLinkType { Name = "arrow" }, new DiagramLinkType { Name = "dashed" }, new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "apart", EndsAtGroup = true }],
         DefaultLinkType = "arrow"
     };
 
@@ -103,6 +103,23 @@ public sealed class SelectionCommandTests : BunitContext
         Assert.Equal(["a", "ax", "g", "yc", "c", "cd", "d"], await RunAsync(cut, DiagramCommands.SelectDownstream, "a"));
         Assert.Equal(["g", "yc", "c", "cd", "d"], await RunAsync(cut, DiagramCommands.SelectDownstream, "g"));
         Assert.Equal(["g", "ax", "a"], await RunAsync(cut, DiagramCommands.SelectUpstream, "g"));
+    }
+
+    [Fact]
+    public async Task TheReachCommandsFollowTheElementsOfALinkDrawnToTheirGroups()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(Box("a", 0));
+        diagram.Add(new DiagramGroup { Id = "g", Type = "area", Bounds = new DiagramRect(200, 0, 300, 200) });
+        diagram.Add(Box("x", 250) with { ParentId = "g" });
+        diagram.Add(Box("y", 380) with { ParentId = "g" });
+        diagram.Connect(new DiagramLink { Id = "ax", Type = "apart", Source = new DiagramLinkEnd("a"), Target = new DiagramLinkEnd("x") });
+        Link(diagram, "xy", "x", "y");
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        Assert.Equal(["a", "ax", "x", "xy", "y"], await RunAsync(cut, DiagramCommands.SelectDownstream, "a"));
+        Assert.Equal(["y", "xy", "x", "ax", "a"], await RunAsync(cut, DiagramCommands.SelectUpstream, "y"));
+        Assert.Equal(["g"], await RunAsync(cut, DiagramCommands.SelectUpstream, "g"));
     }
 
     [Fact]

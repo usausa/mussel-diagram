@@ -224,6 +224,7 @@ internal static class DiagramJsonFormat
                 Dash = LookValues.NameOf(look.Dash, LookValues.DashNames),
                 SourceMarker = LookValues.NameOf(look.SourceMarker, LookValues.MarkerNames),
                 TargetMarker = LookValues.NameOf(look.TargetMarker, LookValues.MarkerNames),
+                MarkerSize = look.MarkerSize,
                 Form = LookValues.NameOf(look.Form, LookValues.FormNames),
                 CornerRadius = look.CornerRadius,
                 Jump = LookValues.NameOf(look.Jump, LookValues.JumpNames)
@@ -547,6 +548,7 @@ internal static class DiagramJsonFormat
                 Dash = ReadName(json.Dash, LookValues.DashNames, ref invalid),
                 SourceMarker = ReadName(json.SourceMarker, LookValues.MarkerNames, ref invalid),
                 TargetMarker = ReadName(json.TargetMarker, LookValues.MarkerNames, ref invalid),
+                MarkerSize = ReadWidth(json.MarkerSize, ref invalid),
                 Form = ReadName(json.Form, LookValues.FormNames, ref invalid),
                 CornerRadius = ReadWidth(json.CornerRadius, ref invalid),
                 Jump = ReadName(json.Jump, LookValues.JumpNames, ref invalid)

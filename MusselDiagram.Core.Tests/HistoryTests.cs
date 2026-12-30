@@ -946,7 +946,7 @@ public sealed class HistoryTests
             Assert.Equal(diagram.Snapshot.Elements.Keys.Order(StringComparer.Ordinal), loaded.Snapshot.Elements.Keys.Order(StringComparer.Ordinal));
             Assert.Equal(diagram.Snapshot.Groups.Select(static x => x.ParentId), diagram.Snapshot.Groups.Select(x => ((DiagramGroup)loaded.Find(x.Id)!).ParentId));
             Assert.Equal(diagram.Snapshot.Nodes.Select(static x => x.ParentId), diagram.Snapshot.Nodes.Select(x => ((DiagramNode)loaded.Find(x.Id)!).ParentId));
-            Assert.True(loaded.Snapshot.TreesOf(diagram.Index).SameHidden(diagram.Snapshot.TreesOf(diagram.Index)));
+            Assert.True(loaded.Snapshot.TreesOf(diagram.Index).SameShown(diagram.Snapshot.TreesOf(diagram.Index)));
         }
     }
 

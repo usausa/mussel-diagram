@@ -120,6 +120,37 @@ public sealed class LookViewTests : BunitContext
     }
 
     [Fact]
+    public void AMarkerSizeGivesTheMarkersAndTheEndsOfTheLine()
+    {
+        var diagram = new Diagram(new DiagramSchema
+        {
+            NodeTypes = Schema.NodeTypes,
+            LinkTypes = [new DiagramLinkType { Name = "plain" }, new DiagramLinkType { Name = "big", SourceMarker = DiagramMarker.Arrow, MarkerSize = 16 }]
+        });
+        diagram.Add(new DiagramNode { Id = "a", Type = "service", Bounds = new DiagramRect(0, 0, 80, 40) });
+        diagram.Add(new DiagramNode { Id = "b", Type = "service", Bounds = new DiagramRect(300, 0, 80, 40) });
+        diagram.Add(new DiagramNode { Id = "c", Type = "service", Bounds = new DiagramRect(0, 200, 80, 40) });
+        diagram.Add(new DiagramNode { Id = "d", Type = "service", Bounds = new DiagramRect(300, 200, 80, 40) });
+        diagram.Connect(new DiagramLink { Id = "ab", Type = "big", Source = new DiagramLinkEnd("a"), Target = new DiagramLinkEnd("b") });
+        diagram.Connect(new DiagramLink { Id = "cd", Type = "big", Source = new DiagramLinkEnd("c"), Target = new DiagramLinkEnd("d"), Look = new DiagramLinkLook { MarkerSize = 6.5 } });
+        diagram.Connect(new DiagramLink { Id = "ad", Type = "plain", Source = new DiagramLinkEnd("a"), Target = new DiagramLinkEnd("d") });
+        diagram.Connect(new DiagramLink { Id = "bc", Type = "plain", Source = new DiagramLinkEnd("b"), Target = new DiagramLinkEnd("c"), Look = new DiagramLinkLook { MarkerSize = 0 } });
+
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        string[] marked = ["ab", "cd", "ad"];
+        var sizes = marked.Select(x => Marker(cut, cut.Find($"g.mussel-diagram-link[data-id='{x}'] > path.mussel-diagram-link-line").GetAttribute("marker-end"))).Select(static x => (x.GetAttribute("markerWidth"), x.GetAttribute("markerHeight"), x.GetAttribute("viewBox"))).ToArray();
+        Assert.Equal([("16", "16", "0 0 10 10"), ("6.5", "6.5", "0 0 10 10"), ("10", "10", "0 0 10 10")], sizes);
+        Assert.False(cut.Find("g.mussel-diagram-link[data-id='bc'] > path.mussel-diagram-link-line").HasAttribute("marker-end"));
+        Assert.Equal("M96,20L284,20", cut.Find("g.mussel-diagram-link[data-id='ab'] > path.mussel-diagram-link-line").GetAttribute("d"));
+        var links = ((JsonElement)module.Invocations["attach"][0].Arguments[3]!).GetProperty("links").EnumerateArray().ToDictionary(static x => x.GetProperty("id").GetString()!);
+        var types = ((JsonElement)module.Invocations["attach"][0].Arguments[4]!).GetProperty("linkTypes").EnumerateArray().ToDictionary(static x => x.GetProperty("name").GetString()!);
+        Assert.Equal((16d, 6.5, 0d), (links["ab"].GetProperty("sourceCut").GetDouble(), links["cd"].GetProperty("targetCut").GetDouble(), links["bc"].GetProperty("targetCut").GetDouble()));
+        Assert.Equal((16d, 10d), (types["big"].GetProperty("targetCut").GetDouble(), types["plain"].GetProperty("targetCut").GetDouble()));
+        Assert.NotEqual(types["big"].GetProperty("targetMarker").GetString(), types["plain"].GetProperty("targetMarker").GetString());
+    }
+
+    [Fact]
     public async Task ACornerRadiusRoundsRectanglesOnlyAndReachesTheScript()
     {
         var diagram = new Diagram(new DiagramSchema

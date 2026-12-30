@@ -2,7 +2,7 @@ namespace MusselDiagram.Internal;
 
 internal sealed partial class SnapshotEditor
 {
-    private Dictionary<string, (DiagramRect Source, DiagramRect Target)>? manualPlaces;
+    private Dictionary<string, (ManualPlace Source, ManualPlace Target)>? manualPlaces;
 
     private int manualLinks;
 
@@ -26,19 +26,22 @@ internal sealed partial class SnapshotEditor
     {
         if (!link.IsManual)
         {
-            return WithRoute(link);
+            return WithRoute(link with { OpenRoute = null });
         }
 
-        (manualPlaces ??= new Dictionary<string, (DiagramRect Source, DiagramRect Target)>(StringComparer.Ordinal))[link.Id] = (((DiagramBox)elements[link.Source.ElementId]).Bounds, ((DiagramBox)elements[link.Target.ElementId]).Bounds);
+        var (start, end) = OpenEnds(link, elements.GetValueOrDefault);
+        (manualPlaces ??= new Dictionary<string, (ManualPlace Source, ManualPlace Target)>(StringComparer.Ordinal))[link.Id] = (PlaceOf(start), PlaceOf(end));
         staleLinks.Add(link.Id);
-        return link with { Route = link.OwnRoute, RouteError = null, HandRoute = default };
+        return link with { Route = link.OwnRoute, RouteError = null, HandRoute = default, OpenRoute = null };
+
+        ManualPlace PlaceOf(DiagramLinkEnd at) => new(at.ElementId, ((DiagramBox)elements[at.ElementId]).Bounds);
     }
 
     private DiagramLink Redraw(DiagramLink before, DiagramLink link, bool refits)
     {
         if (!link.IsManual)
         {
-            return WithRoute(link with { HandRoute = default });
+            return WithRoute(link with { HandRoute = default, OpenRoute = null });
         }
 
         if (!before.IsManual || !link.Route.SequenceEqual(before.Route))
@@ -60,7 +63,7 @@ internal sealed partial class SnapshotEditor
     }
 
     private static DiagramLink Automatic(DiagramLink link) =>
-        link with { Route = [], RouteState = default, RouteError = null, HandRoute = default };
+        link with { Route = [], RouteState = default, RouteError = null, HandRoute = default, OpenRoute = null };
 
     private void FitManualLinks()
     {
@@ -108,7 +111,7 @@ internal sealed partial class SnapshotEditor
         }
 
         var (before, after) = (source.TreesOf(index), Trees());
-        return before.HoldersOf(former) != after.HoldersOf(link);
+        return !SameEnds(former, before, link, after);
 
         bool IsTouched(DiagramLinkEnd at) => rerouted.Contains(at.ElementId) || formerLabels.ContainsKey(at.ElementId);
     }
@@ -116,8 +119,9 @@ internal sealed partial class SnapshotEditor
     private DiagramLink? Fitted(DiagramLink link)
     {
         var form = FormOf(link);
-        var (from, to) = (OpenEndOf(link.Source), OpenEndOf(link.Target));
-        var (fromPlace, toPlace) = ManualPlacesOf(link);
+        var (own, other) = OpenEnds(link, elements.GetValueOrDefault);
+        var (from, to) = (OpenEndOf(own), OpenEndOf(other));
+        var (fromPlace, toPlace) = ManualPlacesOf(link, own, other);
         if (laidOut && ((fromPlace != from.Bounds) || (toPlace != to.Bounds)))
         {
             return null;
@@ -130,17 +134,23 @@ internal sealed partial class SnapshotEditor
         }
 
         var (start, end) = ShownEnds(link);
-        if (!IsFoldedEnd(link.Source, start) && !IsFoldedEnd(link.Target, end))
+        if (!IsFoldedEnd(own, start) && !IsFoldedEnd(other, end))
         {
             return link with { Route = route, HandRoute = default };
         }
 
-        var shown = ManualRoute.Fit(route, new ManualEnd(EndOf(start), PlaceIn(link.Source, start)), new ManualEnd(EndOf(end), PlaceIn(link.Target, end)), form);
+        var shown = ManualRoute.Fit(route, new ManualEnd(EndOf(start), PlaceIn(own, start)), new ManualEnd(EndOf(end), PlaceIn(other, end)), form);
         return link with { Route = shown.IsDefault ? CourseOf(link).Simple() : shown, HandRoute = route };
 
-        bool IsFoldedEnd(DiagramLinkEnd own, DiagramLinkEnd at) => (own != at) || index.IsFolded((DiagramBox)elements[own.ElementId]);
+        bool IsFoldedEnd(DiagramLinkEnd open, DiagramLinkEnd at) => (open != at) || index.IsFolded((DiagramBox)elements[open.ElementId]);
 
-        DiagramRect? PlaceIn(DiagramLinkEnd own, DiagramLinkEnd at) => own == at ? ((DiagramBox)elements[own.ElementId]).Bounds : null;
+        DiagramRect? PlaceIn(DiagramLinkEnd open, DiagramLinkEnd at) => open == at ? ((DiagramBox)elements[open.ElementId]).Bounds : null;
+    }
+
+    private (DiagramLinkEnd Source, DiagramLinkEnd Target) OpenEnds(DiagramLink link, Func<string, DiagramElement?> find)
+    {
+        var (start, end) = EndsAtGroup(link) ? GroupEnds.Of(link, find) : default;
+        return (start is null ? link.Source : new DiagramLinkEnd(start), end is null ? link.Target : new DiagramLinkEnd(end));
     }
 
     private LinkEndBox OpenEndOf(DiagramLinkEnd end)
@@ -149,16 +159,27 @@ internal sealed partial class SnapshotEditor
         return index.EndOf(index.IsFolded(box) ? box with { Collapsed = false } : box, end.PortId);
     }
 
-    private (DiagramRect? Source, DiagramRect? Target) ManualPlacesOf(DiagramLink link)
+    private (DiagramRect? Source, DiagramRect? Target) ManualPlacesOf(DiagramLink link, DiagramLinkEnd start, DiagramLinkEnd end)
     {
         if ((manualPlaces is not null) && manualPlaces.TryGetValue(link.Id, out var place))
         {
-            return place;
+            return (place.Source.In(start), place.Target.In(end));
         }
 
-        return source.Find(link.Id) is DiagramLink former ? (FormerPlace(former.Source, link.Source), FormerPlace(former.Target, link.Target)) : (null, null);
+        if (source.Find(link.Id) is not DiagramLink former)
+        {
+            return (null, null);
+        }
+
+        var (from, to) = OpenEnds(former, source.Find);
+        return (FormerPlace(from, start), FormerPlace(to, end));
 
         DiagramRect? FormerPlace(DiagramLinkEnd before, DiagramLinkEnd now) =>
             String.Equals(before.ElementId, now.ElementId, StringComparison.Ordinal) ? (source.Find(now.ElementId) as DiagramBox)?.Bounds : null;
+    }
+
+    private readonly record struct ManualPlace(string Id, DiagramRect Bounds)
+    {
+        public DiagramRect? In(DiagramLinkEnd end) => String.Equals(Id, end.ElementId, StringComparison.Ordinal) ? Bounds : null;
     }
 }

@@ -190,7 +190,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
     {
         opened = await app.OpenAsync(string.Empty, mode);
         var links = opened.View.Locator("g.mussel-diagram-link");
-        await Expect(links).ToHaveCountAsync(9);
+        await Expect(links).ToHaveCountAsync(10);
 
         await DragAsync(430, 190, -100, 0, async () =>
         {
@@ -201,7 +201,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await Expect(opened.View.Locator(".mussel-diagram-reason")).ToBeVisibleAsync();
         await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-not-allowed"));
-        await Expect(links).ToHaveCountAsync(9);
+        await Expect(links).ToHaveCountAsync(10);
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
     public async Task HiddenHoverPortsAreNotMarkedAsRejected()
     {
         opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const box of Array.isArray(item.boxes) ? item.boxes : []) { if (box.id === 'rect') { box.ports.find((port) => port.id === 'in').hover = true; } } }");
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
 
         await DragAsync(430, 190, -100, 0, async () =>
         {
@@ -510,7 +510,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var page = opened.Page;
         var group = opened.View.Locator("g.mussel-diagram-group[data-id='left']");
         var star = opened.View.Locator("g.mussel-diagram-node[data-id='star1']");
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
 
         await PressTheMiddleOfAsync("rect");
         await Expect(group).ToHaveAttributeAsync("data-selected", string.Empty);
@@ -582,7 +582,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await Expect(rect).ToHaveAttributeAsync("transform", "translate(330,160)");
         await Expect(rect).Not.ToHaveAttributeAsync("data-selected", string.Empty);
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
         await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0);
     }
 
@@ -595,7 +595,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ClickAsync(330, 190);
         await ClickAsync(250, 300);
 
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M250,276'][d$='L330,190']")).ToHaveCountAsync(1);
     }
 
@@ -613,7 +613,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
         await Expect(opened.View.Locator(".mussel-diagram-reason")).ToHaveCountAsync(0);
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
     }
 
     [Fact]
@@ -630,7 +630,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         await ClickAsync(250, 334);
         await ClickAsync(250, 204);
 
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(11);
         await Expect(opened.View.Locator(".mussel-diagram-picker")).ToHaveCountAsync(0);
     }
 
@@ -683,7 +683,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
         await DragAsync(250, 170, 300, 170, async () => await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking")).ConfigureAwait(true));
 
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M274,170']")).ToHaveCountAsync(2);
         await Expect(opened.View).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
     }
@@ -948,7 +948,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
     {
         opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const box of Array.isArray(item.boxes) ? item.boxes : []) { if (box.id === 'rect') { box.ports.find((port) => port.id === 'in').max = 0; } } }");
         var rect = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
 
         await DragAsync(330, 190, 0, 60, async () =>
         {
@@ -957,7 +957,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         });
 
         await Expect(rect).ToHaveAttributeAsync("data-selected", string.Empty);
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
     }
 
     [Fact]
@@ -1003,7 +1003,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
     {
         opened = await app.OpenAsync(string.Empty, mode);
         var cover = opened.View.Locator(".mussel-diagram-cursor");
-        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(9);
+        await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
         await Expect(cover).ToBeHiddenAsync();
 
         await DragAsync(430, 190, -100, 0, async () =>
@@ -1406,7 +1406,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
             await page.Keyboard.PressAsync("Escape").ConfigureAwait(true);
         });
 
-        await Expect(line).ToHaveAttributeAsync("d", "M274,190L294,190L294,230L566,230");
+        await Expect(line).ToHaveAttributeAsync("d", "M274,190L300,190L300,230L566,230");
     }
 
     [Theory]

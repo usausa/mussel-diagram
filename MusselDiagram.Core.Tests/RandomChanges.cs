@@ -4,7 +4,7 @@ using System.Collections.Immutable;
 
 using static MusselDiagram.TestDiagrams;
 
-internal sealed class RandomChanges(int seed, bool trees = true, bool hand = false)
+internal sealed class RandomChanges(int seed, bool trees = true, bool hand = false, bool ends = false)
 {
     private static readonly DiagramSchema PlainSchema = Schema with
     {
@@ -30,7 +30,7 @@ internal sealed class RandomChanges(int seed, bool trees = true, bool hand = fal
 
     private int created;
 
-    public Diagram Diagram { get; } = new(trees ? TreeSchema : PlainSchema);
+    public Diagram Diagram { get; } = new(WithEnds(trees ? TreeSchema : PlainSchema, ends));
 
     public void Apply(int count, DiagramWriteOptions? options)
     {
@@ -57,6 +57,15 @@ internal sealed class RandomChanges(int seed, bool trees = true, bool hand = fal
             }
         }
     }
+
+    private static DiagramSchema WithEnds(DiagramSchema schema, bool ends) =>
+        ends
+            ? schema with
+            {
+                NodeTypes = [.. schema.NodeTypes.Select(static x => x with { Ports = [.. x.Ports.Select(static y => y with { SwitchGroup = y.Direction == DiagramPortDirection.Both ? "side" : null })] })],
+                LinkTypes = [.. schema.LinkTypes.Select(static x => x with { EndsAtGroup = x.Name != "line" })]
+            }
+            : schema;
 
     private int Next(int count)
     {

@@ -438,10 +438,10 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await TapAsync((576, 236));
         await Expect(view.Locator(".mussel-diagram-reason")).ToBeVisibleAsync();
         await Expect(view).ToHaveClassAsync(new Regex("mussel-diagram-linking"));
-        await Expect(links).ToHaveCountAsync(9);
+        await Expect(links).ToHaveCountAsync(10);
         await TapAsync((550, 340));
 
-        await Expect(links).ToHaveCountAsync(10);
+        await Expect(links).ToHaveCountAsync(11);
         await Expect(view).Not.ToHaveClassAsync(new Regex("mussel-diagram-linking"));
         await Expect(view.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0);
     }
@@ -456,7 +456,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await TapAsync((250, 300));
         await TapAsync((355, 200));
 
-        await Expect(opened!.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(10);
+        await Expect(opened!.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(11);
         await Expect(opened.View.Locator("g.mussel-diagram-link > path.mussel-diagram-link-hit[d^='M250,276'][d$='L330,190']")).ToHaveCountAsync(1);
     }
 

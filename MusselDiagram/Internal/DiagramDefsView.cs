@@ -42,8 +42,8 @@ internal sealed class DiagramDefsView : ComponentBase, IDisposable
             builder.AddAttribute(4, "viewBox", "0 0 10 10");
             builder.AddAttribute(5, "refX", "0");
             builder.AddAttribute(6, "refY", "5");
-            builder.AddAttribute(7, "markerWidth", "10");
-            builder.AddAttribute(8, "markerHeight", "10");
+            builder.AddAttribute(7, "markerWidth", Svg.Number(marker.Size));
+            builder.AddAttribute(8, "markerHeight", Svg.Number(marker.Size));
             builder.AddAttribute(9, "markerUnits", "userSpaceOnUse");
             builder.AddAttribute(10, "orient", "auto-start-reverse");
             if (marker.Color is not null)

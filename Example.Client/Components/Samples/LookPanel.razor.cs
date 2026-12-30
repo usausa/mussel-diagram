@@ -28,6 +28,8 @@ public sealed partial class LookPanel : IDisposable
 
     private static readonly string[] Widths = ["1", "1.5", "2", "3", "4"];
 
+    private static readonly string[] MarkerSizes = ["6", "10", "14", "20"];
+
     private static readonly (string Value, string Text)[] Radii =
     [
         ("0", "なし"),

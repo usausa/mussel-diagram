@@ -45,7 +45,7 @@ internal static class ScriptTables
     {
         var (before, after) = (change.Before.TreesOf(index), change.After.TreesOf(index));
         return ReferenceEquals(before, after) ||
-            (before.SameHidden(after) && before.SameConflicts(after) && Flows(change.Before, index, before).SetEquals(Flows(change.After, index, after)));
+            (before.SameShown(after) && before.SameConflicts(after) && Flows(change.Before, index, before).SetEquals(Flows(change.After, index, after)));
     }
 
     public static bool KeepsOrder(DiagramChangedEventArgs change)
@@ -223,6 +223,7 @@ internal static class ScriptTables
         var type = index.FindLinkType(link.Type);
         var permissions = PermissionsOf(link, index);
         var (sourceBand, targetBand) = trees.HoldersOf(link);
+        var (sourceGroup, targetGroup) = trees.GroupEndsOf(link);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type, link.Look);
         var track = snapshot.LanesOf(index).Find(link.Id);
         return new ScriptLink
@@ -232,9 +233,11 @@ internal static class ScriptTables
             Source = link.Source.ElementId,
             SourcePort = link.Source.PortId,
             SourceBand = sourceBand,
+            SourceGroup = sourceGroup,
             Target = link.Target.ElementId,
             TargetPort = link.Target.PortId,
             TargetBand = targetBand,
+            TargetGroup = targetGroup,
             Stub = type?.StubLength ?? LinkRouting.DefaultStubLength,
             Form = FormName(LinkRouting.FormOf(type, link.Look)),
             Radius = RadiusOrNull(LinkRouting.RadiusOf(type, link.Look)),
@@ -245,6 +248,7 @@ internal static class ScriptTables
             Movable = (permissions & DiagramPermissions.Move) != 0,
             Editable = (type is not null) && !type.Slots.IsEmpty && ((permissions & DiagramPermissions.EditText) != 0),
             Tree = trees.IsTreeLink(link) ? true : null,
+            Switches = Switches(link, snapshot, index) ? true : null,
             Lane = track is LinkLane lane ? Lane(lane) : null,
             Loop = track is LinkLoop loop ? Loop(loop) : null,
             Route = link.IsManual ? [.. link.Route.SelectMany(static x => new[] { x.X, x.Y })] : null
@@ -253,6 +257,11 @@ internal static class ScriptTables
         bool IsFreeInside(string? band, DiagramLinkEnd end) =>
             (band is null) || ((snapshot.Find(end.ElementId) is DiagramBox box) && ((PermissionsOf(box, index) & DiagramPermissions.Connect) != 0));
     }
+
+    private static bool Switches(DiagramLink link, DiagramSnapshot snapshot, SchemaIndex index) =>
+        ((link.Source.PortId is not null) || (link.Target.PortId is not null)) && !link.IsManual &&
+        ((PermissionsOf(link, index) & DiagramPermissions.Connect) != 0) &&
+        (snapshot.Find(link.Source.ElementId) is DiagramBox source) && (snapshot.Find(link.Target.ElementId) is DiagramBox target) && NearestPorts.Switches(index, source, target, link);
 
     public static ScriptLane Lane(LinkLane lane) =>
         new(lane.Index, lane.Reversed, [.. lane.Set.Ends.Select(static x => new[] { x.From?.Id, x.To?.Id })], lane.Set.Width, lane.Set.Height);
@@ -330,6 +339,7 @@ internal static class ScriptTables
     private static ScriptLinkType LinkType(DiagramLinkType type, RenderContext context)
     {
         var (sourceCut, targetCut) = LinkRouting.Cuts(type);
+        var (sourceMarker, targetMarker) = context.ResolveMarkers(type, null);
         return new ScriptLinkType
         {
             Name = type.Name,
@@ -342,9 +352,10 @@ internal static class ScriptTables
             AllowDuplicate = type.AllowDuplicate,
             AllowCrossParent = type.AllowCrossParent,
             AllowCycles = type.AllowCycles,
+            EndsAtGroup = type.EndsAtGroup ? true : null,
             Style = DiagramLinkView.StyleOf(context.Index.LookOf(type), null, null),
-            SourceMarker = context.ResolveMarker(type.SourceMarker, context.Index.LookOf(type).Stroke),
-            TargetMarker = context.ResolveMarker(type.TargetMarker, context.Index.LookOf(type).Stroke),
+            SourceMarker = sourceMarker,
+            TargetMarker = targetMarker,
             Slots = type.Slots.IsEmpty ? null : [.. type.Slots.Select(LinkSlot)]
         };
     }
@@ -383,7 +394,8 @@ internal static class ScriptTables
             LinkType = definition.LinkType,
             Label = definition.Label,
             Hidden = definition.Visibility == DiagramPortVisibility.WhileConnecting,
-            Hover = definition.Visibility == DiagramPortVisibility.Hover
+            Hover = definition.Visibility == DiagramPortVisibility.Hover,
+            Group = definition.SwitchGroup
         };
     }
 

@@ -16,21 +16,21 @@ internal static class OrthogonalRouter
     [ThreadStatic]
     private static Scratch? scratch;
 
-    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
+    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, bool turnsBack)
     {
-        var simple = LinkRouting.Orthogonal(start, end, stub, grid);
+        var simple = LinkRouting.Line(start, end, stub, 0, grid, turnsBack);
         return Find(Leaving(simple, start, end, 0), start, end, stub, margin, Math.Min(margin, stub / 2), obstacles, sourceId, targetId, grid) ?? simple;
     }
 
     public static ImmutableArray<DiagramPoint>? Wide(LaneRoute lane, ObstacleIndex obstacles)
     {
         var stub = lane.Stub + lane.Spread;
-        return Find(Leaving(LinkRouting.Orthogonal(lane.From, lane.To, stub, lane.Grid), lane.From, lane.To, stub), lane.From, lane.To, stub, lane.Margin + lane.Spread, stub, obstacles, lane.FromId, lane.ToId, lane.Grid, lane.Spread);
+        return Find(Leaving(LinkRouting.Line(lane.From, lane.To, lane.Stub, lane.Spread, lane.Grid, lane.TurnsBack), lane.From, lane.To, stub), lane.From, lane.To, stub, lane.Margin + lane.Spread, stub, obstacles, lane.FromId, lane.ToId, lane.Grid, lane.Spread);
     }
 
     public static ImmutableArray<DiagramPoint> Narrow(LaneRoute lane, ObstacleIndex obstacles) =>
-        Find(Leaving(LinkRouting.Orthogonal(lane.From, lane.To, lane.Stub, lane.Grid), lane.From, lane.To, 0), lane.From, lane.To, lane.Stub, lane.Margin, Math.Min(lane.Margin, lane.Stub / 2), obstacles, lane.FromId, lane.ToId, lane.Grid, 0, lane.Spread) ??
-        LinkRouting.Orthogonal(lane.From, lane.To, lane.Stub + lane.Spread, lane.Grid);
+        Find(Leaving(LinkRouting.Line(lane.From, lane.To, lane.Stub, 0, lane.Grid, lane.TurnsBack), lane.From, lane.To, 0), lane.From, lane.To, lane.Stub, lane.Margin, Math.Min(lane.Margin, lane.Stub / 2), obstacles, lane.FromId, lane.ToId, lane.Grid, 0, lane.Spread) ??
+        LinkRouting.Line(lane.From, lane.To, lane.Stub, lane.Spread, lane.Grid, lane.TurnsBack);
 
     public static ImmutableArray<DiagramPoint>? Around(LaneRoute lane, ObstacleIndex obstacles)
     {
@@ -99,8 +99,9 @@ internal static class OrthogonalRouter
         var source = start.Box;
         var target = end.Box;
         var blockers = new List<DiagramRect>();
-        var startOut = LinkRouting.Step(start.Outer, start.Side, startStub);
-        var endOut = LinkRouting.Step(end.Outer, end.Side, endStub);
+        var (startOut, endOut) = LinkRouting.Outs(start, end, startStub - spread, endStub - spread, spread, trims ? 0 : grid);
+        startOut = Reachable(LinkRouting.Step(start.Outer, start.Side, startStub), startOut);
+        endOut = Reachable(LinkRouting.Step(end.Outer, end.Side, endStub), endOut);
         if ((startOut != endOut) && (Trapped(startOut) || Trapped(endOut) || Enclosed(startOut, endOut) || Enclosed(endOut, startOut)))
         {
             return null;
@@ -194,6 +195,18 @@ internal static class OrthogonalRouter
             return trims ? Trim(Trim(wide, rect, startOut), rect, endOut) : wide;
         }
 
+        DiagramPoint Reachable(DiagramPoint near, DiagramPoint far)
+        {
+            if (near == far)
+            {
+                return far;
+            }
+
+            found.Clear();
+            obstacles.Query(LinkEnds.Union(new DiagramRect(near.X - margin, near.Y - margin, margin * 2, margin * 2), new DiagramRect(far.X - margin, far.Y - margin, margin * 2, margin * 2)), sourceId, targetId, found);
+            return SegmentCrosses(near, far, Inflate(source, sourceMargin)) || SegmentCrosses(near, far, Inflate(target, targetMargin)) || found.Exists(x => SegmentCrosses(near, far, Inflate(x, margin))) ? near : far;
+        }
+
         bool Trapped(DiagramPoint point)
         {
             if (Inside(point, Inflate(source, sourceMargin)) || Inside(point, Inflate(target, targetMargin)))
@@ -215,9 +228,9 @@ internal static class OrthogonalRouter
         }
     }
 
-    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double least)
+    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, double stub, double spread, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double least, bool turnsBack)
     {
-        var simple = Leaving(LinkRouting.Orthogonal(start, end, stub, grid), start, end, least);
+        var simple = Leaving(LinkRouting.Line(start, end, stub, spread, grid, turnsBack), start, end, least);
         return (simple is { } route) && IsClear(route, obstacles, sourceId, targetId, margin, start.Box, end.Box, []) ? route : null;
     }
 
@@ -355,7 +368,7 @@ internal static class OrthogonalRouter
         return true;
     }
 
-    private static bool SegmentCrosses(DiagramPoint a, DiagramPoint b, DiagramRect rect)
+    public static bool SegmentCrosses(DiagramPoint a, DiagramPoint b, DiagramRect rect)
     {
         var left = Math.Min(a.X, b.X);
         var right = Math.Max(a.X, b.X);

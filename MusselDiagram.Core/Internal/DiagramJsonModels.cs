@@ -136,6 +136,8 @@ internal sealed record DiagramJsonLinkLook
 
     public string? TargetMarker { get; init; }
 
+    public double? MarkerSize { get; init; }
+
     public string? Form { get; init; }
 
     public double? CornerRadius { get; init; }

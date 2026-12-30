@@ -189,7 +189,7 @@ public sealed class CollapsedGroupTests
         Collapse(diagram, "h");
 
         Assert.True(Trees(diagram).Hidden.ToHashSet(StringComparer.Ordinal).SetEquals(before.Hidden));
-        Assert.False(Trees(diagram).SameHidden(before));
+        Assert.False(Trees(diagram).SameShown(before));
     }
 
     [Fact]
@@ -472,7 +472,7 @@ public sealed class CollapsedGroupTests
 
         Assert.Equal(1, changes);
         Assert.True(SnapshotContent.Same(diagram.Snapshot, loaded.Snapshot));
-        Assert.True(Trees(loaded).SameHidden(Trees(diagram)));
+        Assert.True(Trees(loaded).SameShown(Trees(diagram)));
     }
 
     [Fact]

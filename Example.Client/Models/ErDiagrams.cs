@@ -84,10 +84,18 @@ public static class ErDiagrams
         [
             .. table.Columns.SelectMany(static (column, row) => new[]
             {
-                new DiagramPortDefinition { Id = $"{column.Id}:in", Direction = DiagramPortDirection.In, Side = DiagramSide.Left, Row = row, Kind = column.Key ? "key" : "column", Visibility = DiagramPortVisibility.WhileConnecting, Label = column.Name },
-                new DiagramPortDefinition { Id = $"{column.Id}:out", Direction = DiagramPortDirection.Out, Side = DiagramSide.Right, Row = row, Kind = "key", Label = column.Name }
+                InPort(column, "in", DiagramSide.Left, row),
+                InPort(column, "in-right", DiagramSide.Right, row),
+                OutPort(column, "out", DiagramSide.Right, row),
+                OutPort(column, "out-left", DiagramSide.Left, row) with { Visibility = DiagramPortVisibility.WhileConnecting }
             })
         ];
+
+    private static DiagramPortDefinition InPort(ColumnData column, string name, DiagramSide side, int row) =>
+        new() { Id = $"{column.Id}:{name}", Direction = DiagramPortDirection.In, Side = side, Row = row, Kind = column.Key ? "key" : "column", Visibility = DiagramPortVisibility.WhileConnecting, SwitchGroup = $"{column.Id}:in", Label = column.Name };
+
+    private static DiagramPortDefinition OutPort(ColumnData column, string name, DiagramSide side, int row) =>
+        new() { Id = $"{column.Id}:{name}", Direction = DiagramPortDirection.Out, Side = side, Row = row, Kind = "key", SwitchGroup = $"{column.Id}:out", Label = column.Name };
 
     private static DiagramNode Table(string name, double x, double y, params (string Name, string Type, bool Key)[] columns)
     {

@@ -19,7 +19,7 @@ public sealed class RandomChangeTests
     {
         for (var seed = first; seed < first + 15; seed++)
         {
-            var changes = new RandomChanges(seed);
+            var changes = new RandomChanges(seed, ends: seed % 3 == 0);
             var diagram = changes.Diagram;
             diagram.Changed += (_, e) => Check(e.After, diagram.Index);
             for (var i = 0; i < 60; i++)
@@ -49,7 +49,7 @@ public sealed class RandomChangeTests
     {
         for (var seed = first; seed < first + 15; seed++)
         {
-            var changes = new RandomChanges(seed);
+            var changes = new RandomChanges(seed, ends: seed % 3 == 0);
             var diagram = changes.Diagram;
             for (var i = 0; i < 40; i++)
             {
@@ -110,7 +110,7 @@ public sealed class RandomChangeTests
         var count = 0;
         for (var seed = first; seed < first + 25; seed++)
         {
-            var changes = new RandomChanges(seed, seed % 2 == 0, true);
+            var changes = new RandomChanges(seed, seed % 2 == 0, true, seed % 3 == 0);
             var diagram = changes.Diagram;
             diagram.Changed += (_, e) => Check(e.After, diagram.Index);
             for (var i = 0; i < 80; i++)
@@ -235,7 +235,7 @@ public sealed class RandomChangeTests
                 continue;
             }
 
-            var tree = (trees.HoldersOf(link) == (null, null)) && String.Equals(trees.ParentLinkOf(link.Target.ElementId), link.Id, StringComparison.Ordinal) ? TreeEdits.ArrangementOf(snapshot, index, trees, link.Target.ElementId) : null;
+            var tree = (trees.ShownEnds(link) == (link.Source, link.Target)) && String.Equals(trees.ParentLinkOf(link.Target.ElementId), link.Id, StringComparison.Ordinal) ? TreeEdits.ArrangementOf(snapshot, index, trees, link.Target.ElementId) : null;
             var type = index.FindLinkType(link.Type);
             var course = new LinkCourse(lanes.Find(link.Id), EndOf(source), EndOf(target), type, LinkRouting.FormOf(type, link.Look), index.Schema.GridSize, tree);
             Assert.Equal((Rounded(course.Start.Position), Rounded(course.End.Position)), (Rounded(link.Route[0]), Rounded(link.Route[^1])));
@@ -249,7 +249,8 @@ public sealed class RandomChangeTests
         {
             var form = LinkRouting.FormOf(index.FindLinkType(link.Type), link.Look);
             Assert.NotEqual(DiagramLineForm.Curved, form);
-            var (route, source, target) = (link.OwnRoute, OpenEndOf(link.Source), OpenEndOf(link.Target));
+            var (start, end) = trees.GroupEndsOf(link);
+            var (route, source, target) = (link.OwnRoute, OpenEndOf(start is null ? link.Source : new DiagramLinkEnd(start)), OpenEndOf(end is null ? link.Target : new DiagramLinkEnd(end)));
             Assert.True(route.Length >= 2);
             CheckEnd(source, target, form, route, route[0]);
             CheckEnd(target, source, form, route, route[^1]);
@@ -301,6 +302,7 @@ public sealed class RandomChangeTests
         [
             $"collapsed {trees.HasCollapsed}",
             .. snapshot.Elements.Keys.Order(StringComparer.Ordinal).Select(x => $"{x} {trees.ParentLinkOf(x)} {String.Join(',', trees.ChildrenOf(x))} {trees.IsHidden(x)} {trees.HolderOf(x)} {trees.HiddenCount(x)}"),
+            .. snapshot.Links.Select(x => $"{x.Id} {trees.GroupEndsOf(x)}"),
             .. snapshot.Links.Select(x => $"{x.Id} {lanes.Find(x.Id)} {String.Join(',', lanes.SetOf(x.Id))}"),
             .. obstacles.Select(static x => x.ToString()).Order(StringComparer.Ordinal)
         ];

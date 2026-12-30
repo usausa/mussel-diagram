@@ -12,6 +12,8 @@ internal sealed class TreeIndex
 
     private readonly Dictionary<string, string> holders = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, (string? Source, string? Target)> groupEnds = new(StringComparer.Ordinal);
+
     private readonly Dictionary<string, int> counts = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> conflicts = new(StringComparer.Ordinal);
@@ -39,7 +41,7 @@ internal sealed class TreeIndex
     public static TreeIndex Create(SchemaIndex index, IEnumerable<DiagramLink> links, IEnumerable<DiagramBox> boxes, Func<string, DiagramElement?> find, Func<string, IEnumerable<string>> groupChildren)
     {
         var trees = new TreeIndex(index);
-        if (!index.CanHide)
+        if (!index.NeedsTrees)
         {
             return trees;
         }
@@ -62,6 +64,7 @@ internal sealed class TreeIndex
         }
 
         trees.HideLinks(all);
+        trees.FindGroupEnds(all, find);
         return trees;
     }
 
@@ -84,7 +87,16 @@ internal sealed class TreeIndex
     public (string? Source, string? Target) HoldersOf(DiagramLink link) =>
         (holders.Count == 0) || hidden.Contains(link.Id) ? (null, null) : (HolderOf(link.Source.ElementId), HolderOf(link.Target.ElementId));
 
+    public (string? Source, string? Target) GroupEndsOf(DiagramLink link) => groupEnds.GetValueOrDefault(link.Id);
+
     public (DiagramLinkEnd Source, DiagramLinkEnd Target) ShownEnds(DiagramLink link)
+    {
+        var (source, target) = GroupEndsOf(link);
+        var (from, to) = VisibleEnds(link);
+        return (source is null ? from : new DiagramLinkEnd(source), target is null ? to : new DiagramLinkEnd(target));
+    }
+
+    public (DiagramLinkEnd Source, DiagramLinkEnd Target) VisibleEnds(DiagramLink link)
     {
         var (source, target) = HoldersOf(link);
         return (source is null ? link.Source : new DiagramLinkEnd(source), target is null ? link.Target : new DiagramLinkEnd(target));
@@ -161,9 +173,10 @@ internal sealed class TreeIndex
         bool Appears(string id) => IsInClosedBranch(id) != former.IsInClosedBranch(id);
     }
 
-    public bool SameHidden(TreeIndex other) =>
-        hidden.SetEquals(other.hidden) && (holders.Count == other.holders.Count) &&
-        holders.All(x => String.Equals(other.HolderOf(x.Key), x.Value, StringComparison.Ordinal));
+    public bool SameShown(TreeIndex other) =>
+        hidden.SetEquals(other.hidden) && (holders.Count == other.holders.Count) && (groupEnds.Count == other.groupEnds.Count) &&
+        holders.All(x => String.Equals(other.HolderOf(x.Key), x.Value, StringComparison.Ordinal)) &&
+        groupEnds.All(x => other.groupEnds.TryGetValue(x.Key, out var ends) && (ends == x.Value));
 
     public bool SameConflicts(TreeIndex other) => conflicts.SetEquals(other.conflicts);
 
@@ -268,6 +281,22 @@ internal sealed class TreeIndex
                 ((holders.ContainsKey(source) || holders.ContainsKey(target)) && String.Equals(HolderOf(source) ?? source, HolderOf(target) ?? target, StringComparison.Ordinal)))
             {
                 hidden.Add(link.Id);
+            }
+        }
+    }
+
+    private void FindGroupEnds(IEnumerable<DiagramLink> links, Func<string, DiagramElement?> find)
+    {
+        if (!Schema.HasGroupEnds)
+        {
+            return;
+        }
+
+        foreach (var link in links)
+        {
+            if ((Schema.FindLinkType(link.Type) is { EndsAtGroup: true }) && (GroupEnds.Of(link, find) is var ends) && (ends != default))
+            {
+                groupEnds[link.Id] = ends;
             }
         }
     }

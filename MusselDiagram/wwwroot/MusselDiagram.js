@@ -551,6 +551,7 @@ const SELECTION_PADDING = 4;
 const HANDLE_SIZE = 8;
 const PORT_RADIUS = 4;
 const MARKER_LENGTH = 10;
+const ANGLES = [[1, 0], [0, 1], [1, 1], [1, -1]];
 const CORNER_INSET = MARKER_LENGTH / 2;
 const OUTLINE_SLACK = 0.001;
 const LANE_SPACING = 10;
@@ -814,6 +815,29 @@ function shownSource(link) {
 
 function shownTarget(link) {
     return link.targetBand ?? link.target;
+}
+
+function drawnSource(link) {
+    return link.sourceGroup ?? shownSource(link);
+}
+
+function drawnTarget(link) {
+    return link.targetGroup ?? shownTarget(link);
+}
+
+function outermostGroup(table, id, holdsOther) {
+    const above = table.ancestors(id);
+    const count = above.findIndex(holdsOther);
+    const groups = count < 0 ? above : above.slice(0, count);
+    return (groups.length === 0) || ((groups.length === 1) && table.boxes.get(id)?.attachment) ? undefined : groups[groups.length - 1];
+}
+
+export function groupEnds(table, source, target) {
+    const outermost = (id, other) => {
+        const holders = new Set([other, ...table.ancestors(other)]);
+        return outermostGroup(table, id, (group) => holders.has(group));
+    };
+    return { sourceGroup: outermost(source, target), targetGroup: outermost(target, source) };
 }
 
 function framedBy(overlay) {
@@ -1401,9 +1425,46 @@ function bendBetween(start, startOut, end, endOut, axis, grid) {
     return (middle - start[axis]) * (end[axis] - middle) > 0 ? middle : (start[axis] + end[axis]) / 2;
 }
 
-function orthogonalLine(start, end, stub, grid) {
-    const startOut = stepOut(start, start.side, stub);
-    const endOut = stepOut(end, end.side, stub);
+function gridUp(value, grid) {
+    return grid > 0 ? Math.ceil(value / grid) * grid : value;
+}
+
+function gridDown(value, grid) {
+    return grid > 0 ? Math.floor(value / grid) * grid : value;
+}
+
+function further(point, side, grid) {
+    const axis = isHorizontal(side) ? 'x' : 'y';
+    return { ...point, [axis]: ((side === 'right') || (side === 'bottom') ? gridUp : gridDown)(point[axis], grid) };
+}
+
+function turnsBack(start, end) {
+    return (OPPOSITE_SIDES[start.side] === end.side) && (ahead(start.side, start, end) < 0);
+}
+
+function outsOf(start, end, stub, spread, grid) {
+    const startOut = stepOut(start, start.side, stub + spread);
+    const endOut = stepOut(end, end.side, stub + spread);
+    if (!(grid > 0)) {
+        return [startOut, endOut];
+    }
+    const [startFar, endFar] = [start, end].map((anchor) => stepOut(further(stepOut(anchor, anchor.side, stub), anchor.side, grid), anchor.side, spread));
+    const isShort = OPPOSITE_SIDES[start.side] === end.side ? (ahead(start.side, start, end) > 0) && (ahead(start.side, startFar, endFar) < 0) : start.side !== end.side;
+    return isShort ? [startOut, endOut] : [startFar, endFar];
+}
+
+function aroundLine(start, end, source, target, stub, spread, grid) {
+    const [startOut, endOut] = outsOf(start, end, stub, spread, grid);
+    const horizontal = isHorizontal(start.side);
+    const [axis, across, size] = horizontal ? ['x', 'y', 'h'] : ['y', 'x', 'w'];
+    const [from, to] = [start.zone ? withZone(source, start.zone) : source, end.zone ? withZone(target, end.zone) : target].map((box) => [box[across], box[across] + box[size]]);
+    const [low, high] = from[1] <= to[0] ? [from[1], to[0]] : [to[1], from[0]];
+    const at = high - low >= stub + (spread * 2) ? gridMiddle(low, high, grid) : gridUp(Math.max(from[1], to[1]) + stub, grid) + spread;
+    return simplify([{ x: start.x, y: start.y }, startOut, { [axis]: startOut[axis], [across]: at }, { [axis]: endOut[axis], [across]: at }, endOut, { x: end.x, y: end.y }]);
+}
+
+function orthogonalLine(start, end, stub, spread, grid) {
+    const [startOut, endOut] = outsOf(start, end, stub, spread, grid);
     const points = [{ x: start.x, y: start.y }, startOut];
     if (isHorizontal(start.side) && isHorizontal(end.side)) {
         const bend = bendBetween(start, startOut, end, endOut, 'x', grid);
@@ -1421,7 +1482,7 @@ function orthogonalLine(start, end, stub, grid) {
 }
 
 function orthogonalRoute(start, end, stub, grid = 0) {
-    return extendRoute(orthogonalLine(start, end, stub, grid), start, end);
+    return extendRoute(orthogonalLine(start, end, stub, 0, grid), start, end);
 }
 
 function extendRoute(route, start, end) {
@@ -1515,7 +1576,7 @@ function resolveLane(lane, source, target) {
 }
 
 class LaneShift {
-    constructor(lane, source, target, form, stub, grid, flow) {
+    constructor(lane, source, target, form, stub, grid, flow, returns = false) {
         const { ends, index, reversed } = lane;
         const joinOf = ({ port }) => (port ? (sharesPorts(ends, index) ? 'branch' : 'fixed') : 'slide');
         const [fromJoin, toJoin] = (reversed ? [target, source] : [source, target]).map(joinOf);
@@ -1525,7 +1586,7 @@ class LaneShift {
         if (reversed) {
             [source, target, start, end] = [target, source, end, start];
         }
-        Object.assign(this, { lane, source, target, form, stub, grid, fromJoin, toJoin, spacing: 0, spread: 0, offset: 0, bend: null });
+        Object.assign(this, { lane, source, target, form, stub, grid, returns, fromJoin, toJoin, spacing: 0, spread: 0, offset: 0, bend: null });
         const plain = ends.findIndex((x) => !hasPort(x));
         const whole = (form === 'orthogonal') && isHalf(ends[index]) && !areLevel(start, end) && (plain >= 0)
             ? new LaneShift({ ...lane, index: plain, reversed: false }, { box: source.box }, { box: target.box }, form, stub, grid, null)
@@ -1543,7 +1604,7 @@ class LaneShift {
         const { source, target, start, end } = this;
         const { ends, index } = this.lane;
         const horizontal = isHorizontal(start.side);
-        const straight = (this.form !== 'orthogonal') || (orthogonalLine(this.from, this.to, this.stub, this.grid).length === 2);
+        const straight = (this.form !== 'orthogonal') || (this.line(0).length === 2);
         const turns = !straight && (start.side !== end.side);
         const startSide = turn(start.side, -1);
         const endSide = turn(end.side, 1);
@@ -1658,15 +1719,20 @@ class LaneShift {
         this.bend = bends ? { x: normal.x * this.offset, y: normal.y * this.offset } : null;
     }
 
+    line(spread) {
+        const { from, to, source, target, stub, grid } = this;
+        return this.returns ? aroundLine(from, to, source.box, target.box, stub, spread, grid) : orthogonalLine(from, to, stub, spread, grid);
+    }
+
     route() {
         const points = this.points();
         return this.lane.reversed ? points.reverse() : points;
     }
 
     points() {
-        const { first, last, stub, grid, bend } = this;
+        const { first, last, stub, bend } = this;
         if (this.form === 'orthogonal') {
-            return extendRoute(this.displace(orthogonalLine(this.from, this.to, stub + this.spread, grid)), first, last);
+            return extendRoute(this.displace(this.line(this.spread)), first, last);
         }
         const start = positionOf(first);
         const end = positionOf(last);
@@ -1810,7 +1876,7 @@ export function nextLoop(links, box, port) {
 }
 
 function shownPorts(link, source, target) {
-    return [link.sourceBand ? undefined : findPort(source, link.sourcePort), link.targetBand ? undefined : findPort(target, link.targetPort)];
+    return [link.sourceBand || link.sourceGroup ? undefined : findPort(source, link.sourcePort), link.targetBand || link.targetGroup ? undefined : findPort(target, link.targetPort)];
 }
 
 export function routeLink(link, source, target, grid = 0, flow = null) {
@@ -1820,11 +1886,14 @@ export function routeLink(link, source, target, grid = 0, flow = null) {
     if (link.loop) {
         return loopRoute(link.loop, source, sourcePort, targetPort, form, stub);
     }
+    const plain = form === 'curved' ? outlineAnchors(source, sourcePort, target, targetPort, form, grid, flow) : null;
+    const returns = (plain !== null) && turnsBack(plain.start, plain.end);
+    const drawn = returns ? 'orthogonal' : form;
     if (link.lane) {
-        return new LaneShift(resolveLane(link.lane, source, target), { box: source, port: sourcePort }, { box: target, port: targetPort }, form, stub, grid, flow).route();
+        return new LaneShift(resolveLane(link.lane, source, target), { box: source, port: sourcePort }, { box: target, port: targetPort }, drawn, stub, grid, flow, returns).route();
     }
-    const { start, end } = linkAnchors(source, sourcePort, target, targetPort, form, grid, flow);
-    return routeBetween(start, end, form, stub, grid);
+    const { start, end } = linkAnchors(source, sourcePort, target, targetPort, drawn, grid, flow);
+    return returns ? extendRoute(aroundLine(start, end, source, target, stub, 0, grid), start, end) : routeBetween(start, end, drawn, stub, grid);
 }
 
 export function fitRoute(points, source, target, form) {
@@ -2153,6 +2222,29 @@ export function besideBend(points, index, added, source, target) {
     const last = points.length - 1;
     const pointAt = (i) => (i === 0 ? referenceOf(source.box, source.port) : (i === last ? referenceOf(target.box, target.port) : points[i]));
     return [pointAt(added ? index : index - 1), pointAt(index + 1)];
+}
+
+export function angledBend(beside, at, tolerance, place) {
+    const lines = beside.flatMap((from) => ANGLES.map(([dx, dy]) => ({ from, dx, dy })));
+    const corners = lines.flatMap((line, i) => lines.slice(i + 1).map((other) => {
+        const cross = (line.dx * other.dy) - (line.dy * other.dx);
+        const t = (((other.from.x - line.from.x) * other.dy) - ((other.from.y - line.from.y) * other.dx)) / cross;
+        return line.from === other.from ? null : { x: line.from.x + (line.dx * t), y: line.from.y + (line.dy * t) };
+    })).filter((point) => point && (distanceBetween(point, at) <= tolerance));
+    const nearest = (points) => points.reduce((best, point) => (distanceBetween(point, at) < distanceBetween(best, at) ? point : best));
+    if (corners.length > 0) {
+        return roundPoint(nearest(corners));
+    }
+    const near = nearest(lines.map(({ from, dx, dy }) => {
+        const t = (((at.x - from.x) * dx) + ((at.y - from.y) * dy)) / ((dx * dx) + (dy * dy));
+        return { x: from.x + (dx * t), y: from.y + (dy * t), from, dx, dy };
+    }));
+    const t = near.dx === 0 ? place(near.y) - near.from.y : (place(near.x) - near.from.x) / near.dx;
+    return roundPoint({ x: near.from.x + (near.dx * t), y: near.from.y + (near.dy * t) });
+}
+
+function roundPoint(point) {
+    return { x: roundPlace(point.x), y: roundPlace(point.y) };
 }
 
 function snapValue(values, value, tolerance) {
@@ -2877,6 +2969,42 @@ export function checkConnection(table, schema, sourceEnd, targetEnd, linkTypeNam
     return null;
 }
 
+export function nearestPorts(table, schema, link, source, target) {
+    const [formerSource, formerTarget] = [table.boxes.get(link.source), table.boxes.get(link.target)];
+    const near = (x, y) => Math.abs(x - y) <= 1e-6;
+    const sameSize = (before, after) => near(before.w, after.w) && near(before.h, after.h);
+    if ((source.id !== link.source) || (target.id !== link.target) || (source.id === target.id) || (near(target.x - source.x, formerTarget.x - formerSource.x) &&
+        near(target.y - source.y, formerTarget.y - formerSource.y) && sameSize(formerSource, source) && sameSize(formerTarget, target))) {
+        return null;
+    }
+    const portsOf = (box, id) => {
+        const port = findPort(box, id);
+        return (port?.group ?? null) === null ? [port] : box.ports.filter((x) => x.group === port.group);
+    };
+    const distance = (start, end) => {
+        const [from, to] = [referenceOf(source, start), referenceOf(target, end)];
+        return Math.sqrt(((to.x - from.x) * (to.x - from.x)) + ((to.y - from.y) * (to.y - from.y)));
+    };
+    const pairs = portsOf(source, link.sourcePort).flatMap((start) => portsOf(target, link.targetPort).map((end) => ({ start, end, length: distance(start, end) })));
+    const current = distance(findPort(source, link.sourcePort), findPort(target, link.targetPort));
+    while (true) {
+        let best = null;
+        for (const pair of pairs) {
+            if (!pair.refused && (pair.length < (best?.length ?? current) - 1e-6)) {
+                best = pair;
+            }
+        }
+        if (!best) {
+            return null;
+        }
+        const [sourcePort, targetPort] = [best.start?.id ?? null, best.end?.id ?? null];
+        if (!checkConnection(table, schema, { element: link.source, port: sourcePort }, { element: link.target, port: targetPort }, link.type, link.id)) {
+            return { sourcePort, targetPort };
+        }
+        best.refused = true;
+    }
+}
+
 export function linkBetween(table, from, end, linkType) {
     if (findPort(table.boxes.get(from.element), from.port)?.direction !== 'in') {
         return { source: from, target: end, linkType };
@@ -2989,7 +3117,7 @@ export class DiagramTable {
             }
         }
         for (const link of this.links.values()) {
-            for (const id of new Set([link.source, link.target, shownSource(link), shownTarget(link)])) {
+            for (const id of new Set([link.source, link.target, shownSource(link), shownTarget(link), drawnSource(link), drawnTarget(link)])) {
                 pushTo(this.linksByBox, id, link);
             }
         }
@@ -6315,9 +6443,9 @@ export class DiagramController {
     }
 
     endHandles(link) {
-        const source = this.table.boxes.get(shownSource(link));
-        const target = this.table.boxes.get(shownTarget(link));
-        if (!source || !target || (!link.sourceBand && !source.connectable) || (!link.targetBand && !target.connectable)) {
+        const source = this.table.boxes.get(drawnSource(link));
+        const target = this.table.boxes.get(drawnTarget(link));
+        if (!source || !target || (!link.sourceBand && !this.table.boxes.get(link.source)?.connectable) || (!link.targetBand && !this.table.boxes.get(link.target)?.connectable)) {
             return [];
         }
         const points = link.route ? pointsFrom(link.route) : this.automaticRoute(link, source, target);
@@ -6338,14 +6466,15 @@ export class DiagramController {
         if ((this.selection.size !== 1) || !link?.movable || !this.options.moveEnabled || (link.form === 'curved') || link.sourceBand || link.targetBand) {
             return null;
         }
-        const [source, target] = [this.table.boxes.get(link.source), this.table.boxes.get(link.target)];
+        const [source, target] = [this.table.boxes.get(drawnSource(link)), this.table.boxes.get(drawnTarget(link))];
+        const [sourcePort, targetPort] = shownPorts(link, source, target);
         const element = this.marked.get(id);
         if (!source || !target || source.folded || target.folded || !element?.isConnected) {
             return null;
         }
         const points = link.route ? pointsFrom(link.route) : cornersOf(element.querySelector(':scope > .mussel-diagram-link-hit')?.getAttribute('d'));
         return (points.length >= 2) && (points.length <= ROUTE_LIMIT)
-            ? { link, points, element, source: { box: source, port: findPort(source, link.sourcePort), former: source }, target: { box: target, port: findPort(target, link.targetPort), former: target } }
+            ? { link, points, element, source: { box: source, port: sourcePort, former: source }, target: { box: target, port: targetPort, former: target } }
             : null;
     }
 
@@ -7047,7 +7176,7 @@ export class DiagramController {
     }
 
     treeFlow(link) {
-        return link.tree && (this.table.treeParent(link.target)?.id === link.id) ? this.arrangedFlow(link.target) : null;
+        return link.tree && !link.sourceGroup && !link.targetGroup && (this.table.treeParent(link.target)?.id === link.id) ? this.arrangedFlow(link.target) : null;
     }
 
     treeTargetAt(drag) {
@@ -7315,7 +7444,7 @@ export class DiagramController {
             }
         }
         for (const link of drag.links) {
-            this.drawLink(link, this.movedBox(drag, shownSource(link)), this.movedBox(drag, shownTarget(link)), drag.paths.get(link.id), drag.written, drag.saved);
+            this.drawLink(link, this.movedBox(drag, drawnSource(link)), this.movedBox(drag, drawnTarget(link)), drag.paths.get(link.id), drag.written, drag.saved);
         }
     }
 
@@ -7323,7 +7452,9 @@ export class DiagramController {
         if (!source || !target || !paths) {
             return;
         }
-        const link = this.table.links.get(drawn.id) ?? drawn;
+        const own = this.table.links.get(drawn.id) ?? drawn;
+        const ports = own.switches ? nearestPorts(this.table, this.schema, own, source, target) : null;
+        const link = ports ? { ...own, ...ports, lane: null } : own;
         this.drawRoute(link, this.carried(link, source, target) ?? this.automaticRoute(link, source, target), paths, written, saved);
     }
 
@@ -7334,7 +7465,7 @@ export class DiagramController {
     carried(link, source, target, [sourcePort, targetPort] = shownPorts(link, source, target)) {
         const formerOf = (box, id) => (box.id === id ? this.table.boxes.get(id) : null);
         return link.route
-            ? fitRoute(pointsFrom(link.route), { box: source, port: sourcePort, former: formerOf(source, shownSource(link)) }, { box: target, port: targetPort, former: formerOf(target, shownTarget(link)) }, link.form)
+            ? fitRoute(pointsFrom(link.route), { box: source, port: sourcePort, former: formerOf(source, drawnSource(link)) }, { box: target, port: targetPort, former: formerOf(target, drawnTarget(link)) }, link.form)
             : null;
     }
 
@@ -7342,7 +7473,7 @@ export class DiagramController {
         const previous = new Map();
         for (const { id } of links) {
             const link = this.table.links.get(id);
-            const [source, target] = link?.route ? [boxOf(shownSource(link)), boxOf(shownTarget(link))] : [];
+            const [source, target] = link?.route ? [boxOf(drawnSource(link)), boxOf(drawnTarget(link))] : [];
             if (source && target) {
                 const points = this.carried(link, source, target);
                 previous.set(id, link);
@@ -7717,7 +7848,7 @@ export class DiagramController {
         drag.placed = placed;
         const boxOf = (id) => placed.get(id) ?? this.table.boxes.get(id);
         for (const link of drag.links) {
-            this.drawLink(link, boxOf(shownSource(link)), boxOf(shownTarget(link)), drag.paths.get(link.id), drag.written, drag.saved);
+            this.drawLink(link, boxOf(drawnSource(link)), boxOf(drawnTarget(link)), drag.paths.get(link.id), drag.written, drag.saved);
         }
         this.drawGuides(drag, drag.rect);
         this.layers.preview.replaceChildren(svg('rect', { class: 'mussel-diagram-resize-frame', x: drag.rect.x, y: drag.rect.y, width: drag.rect.w, height: drag.rect.h }));
@@ -7864,17 +7995,22 @@ export class DiagramController {
     }
 
     snapBend(drag, at) {
-        if (drag.alt) {
-            return { x: roundPlace(at.x), y: roundPlace(at.y) };
-        }
         const beside = besideBend(drag.points, drag.index, drag.part === 'add', drag.source, drag.target);
-        const snapped = { x: this.snapPlace(beside.map((point) => point.x), at.x), y: this.snapPlace(beside.map((point) => point.y), at.y) };
+        const tolerance = this.options.snapTolerance / this.view.zoom;
+        if (drag.alt) {
+            return drag.shift ? angledBend(beside, at, tolerance, (value) => value) : roundPoint(at);
+        }
+        const snapped = drag.shift ? angledBend(beside, at, tolerance, (value) => this.gridPlace(value)) : { x: this.snapPlace(beside.map((point) => point.x), at.x), y: this.snapPlace(beside.map((point) => point.y), at.y) };
         return [at, snapped].some((point) => distanceBetween(nearestAlong(beside, point.x, point.y), point) <= ROUTE_TOLERANCE / this.view.zoom) ? null : snapped;
     }
 
     snapPlace(values, value) {
         const near = this.options.snapToElements ? snapValue(values, value, this.options.snapTolerance / this.view.zoom) : null;
-        return near ?? (this.options.snapToGrid ? gridSnap(value, this.options.gridSize) : roundPlace(value));
+        return near ?? this.gridPlace(value);
+    }
+
+    gridPlace(value) {
+        return this.options.snapToGrid ? gridSnap(value, this.options.gridSize) : roundPlace(value);
     }
 
     finishRoute(drag) {
@@ -7912,7 +8048,7 @@ export class DiagramController {
             const now = this.table.boxes.get(box.id);
             return !now || (now.x !== box.x) || (now.y !== box.y) || (now.w !== box.w) || (now.h !== box.h);
         };
-        return !current || ['source', 'sourcePort', 'target', 'targetPort', 'form'].some((name) => (current[name] ?? null) !== (link[name] ?? null)) ||
+        return !current || ['source', 'sourcePort', 'sourceGroup', 'target', 'targetPort', 'targetGroup', 'form'].some((name) => (current[name] ?? null) !== (link[name] ?? null)) ||
             !sameRoute(pointsFrom(current.route), pointsFrom(link.route)) || isMoved(source) || isMoved(target);
     }
 
@@ -8364,6 +8500,9 @@ export class DiagramController {
         const route = reconnect ? drag.link : (this.schema.linkTypes.get(link.linkType) ?? DEFAULT_LINK_TYPE);
         const reversed = reconnect ? (drag.side === 'source') : (link.target === drag.from);
         const ends = [[fromBox, fromEnd.band ? undefined : findPort(fromBox, fromEnd.port)], target ? [target.box, target.port] : [{ x: point.x, y: point.y, w: 0, h: 0 }, null]];
+        if (this.schema.linkTypes.get(link?.linkType ?? drag.linkType)?.endsAtGroup) {
+            this.moveToGroups(ends, fromEnd.element, target?.box.id, point);
+        }
         const [source, sink] = reversed ? ends.reverse() : ends;
         drag.carried = reconnect ? this.carried(drag.link, source[0], sink[0], [source[1], sink[1]]) : null;
         const points = drag.carried ?? this.connectPoints(route, source, sink, target ? null : point, drag.link?.id);
@@ -8372,16 +8511,28 @@ export class DiagramController {
         this.layers.preview.replaceChildren(drag.preview);
     }
 
+    moveToGroups(ends, from, to, point) {
+        const { sourceGroup, targetGroup } = to
+            ? groupEnds(this.table, from, to)
+            : { sourceGroup: outermostGroup(this.table, from, (group) => contains(this.table.boxes.get(group), point)) };
+        for (const [i, group] of [sourceGroup, targetGroup].entries()) {
+            if (group) {
+                ends[i] = [this.table.boxes.get(group), undefined];
+            }
+        }
+    }
+
     connectPoints(route, [source, sourcePort], [sink, sinkPort], point, linkId) {
         if ((source.id === sink.id) && !(sourcePort && sinkPort)) {
             const loop = nextLoop([...this.table.links.values()].filter((x) => x.id !== linkId), source, sourcePort ?? sinkPort);
             return loopRoute(loop, source, sourcePort, sinkPort, route.form, route.stub);
         }
-        const { start, end } = linkAnchors(source, sourcePort, sink, sinkPort, route.form, this.options.gridSize, null);
-        if (point) {
-            const [fixed, free] = source.id ? [start, end] : [end, start];
-            free.side = isHorizontal(fixed.side) ? (point.x >= fixed.x ? 'left' : 'right') : (point.y >= fixed.y ? 'top' : 'bottom');
+        if (!point) {
+            return routeLink({ form: route.form, stub: route.stub, sourcePort: sourcePort?.id, targetPort: sinkPort?.id }, source, sink, this.options.gridSize);
         }
+        const { start, end } = linkAnchors(source, sourcePort, sink, sinkPort, route.form, this.options.gridSize, null);
+        const [fixed, free] = source.id ? [start, end] : [end, start];
+        free.side = isHorizontal(fixed.side) ? (point.x >= fixed.x ? 'left' : 'right') : (point.y >= fixed.y ? 'top' : 'bottom');
         return routeBetween(start, end, route.form, route.stub, this.options.gridSize);
     }
 
@@ -8421,7 +8572,10 @@ export class DiagramController {
         }
         const link = drag.link;
         const moved = drag.side === 'source' ? { source: end.element, sourcePort: end.port } : { target: end.element, targetPort: end.port };
-        const previousLinks = applyEntry(this.table.links, link.id, { ...moved, lane: null, loop: null, route: drag.carried && flatten(drag.carried) });
+        const groups = link.sourceGroup || link.targetGroup || this.schema.linkTypes.get(link.type)?.endsAtGroup
+            ? groupEnds(this.table, moved.source ?? link.source, moved.target ?? link.target)
+            : {};
+        const previousLinks = applyEntry(this.table.links, link.id, { ...moved, ...groups, lane: null, loop: null, route: drag.carried && flatten(drag.carried) });
         if (previousLinks === null) {
             for (const overlay of overlays) {
                 overlay.remove();
@@ -8471,7 +8625,7 @@ export class DiagramController {
                 continue;
             }
             const bounds = elements.get(link.id)?.querySelector('.mussel-diagram-link-hit')?.getBBox?.();
-            const ends = [this.table.boxes.get(shownSource(link)), this.table.boxes.get(shownTarget(link))];
+            const ends = [this.table.boxes.get(drawnSource(link)), this.table.boxes.get(drawnTarget(link))];
             if (bounds ? inside({ x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height }) : ends.every((box) => box && inside(box))) {
                 next.add(link.id);
             }

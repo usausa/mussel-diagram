@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { routeLink, fitRoute, segmentsOfRoute, moveSegment, moveBend, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, resizeEdges, limitResize, aspectAxis, aspectResize, linePoints, pointAlong, previewBox, previewRadius, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
+import { nearestPorts, routeLink, fitRoute, segmentsOfRoute, moveSegment, moveBend, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, resizeEdges, limitResize, aspectAxis, aspectResize, linePoints, pointAlong, previewBox, previewRadius, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const table = new DiagramTable(data.table);
@@ -76,7 +76,7 @@ if (data.drawn) {
     const drawnTable = new DiagramTable(data.drawn.table);
     for (const item of data.drawn.links) {
         const link = drawnTable.links.get(item.id);
-        const actual = toPath(routeLink(link, drawnTable.boxes.get(link.sourceBand ?? link.source), drawnTable.boxes.get(link.targetBand ?? link.target)), link.form);
+        const actual = toPath(routeLink(link, drawnTable.boxes.get(link.sourceGroup ?? link.sourceBand ?? link.source), drawnTable.boxes.get(link.targetGroup ?? link.targetBand ?? link.target)), link.form);
         if (actual !== item.expected) {
             mismatches.push({ kind: 'drawn', item, link, actual });
         }
@@ -114,6 +114,19 @@ if (data.selects) {
         const actual = readingOrder(item.items);
         if (JSON.stringify(actual) !== JSON.stringify(item.expected)) {
             mismatches.push({ kind: 'reading', item, actual });
+        }
+    }
+}
+if (data.switches) {
+    const switchSchema = { types: new Map(data.switches.schema.types.map((type) => [type.name, type])), linkTypes: new Map(data.switches.schema.linkTypes.map((type) => [type.name, type])) };
+    for (const item of data.switches.cases) {
+        const switchTable = new DiagramTable(item.table);
+        const link = switchTable.links.get('ab');
+        const boxOf = (id) => ({ ...switchTable.boxes.get(id), ...item.moved[id] });
+        const ports = link.switches ? nearestPorts(switchTable, switchSchema, link, boxOf(link.source), boxOf(link.target)) : null;
+        const actual = `${ports ? ports.sourcePort : link.sourcePort ?? null} ${ports ? ports.targetPort : link.targetPort ?? null}`;
+        if (actual !== item.expected) {
+            mismatches.push({ kind: 'switch', item, actual });
         }
     }
 }

@@ -1,6 +1,6 @@
 namespace MusselDiagram.Internal;
 
-internal sealed record MarkerDefinition(string Id, DiagramMarker Kind, string? Color);
+internal sealed record MarkerDefinition(string Id, DiagramMarker Kind, string? Color, double Size);
 
 internal sealed record IconEntry(string Id, string Reference, DiagramIconSet Set, DiagramIcon Icon);
 
@@ -10,7 +10,7 @@ internal sealed class RenderContext
 
     private readonly Dictionary<string, IconEntry> iconsById = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<(DiagramMarker Kind, string? Color), string> markerIds = [];
+    private readonly Dictionary<(DiagramMarker Kind, string? Color, double Size), string> markerIds = [];
 
     private readonly List<MarkerDefinition> markers = [];
 
@@ -38,13 +38,11 @@ internal sealed class RenderContext
         }
 
         var defaultId = $"mussel-diagram-{viewId}-m";
-        markerIds[(DiagramMarker.Arrow, null)] = defaultId;
-        markers.Add(new MarkerDefinition(defaultId, DiagramMarker.Arrow, null));
+        markerIds[(DiagramMarker.Arrow, null, LinkRouting.MarkerLength)] = defaultId;
+        markers.Add(new MarkerDefinition(defaultId, DiagramMarker.Arrow, null, LinkRouting.MarkerLength));
         foreach (var type in index.Schema.LinkTypes)
         {
-            var color = index.LookOf(type).Stroke;
-            ResolveMarker(type.SourceMarker, color);
-            ResolveMarker(type.TargetMarker, color);
+            ResolveMarkers(type, null);
         }
     }
 
@@ -62,28 +60,30 @@ internal sealed class RenderContext
 
     public IconEntry? FindIconById(string id) => iconsById.GetValueOrDefault(id);
 
-    public string? ResolveMarker(DiagramMarker kind, string? color)
+    public (string? Source, string? Target) ResolveMarkers(DiagramLink link) => ResolveMarkers(Index.FindLinkType(link.Type), link.Look);
+
+    public (string? Source, string? Target) ResolveMarkers(DiagramLinkType? type, DiagramLinkLook? look)
     {
-        if (kind == DiagramMarker.None)
+        var color = look?.Stroke ?? (type is null ? null : Index.LookOf(type).Stroke);
+        var size = LinkRouting.MarkerSizeOf(type, look);
+        return (ResolveMarker(LinkRouting.SourceMarkerOf(type, look), color, size), ResolveMarker(LinkRouting.TargetMarkerOf(type, look), color, size));
+    }
+
+    private string? ResolveMarker(DiagramMarker kind, string? color, double size)
+    {
+        if ((kind == DiagramMarker.None) || (size <= 0))
         {
             return null;
         }
 
-        if (markerIds.TryGetValue((kind, color), out var id))
+        if (markerIds.TryGetValue((kind, color, size), out var id))
         {
             return id;
         }
 
         id = $"mussel-diagram-{viewId}-m{markers.Count}";
-        markerIds[(kind, color)] = id;
-        markers.Add(new MarkerDefinition(id, kind, color));
+        markerIds[(kind, color, size)] = id;
+        markers.Add(new MarkerDefinition(id, kind, color, size));
         return id;
-    }
-
-    public (string? Source, string? Target) ResolveMarkers(DiagramLink link)
-    {
-        var type = Index.FindLinkType(link.Type);
-        var color = link.Look?.Stroke ?? (type is null ? null : Index.LookOf(type).Stroke);
-        return (ResolveMarker(LinkRouting.SourceMarkerOf(type, link.Look), color), ResolveMarker(LinkRouting.TargetMarkerOf(type, link.Look), color));
     }
 }

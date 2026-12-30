@@ -31,7 +31,7 @@ internal static class LinkedSelection
                 continue;
             }
 
-            var (source, target) = trees.ShownEnds(link);
+            var (source, target) = trees.VisibleEnds(link);
             if (direction != DiagramLinkDirection.In)
             {
                 Leave(source.ElementId, link);
@@ -83,7 +83,7 @@ internal static class LinkedSelection
             }
 
             reached.Add(link);
-            var (source, target) = trees.ShownEnds(link);
+            var (source, target) = trees.VisibleEnds(link);
             if (direction != DiagramLinkDirection.Out)
             {
                 Enter(source.ElementId);

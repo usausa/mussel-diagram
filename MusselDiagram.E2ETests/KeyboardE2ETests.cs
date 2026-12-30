@@ -312,7 +312,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await page.Keyboard.PressAsync("Tab");
         await ExpectSelectedAsync("star2");
         await page.Keyboard.PressAsync("Tab");
-        await ExpectSelectedAsync("star2-triangle");
+        await ExpectSelectedAsync("diamond-star1");
         await page.Keyboard.PressAsync("Shift+Tab");
         await ExpectSelectedAsync("star2");
         Assert.True(await PreventedAsync());

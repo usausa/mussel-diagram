@@ -632,7 +632,7 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         Assert.InRange(TranslateY(await viewport.GetAttributeAsync("transform")) - TranslateY(shown), -1, 1);
 
         await page.GotoAsync(new Uri(new Uri(page.Url), "/").ToString());
-        await ReloadHiddenAsync(9);
+        await ReloadHiddenAsync(10);
         await ShowAsync();
         await Expect(viewport).ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
 

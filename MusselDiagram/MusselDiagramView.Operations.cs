@@ -605,7 +605,9 @@ public sealed partial class MusselDiagramView
             return Reason(DiagramReasonKind.Permission);
         }
 
-        var isEditable = (LinkRouting.FormOf(Diagram.Index.FindLinkType(link.Type), link.Look) != DiagramLineForm.Curved) && (Snapshot.TreesOf(Diagram.Index).HoldersOf(link) == default) && !IsFolded(link.Source) && !IsFolded(link.Target);
+        var trees = Snapshot.TreesOf(Diagram.Index);
+        var (source, target) = trees.ShownEnds(link);
+        var isEditable = (LinkRouting.FormOf(Diagram.Index.FindLinkType(link.Type), link.Look) != DiagramLineForm.Curved) && (trees.HoldersOf(link) == default) && !IsFolded(source) && !IsFolded(target);
         return isEditable && route.All(SnapshotEditor.IsInRouteRange) ? null : Reason(DiagramReasonKind.Changed);
 
         bool IsFolded(DiagramLinkEnd end) => (Snapshot.Find(end.ElementId) is DiagramBox box) && Diagram.Index.IsFolded(box);

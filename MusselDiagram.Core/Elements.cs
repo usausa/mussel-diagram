@@ -68,6 +68,8 @@ public sealed record DiagramLink : DiagramElement
 
     internal ImmutableArray<DiagramPoint> HandRoute { get; init; }
 
+    internal OpenRoute? OpenRoute { get; init; }
+
     internal ImmutableArray<DiagramPoint> OwnRoute => HandRoute.IsDefault ? Route : HandRoute;
 
     internal bool IsManual => RouteState == DiagramRouteState.Manual;
@@ -109,6 +111,8 @@ public sealed record DiagramLinkLook
     public DiagramMarker? SourceMarker { get; init; }
 
     public DiagramMarker? TargetMarker { get; init; }
+
+    public double? MarkerSize { get; init; }
 
     public DiagramLineForm? Form { get; init; }
 

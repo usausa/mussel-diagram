@@ -76,6 +76,7 @@ internal sealed class SchemaIndex
 
         HasTreeLinks = linkTypes.Values.Any(static x => x.Tree);
         HasJumps = linkTypes.Values.Any(static x => x.Jump != DiagramLineJump.None);
+        HasGroupEnds = linkTypes.Values.Any(static x => x.EndsAtGroup);
         HasCollapsibleGroups = groupTypes.Values.Any(static x => AsCollapsible(x) is not null);
 
         foreach (var type in schema.SharedItemTypes)
@@ -93,7 +94,9 @@ internal sealed class SchemaIndex
 
     public bool HasCollapsibleGroups { get; }
 
-    public bool CanHide => HasTreeLinks || HasCollapsibleGroups;
+    public bool HasGroupEnds { get; }
+
+    public bool NeedsTrees => HasTreeLinks || HasCollapsibleGroups || HasGroupEnds;
 
     public IEnumerable<DiagramBoxType> BoxTypes => nodeTypes.Values.Cast<DiagramBoxType>().Concat(groupTypes.Values);
 

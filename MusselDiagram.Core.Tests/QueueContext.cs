@@ -72,4 +72,19 @@ internal sealed class QueueContext : SynchronizationContext
             item.Callback(item.State);
         }
     }
+
+    public static void RunWith(Action<QueueContext> test)
+    {
+        var previous = SynchronizationContext.Current;
+        var context = new QueueContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            test(context);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
 }

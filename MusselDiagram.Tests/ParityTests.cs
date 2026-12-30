@@ -77,7 +77,8 @@ public sealed class ParityTests
             new DiagramLinkType { Name = "line", Form = DiagramLineForm.Straight, TargetMarker = DiagramMarker.None },
             new DiagramLinkType { Name = "curve", Form = DiagramLineForm.Curved, SourceMarker = DiagramMarker.Circle, StubLength = 30, CornerRadius = 6 },
             new DiagramLinkType { Name = "flow", AllowCycles = false, AllowCrossParent = false, AllowSelf = true, AllowDuplicate = true },
-            new DiagramLinkType { Name = "wide", SourceMarker = DiagramMarker.Arrow, CornerRadius = 1000 }
+            new DiagramLinkType { Name = "wide", SourceMarker = DiagramMarker.Arrow, CornerRadius = 1000 },
+            new DiagramLinkType { Name = "apart", EndsAtGroup = true }
         ],
         DefaultLinkType = "ortho"
     };
@@ -224,6 +225,7 @@ public sealed class ParityTests
             Assert.InRange(ends.Count(static x => x!["rounded"]!.GetValue<bool>()), 50, ends.Count);
             Assert.InRange(ends.Count(static x => x!["straight"]!.GetValue<bool>()), 100, ends.Count);
             Assert.InRange(ends.Count(static x => x!["hidden"]!.GetValue<bool>()), 100, ends.Count);
+            Assert.InRange(ends.Count(static x => x!["back"]!.GetValue<bool>()), 50, ends.Count);
             foreach (var form in new[] { "orthogonal", "straight", "curved" })
             {
                 Assert.InRange(ends.Count(x => (string?)x!["named"] == form), 100, ends.Count);
@@ -345,6 +347,128 @@ public sealed class ParityTests
         }
     }
 
+    [Fact]
+    public void TheScriptKnowsTheTypesWhoseLinksEndAtGroups()
+    {
+        var schema = new DiagramSchema { LinkTypes = [new DiagramLinkType { Name = "line" }, new DiagramLinkType { Name = "apart", EndsAtGroup = true }] };
+
+        var tables = ScriptTables.Schema(new RenderContext(SchemaIndex.For(schema), "ends", true), MusselDiagramOptions.Default);
+
+        Assert.Equal([null, true], tables.LinkTypes.Select(static x => x.EndsAtGroup));
+    }
+
+    [Fact]
+    public void OnlyTheLinksThatCanSwitchTheirPortsAreMarked()
+    {
+        DiagramPortDefinition[] ports = [new() { Id = "left", Side = DiagramSide.Left, SwitchGroup = "side" }, new() { Id = "right", Side = DiagramSide.Right, SwitchGroup = "side" }, new() { Id = "top", Side = DiagramSide.Top }];
+        var diagram = new Diagram(new DiagramSchema { NodeTypes = [new DiagramNodeType { Name = "box", ConnectsAsWhole = true, Ports = [.. ports] }], LinkTypes = [new DiagramLinkType { Name = "line", AllowDuplicate = true }] });
+        diagram.Add(new DiagramNode { Id = "a", Type = "box", Bounds = new DiagramRect(0, 0, 100, 50) });
+        diagram.Add(new DiagramNode { Id = "b", Type = "box", Bounds = new DiagramRect(300, 0, 100, 50) });
+        foreach (var (id, source, target) in new[] { ("source", "right", null), ("target", null, "left"), ("fixed", "top", "top"), ("whole", null, null), ("manual", "right", "left"), ("locked", "right", "left"), ("unknown", "right", "left") })
+        {
+            diagram.Connect(new DiagramLink { Id = id, Type = "line", Source = new DiagramLinkEnd("a", source), Target = new DiagramLinkEnd("b", target), Locked = id == "locked" });
+        }
+
+        var manual = (DiagramLink)diagram.Find("manual")!;
+        diagram.Replace(manual with { Route = [manual.Route[0], new DiagramPoint(200, 25), new DiagramPoint(200, 90), new DiagramPoint(250, 90), new DiagramPoint(250, 25), manual.Route[^1]], RouteState = DiagramRouteState.Manual });
+        diagram.Merge([(DiagramLink)diagram.Find("unknown")! with { Type = "gone" }]);
+        Assert.Equal(DiagramRouteState.Manual, ((DiagramLink)diagram.Find("manual")!).RouteState);
+
+        var table = ScriptTables.Build(1, diagram.Snapshot, diagram.Index);
+
+        Assert.Equal(["source", "target"], table.Links.Where(static x => x.Switches == true).Select(static x => x.Id));
+    }
+
+    [Fact]
+    public async Task TheScriptSwitchesToThePortsTheChangeTakes()
+    {
+        DiagramSide[] sides = [DiagramSide.Left, DiagramSide.Right, DiagramSide.Top, DiagramSide.Bottom];
+        string?[] groups = [null, "side", "side", "side", "other"];
+        var random = new RandomNumbers();
+        var types = Enumerable.Range(0, 12).Select(TypeOf).ToArray();
+        var diagramSchema = new DiagramSchema { NodeTypes = [.. types], LinkTypes = [new DiagramLinkType { Name = "one" }, new DiagramLinkType { Name = "many", AllowDuplicate = true }] };
+        var cases = new JsonArray();
+        var kinds = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 1500; i++)
+        {
+            var diagram = new Diagram(diagramSchema);
+            foreach (var id in new[] { "a", "b", "c" })
+            {
+                diagram.Add(new DiagramNode { Id = id, Type = random.Pick(types).Name, Bounds = new DiagramRect(random.Next(40) * 10, random.Next(40) * 10, 100, 60), Locked = random.Next(20) == 0 });
+            }
+
+            for (var j = 0; j < 4; j++)
+            {
+                diagram.Connect(new DiagramLink { Id = $"other{j}", Type = "one", Source = EndOf(random.Pick(["a", "b"])), Target = EndOf(random.Pick(["b", "c"])) });
+            }
+
+            diagram.Connect(new DiagramLink { Id = "ab", Type = random.Pick(["one", "many"]), Source = EndOf("a"), Target = EndOf(random.Next(20) == 0 ? "a" : "b"), Locked = random.Next(20) == 0 });
+            var before = diagram.Snapshot;
+            var table = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(before.Version, before, diagram.Index)).GetRawText());
+            var moved = random.Pick<string[]>([["a"], ["b"], ["a", "b"]]);
+            var offset = new DiagramPoint((random.Next(80) - 40) * 10, (random.Next(80) - 40) * 10);
+            var others = before.Links.Where(static x => x.Id != "ab").ToArray();
+            diagram.Delete(others.Select(static x => x.Id));
+            foreach (var other in others)
+            {
+                diagram.Connect(other with { Locked = true });
+            }
+
+            diagram.Move(moved, offset);
+            var (from, to) = ((DiagramLink)before.Find("ab")!, (DiagramLink)diagram.Find("ab")!);
+            var kind = (from.Source, from.Target) == (to.Source, to.Target) ? "same" : "switched";
+            kinds[kind] = kinds.GetValueOrDefault(kind) + 1;
+            cases.Add(new JsonObject
+            {
+                ["table"] = table,
+                ["moved"] = new JsonObject(moved.Select(x => KeyValuePair.Create(x, (JsonNode?)new JsonObject { ["x"] = ((DiagramBox)diagram.Find(x)!).Bounds.X, ["y"] = ((DiagramBox)diagram.Find(x)!).Bounds.Y }))),
+                ["expected"] = $"{to.Source.PortId ?? "null"} {to.Target.PortId ?? "null"}"
+            });
+        }
+
+        var schema = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(SchemaIndex.For(diagramSchema), "switches", true), MusselDiagramOptions.Default)).GetRawText());
+        var data = new JsonObject { ["table"] = JsonNode.Parse("""{ "version": 1, "boxes": [], "links": [] }"""), ["schema"] = JsonNode.Parse("""{ "types": [], "linkTypes": [] }"""), ["routes"] = new JsonArray(), ["rules"] = new JsonArray(), ["numbers"] = new JsonArray(), ["switches"] = new JsonObject { ["schema"] = schema, ["cases"] = cases } };
+        var file = Path.Combine(Path.GetTempPath(), $"mussel-diagram-parity-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(file, data.ToJsonString(), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+        try
+        {
+            var (exitCode, log) = await RunNodeAsync(file).ConfigureAwait(true);
+            if (exitCode is null)
+            {
+                Assert.Skip("node was not found, so the parity tests are skipped.");
+                return;
+            }
+
+            Assert.True(exitCode == 0, log);
+            Assert.InRange(kinds["switched"], 200, cases.Count - 200);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+
+        DiagramLinkEnd EndOf(string id) => new(id, random.Pick<string?>([null, "p0", "p1", "p2", "p3", "p4"]));
+
+        DiagramNodeType TypeOf(int number) => new()
+        {
+            Name = $"type{number}",
+            ConnectsAsWhole = true,
+            Permissions = number == 11 ? DiagramPermissions.Move : DiagramPermissions.All,
+            Ports = [.. Enumerable.Range(0, 5).Select(PortOf)]
+        };
+
+        DiagramPortDefinition PortOf(int number) => new()
+        {
+            Id = $"p{number}",
+            Side = random.Pick(sides),
+            Ratio = random.Pick<double?>([null, 0.25, 0.8]),
+            SwitchGroup = random.Pick(groups),
+            MaxLinks = random.Next(3) == 0 ? 1 : null,
+            Direction = random.Pick([DiagramPortDirection.Both, DiagramPortDirection.Both, DiagramPortDirection.In, DiagramPortDirection.Out]),
+            Kind = random.Pick<string?>([null, null, "a", "b"])
+        };
+    }
+
     private static (JsonArray Ends, JsonArray Lanes, JsonArray Handmade) Ends()
     {
         string?[] portIds = [null, null, null, null, "in", "out", "sql", "top", "far"];
@@ -390,7 +514,8 @@ public sealed class ParityTests
             var (start, end) = LinkEnds.Anchors(EndOf(source), EndOf(target), type.Form, grid, tree);
             var bare = LinkEnds.Anchors(EndOf(source) with { Labels = [] }, EndOf(target) with { Labels = [] }, type.Form, grid, tree);
             var square = LinkEnds.Anchors(EndOf(source) with { Labels = [], Radius = 0 }, EndOf(target) with { Labels = [], Radius = 0 }, type.Form, grid, tree);
-            var route = LinkRouting.Simple(start, end, type, type.Form, grid);
+            var course = new LinkCourse(null, EndOf(source), EndOf(target), type, type.Form, grid, tree);
+            var route = course.Simple();
             ends.Add(new JsonObject
             {
                 ["source"] = BoxOf(source.Box),
@@ -402,6 +527,7 @@ public sealed class ParityTests
                 ["rounded"] = bare != square,
                 ["named"] = bare != (start, end) ? ScriptTables.FormName(type.Form) : null,
                 ["hidden"] = (source.Band ?? target.Band) is not null,
+                ["back"] = course.TurnsBack,
                 ["straight"] = (type.Form == DiagramLineForm.Orthogonal) && (route.Length == 2)
             });
         }
@@ -600,7 +726,7 @@ public sealed class ParityTests
 
     private static JsonObject Drawn()
     {
-        string[] types = ["ortho", "line", "curve"];
+        string[] types = ["ortho", "line", "curve", "apart"];
         string[] ids = ["a", "b", "s1", "s2", "shelf", "inside", "tray", "kept"];
         var random = new RandomNumbers();
         var diagram = new Diagram(Schema);
@@ -701,7 +827,7 @@ public sealed class ParityTests
         {
             NodeTypes = [new DiagramNodeType { Name = "topic" }, new DiagramNodeType { Name = "gate", Size = new DiagramSize(40, 40), Attachable = true }],
             GroupTypes = [new DiagramGroupType { Name = "area" }, new DiagramGroupType { Name = "shelf", Collapsible = true }],
-            LinkTypes = [new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "arrow" }]
+            LinkTypes = [new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "arrow" }, new DiagramLinkType { Name = "apart", EndsAtGroup = true }]
         };
         var diagram = new Diagram(schema);
         diagram.Add(new DiagramGroup { Id = "area", Type = "area", Bounds = new DiagramRect(600, 0, 400, 300) });
@@ -709,14 +835,15 @@ public sealed class ParityTests
         var shelf = new DiagramGroup { Id = "shelf", Type = "shelf", Bounds = new DiagramRect(1700, 400, 500, 900) };
         diagram.Add(shelf);
         diagram.Add(new DiagramGroup { Id = "box", Type = "shelf", Bounds = new DiagramRect(1720, 1000, 300, 200), ParentId = "shelf" });
-        foreach (var (id, x, y, parent) in new[] { ("a", 0d, 0d, null), ("b", 200d, 0d, null), ("c", 400d, 30d, null), ("d", 0d, 300d, null), ("e", 0d, 600d, null), ("lock", 200d, 600d, null), ("in1", 640d, 40d, "area"), ("in2", 800d, 40d, "area"), ("in3", 640d, 180d, "area"), ("deep", 850d, 180d, "inner"), ("out", 1100d, 100d, "area"), ("far", 1400d, 500d, null), ("h1", 1720d, 500d, "shelf"), ("h2", 1740d, 1100d, "box"), ("below", 1900d, 900d, null), ("beside", 2400d, 430d, null), ("child", 2400d, 1300d, "area"), ("ring1", 3000d, 2000d, null), ("ring2", 3200d, 2000d, null) })
+        diagram.Add(new DiagramGroup { Id = "wide", Type = "area", Bounds = new DiagramRect(3400, 3000, 1000, 400) });
+        foreach (var (id, x, y, parent) in new[] { ("w1", 4280d, 3100d, "wide"), ("w2", 4300d, 3600d, null), ("a", 0d, 0d, null), ("b", 200d, 0d, null), ("c", 400d, 30d, null), ("d", 0d, 300d, null), ("e", 0d, 600d, null), ("lock", 200d, 600d, null), ("in1", 640d, 40d, "area"), ("in2", 800d, 40d, "area"), ("in3", 640d, 180d, "area"), ("deep", 850d, 180d, "inner"), ("out", 1100d, 100d, "area"), ("far", 1400d, 500d, null), ("h1", 1720d, 500d, "shelf"), ("h2", 1740d, 1100d, "box"), ("below", 1900d, 900d, null), ("beside", 2400d, 430d, null), ("child", 2400d, 1300d, "area"), ("ring1", 3000d, 2000d, null), ("ring2", 3200d, 2000d, null) })
         {
             diagram.Add(new DiagramNode { Id = id, Type = "topic", Bounds = new DiagramRect(x, y, 100, 50), ParentId = parent, Locked = id == "lock" });
         }
 
         diagram.Add(new DiagramNode { Id = "ghost", Type = "topic", Bounds = new DiagramRect(-1000, 300, 100, 50), Permissions = DiagramPermissions.None });
         diagram.Add(new DiagramNode { Id = "gw", Type = "gate", Bounds = new DiagramRect(0, 0, 40, 40), ParentId = "area", Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
-        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("ac", "branch", "a", "c"), ("bin2", "branch", "b", "in2"), ("ad", "arrow", "a", "d"), ("de", "arrow", "d", "e"), ("cfar", "arrow", "c", "far"), ("dghost", "branch", "d", "ghost"), ("farh2", "arrow", "far", "h2"), ("h1beside", "branch", "h1", "beside"), ("h2child", "branch", "h2", "child"), ("h1h2", "branch", "h1", "h2"), ("shelfbelow", "branch", "shelf", "below"), ("ring", "branch", "ring1", "ring2"), ("ringback", "branch", "ring2", "ring1") })
+        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("ac", "branch", "a", "c"), ("bin2", "branch", "b", "in2"), ("ad", "arrow", "a", "d"), ("de", "arrow", "d", "e"), ("cfar", "arrow", "c", "far"), ("dghost", "branch", "d", "ghost"), ("farh2", "arrow", "far", "h2"), ("h1beside", "branch", "h1", "beside"), ("h2child", "branch", "h2", "child"), ("h1h2", "branch", "h1", "h2"), ("shelfbelow", "branch", "shelf", "below"), ("ring", "branch", "ring1", "ring2"), ("ringback", "branch", "ring2", "ring1"), ("w1w2", "apart", "w1", "w2") })
         {
             diagram.Connect(new DiagramLink { Id = id, Type = type, Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) });
         }
@@ -816,14 +943,8 @@ public sealed class ParityTests
     {
         var from = (DiagramBox)snapshot.Find(source.ElementId)!;
         var to = (DiagramBox)snapshot.Find(target.ElementId)!;
-        var (start, end) = LinkEnds.Anchors(
-            index.EndOf(from, source.PortId),
-            index.EndOf(to, target.PortId),
-            type.Form,
-            grid,
-            tree);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type);
-        var route = LinkRouting.Simple(start, end, type, type.Form, grid);
+        var route = new LinkCourse(null, index.EndOf(from, source.PortId), index.EndOf(to, target.PortId), type, type.Form, grid, tree).Simple();
         var line = LinkLabelLayout.Polyline(route, type.Form);
         var labels = new JsonArray();
         foreach (var (placement, distance) in LabelPlaces)

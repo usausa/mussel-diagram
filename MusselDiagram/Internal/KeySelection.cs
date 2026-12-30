@@ -136,7 +136,7 @@ internal static class KeySelection
 
     private static DiagramPoint? Middle(DiagramSnapshot snapshot, SchemaIndex index, DiagramLink link)
     {
-        var (from, to) = snapshot.TreesOf(index).ShownEnds(link);
+        var (from, to) = snapshot.TreesOf(index).VisibleEnds(link);
         if ((snapshot.Find(from.ElementId) is not DiagramBox source) || (snapshot.Find(to.ElementId) is not DiagramBox target))
         {
             return null;

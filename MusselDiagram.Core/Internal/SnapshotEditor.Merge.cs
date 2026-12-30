@@ -16,6 +16,7 @@ internal sealed partial class SnapshotEditor
         }
 
         merging = true;
+        keepsPorts = true;
         var lostPorts = MergeBoxes(merged.Where(static x => x is DiagramNode or DiagramGroup).Cast<DiagramBox>());
         foreach (var element in merged.Where(static x => x is not (DiagramNode or DiagramGroup)))
         {
@@ -108,7 +109,7 @@ internal sealed partial class SnapshotEditor
 
     private static DiagramLink KeepRoute(DiagramLink old, DiagramLink link) =>
         !old.IsManual && !link.IsManual
-            ? link with { Route = old.Route, RouteState = old.RouteState, RouteError = old.RouteError, HandRoute = old.HandRoute }
+            ? link with { Route = old.Route, RouteState = old.RouteState, RouteError = old.RouteError, HandRoute = old.HandRoute, OpenRoute = old.OpenRoute }
             : link;
 
     private DiagramLink WithRoute(DiagramLink link)

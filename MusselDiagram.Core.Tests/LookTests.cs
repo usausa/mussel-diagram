@@ -19,7 +19,7 @@ public sealed class LookTests
         diagram.Add(Node("b", 300, 0));
         diagram.Connect(Link("ab", "a", "b") with
         {
-            Look = new DiagramLinkLook { Stroke = "#e53935", StrokeWidth = 3, Dash = DiagramDash.Dotted, SourceMarker = DiagramMarker.Diamond, TargetMarker = DiagramMarker.None, Form = DiagramLineForm.Curved, CornerRadius = 8, Jump = DiagramLineJump.Gap }
+            Look = new DiagramLinkLook { Stroke = "#e53935", StrokeWidth = 3, Dash = DiagramDash.Dotted, SourceMarker = DiagramMarker.Diamond, TargetMarker = DiagramMarker.None, Form = DiagramLineForm.Curved, CornerRadius = 8, MarkerSize = 16, Jump = DiagramLineJump.Gap }
         });
         var json = diagram.ToJson();
 
@@ -39,6 +39,7 @@ public sealed class LookTests
         Assert.Equal("none", link.GetProperty("targetMarker").GetString());
         Assert.Equal("curved", link.GetProperty("form").GetString());
         Assert.Equal(8, link.GetProperty("cornerRadius").GetDouble());
+        Assert.Equal(16, link.GetProperty("markerSize").GetDouble());
         Assert.Equal("gap", link.GetProperty("jump").GetString());
 
         var loaded = new Diagram(LookSchema);
@@ -46,6 +47,24 @@ public sealed class LookTests
         Assert.Equal(((DiagramBox)diagram.Find("a")!).Look, ((DiagramBox)loaded.Find("a")!).Look);
         Assert.Equal(((DiagramLink)diagram.Find("ab")!).Look, ((DiagramLink)loaded.Find("ab")!).Look);
         Assert.Equal(json, loaded.ToJson());
+    }
+
+    [Theory]
+    [InlineData(10, null, "M110,25L290,25")]
+    [InlineData(24, null, "M124,25L276,25")]
+    [InlineData(24, 4d, "M104,25L296,25")]
+    [InlineData(24, 0d, "M100,25L300,25")]
+    [InlineData(-1, null, "M110,25L290,25")]
+    [InlineData(500, null, "M300,25L100,25")]
+    public void TheLineEndsWhereItsMarkersBegin(double type, double? own, string expected)
+    {
+        var diagram = new Diagram(Schema with { LinkTypes = [new DiagramLinkType { Name = "both", SourceMarker = DiagramMarker.Circle, MarkerSize = type }] });
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 300, 0));
+
+        diagram.Connect(Link("ab", "a", "b", type: "both") with { Look = own is null ? null : new DiagramLinkLook { MarkerSize = own } });
+
+        Assert.Equal(expected, diagram.GetLinkGeometry("ab")!.Path);
     }
 
     [Fact]
@@ -201,6 +220,8 @@ public sealed class LookTests
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { Jump = (DiagramLineJump)9 } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { CornerRadius = -1 } }));
         Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { CornerRadius = Double.NaN } }));
+        Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { MarkerSize = -1 } }));
+        Assert.Throws<DiagramException>(() => diagram.Connect(Link("ab", "a", "b") with { Look = new DiagramLinkLook { MarkerSize = Double.PositiveInfinity } }));
     }
 
     [Fact]

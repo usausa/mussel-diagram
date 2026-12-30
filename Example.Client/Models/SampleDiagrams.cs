@@ -101,6 +101,7 @@ public static class SampleDiagrams
             new DiagramLinkType { Name = "straight", DisplayName = "直線", Form = DiagramLineForm.Straight },
             new DiagramLinkType { Name = "curve", DisplayName = "曲線", Form = DiagramLineForm.Curved },
             new DiagramLinkType { Name = "rounded", DisplayName = "角丸", CornerRadius = 8 },
+            new DiagramLinkType { Name = "groups", DisplayName = "グループの線", EndsAtGroup = true },
             new DiagramLinkType { Name = "branch", DisplayName = "枝", Form = DiagramLineForm.Curved, TargetMarker = DiagramMarker.None, AllowCycles = false, Tree = true }
         ],
         DefaultLinkType = "arrow",
@@ -166,6 +167,7 @@ public static class SampleDiagrams
         diagram.Connect(Link("star1-triangle", "arrow", "star1", "triangle"));
         diagram.Connect(Link("star2-triangle", "two-way", "star2", "triangle"));
         diagram.Connect(Link("rect-diamond", "dashed", "rect", "diamond"));
+        diagram.Connect(Link("diamond-star1", "groups", "diamond", "star1"));
         diagram.Connect(Link("ellipse-hexagon", "curve", "ellipse", "hexagon"));
         diagram.Connect(Link("hexagon-card", "straight", "hexagon", "card"));
         diagram.Add(new DiagramNode { Id = "root", Type = "rectangle", Bounds = new DiagramRect(450, 458, 80, 32), Label = "親" });

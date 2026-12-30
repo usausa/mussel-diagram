@@ -22,6 +22,8 @@ internal static class LinkRouting
 
     public const double MarkerLength = 10;
 
+    public const double TurnRadius = 10;
+
     public static DiagramPoint PortPosition(DiagramRect bounds, DiagramSide side, double ratio, double offset, double? along = null) => side switch
     {
         DiagramSide.Top => new(bounds.X + (along ?? (bounds.Width * ratio)), bounds.Y - offset),
@@ -91,7 +93,12 @@ internal static class LinkRouting
     public static double RadiusOf(DiagramLinkType? linkType, DiagramLinkLook? look)
     {
         var radius = look?.CornerRadius ?? linkType?.CornerRadius ?? 0;
-        return LookValues.IsWidth(radius) ? radius : 0;
+        if (LookValues.IsWidth(radius) && (radius > 0))
+        {
+            return radius;
+        }
+
+        return FormOf(linkType, look) == DiagramLineForm.Curved ? TurnRadius : 0;
     }
 
     public static DiagramLineJump JumpOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.Jump ?? linkType?.Jump ?? DiagramLineJump.None;
@@ -100,22 +107,28 @@ internal static class LinkRouting
 
     public static DiagramMarker TargetMarkerOf(DiagramLinkType? linkType, DiagramLinkLook? look) => look?.TargetMarker ?? linkType?.TargetMarker ?? DiagramMarker.Arrow;
 
-    public static ImmutableArray<DiagramPoint> Simple(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, DiagramLineForm form, double grid)
+    public static double MarkerSizeOf(DiagramLinkType? linkType, DiagramLinkLook? look)
+    {
+        var size = look?.MarkerSize ?? linkType?.MarkerSize ?? MarkerLength;
+        return LookValues.IsWidth(size) ? size : MarkerLength;
+    }
+
+    public static ImmutableArray<DiagramPoint> Simple(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, DiagramLineForm form, double grid, bool turnsBack)
     {
         var stub = linkType?.StubLength ?? DefaultStubLength;
         return form switch
         {
             DiagramLineForm.Straight => [start.Position, end.Position],
             DiagramLineForm.Curved => Curve(start, end, stub),
-            _ => Extend(Orthogonal(start, end, stub, grid), start, end)
+            _ => Extend(Line(start, end, stub, 0, grid, turnsBack), start, end)
         };
     }
 
-    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, DiagramLineForm form, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
+    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, DiagramLineForm form, ObstacleIndex obstacles, string sourceId, string targetId, double grid, bool turnsBack)
     {
         if (form != DiagramLineForm.Orthogonal)
         {
-            return Simple(start, end, linkType, form, grid);
+            return Simple(start, end, linkType, form, grid, turnsBack);
         }
 
         return Extend(OrthogonalRouter.Route(
@@ -126,21 +139,24 @@ internal static class LinkRouting
             obstacles,
             sourceId,
             targetId,
-            grid), start, end);
+            grid,
+            turnsBack), start, end);
     }
 
-    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
+    public static ImmutableArray<DiagramPoint>? Clear(LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, ObstacleIndex obstacles, string sourceId, string targetId, double grid, bool turnsBack)
     {
         var route = OrthogonalRouter.Clear(
             start,
             end,
             linkType?.StubLength ?? DefaultStubLength,
+            0,
             linkType?.ObstacleMargin ?? DefaultObstacleMargin,
             obstacles,
             sourceId,
             targetId,
             grid,
-            0);
+            0,
+            turnsBack);
         return route is { } clear ? Extend(clear, start, end) : null;
     }
 
@@ -191,10 +207,71 @@ internal static class LinkRouting
         return Step(anchor.Position, anchor.Side, Math.Clamp(SnapshotEditor.RouteRange - Math.Abs(along), 0, reach));
     }
 
-    public static ImmutableArray<DiagramPoint> Orthogonal(LinkAnchor start, LinkAnchor end, double stub, double grid)
+    public static bool TurnsBack(LinkAnchor start, LinkAnchor end) =>
+        (start.Side == Turn(end.Side, 2)) && (LinkEnds.Ahead(start.Side, start.Outer, end.Outer) < 0);
+
+    public static (DiagramPoint Start, DiagramPoint End) Outs(LinkAnchor start, LinkAnchor end, double startStub, double endStub, double spread, double grid)
     {
-        var startOut = Step(start.Outer, start.Side, stub);
-        var endOut = Step(end.Outer, end.Side, stub);
+        var startOut = Step(start.Outer, start.Side, startStub + spread);
+        var endOut = Step(end.Outer, end.Side, endStub + spread);
+        if (!(grid > 0))
+        {
+            return (startOut, endOut);
+        }
+
+        var startFar = Step(Further(Step(start.Outer, start.Side, startStub), start.Side, grid), start.Side, spread);
+        var endFar = Step(Further(Step(end.Outer, end.Side, endStub), end.Side, grid), end.Side, spread);
+        if (start.Side == end.Side)
+        {
+            return (startFar, endFar);
+        }
+
+        if (start.Side == Turn(end.Side, 2))
+        {
+            var isShort = (LinkEnds.Ahead(start.Side, start.Outer, end.Outer) > 0) && (LinkEnds.Ahead(start.Side, startFar, endFar) < 0);
+            return isShort ? (startOut, endOut) : (startFar, endFar);
+        }
+
+        return (Passes(start.Side, startOut, startFar, end.Outer) ? startOut : startFar, Passes(end.Side, endOut, endFar, start.Outer) ? endOut : endFar);
+
+        static bool Passes(DiagramSide side, DiagramPoint near, DiagramPoint far, DiagramPoint line) =>
+            (LinkEnds.Ahead(side, near, line) >= 0) && (LinkEnds.Ahead(side, far, line) < 0);
+    }
+
+    private static DiagramPoint Further(DiagramPoint point, DiagramSide side, double grid) => side switch
+    {
+        DiagramSide.Top => point with { Y = GridDown(point.Y, grid) },
+        DiagramSide.Right => point with { X = GridUp(point.X, grid) },
+        DiagramSide.Bottom => point with { Y = GridUp(point.Y, grid) },
+        _ => point with { X = GridDown(point.X, grid) }
+    };
+
+    public static ImmutableArray<DiagramPoint> Line(LinkAnchor start, LinkAnchor end, double stub, double spread, double grid, bool turnsBack) =>
+        turnsBack ? Around(start, end, stub, spread, grid) : Orthogonal(start, end, stub, spread, grid);
+
+    private static ImmutableArray<DiagramPoint> Around(LinkAnchor start, LinkAnchor end, double stub, double spread, double grid)
+    {
+        var (startOut, endOut) = Outs(start, end, stub, stub, spread, grid);
+        var (from, to) = (start.Box, end.Box);
+        if (IsHorizontal(start.Side))
+        {
+            var y = Between(from.Y, from.Bottom, to.Y, to.Bottom, stub, spread, grid);
+            return Simplify([start.Outer, startOut, startOut with { Y = y }, endOut with { Y = y }, endOut, end.Outer]);
+        }
+
+        var x = Between(from.X, from.Right, to.X, to.Right, stub, spread, grid);
+        return Simplify([start.Outer, startOut, startOut with { X = x }, endOut with { X = x }, endOut, end.Outer]);
+    }
+
+    private static double Between(double from, double fromEnd, double to, double toEnd, double stub, double spread, double grid)
+    {
+        var (low, high) = fromEnd <= to ? (fromEnd, to) : (toEnd, from);
+        return high - low >= stub + (spread * 2) ? Middle(low, high, grid) : GridUp(Math.Max(fromEnd, toEnd) + stub, grid) + spread;
+    }
+
+    public static ImmutableArray<DiagramPoint> Orthogonal(LinkAnchor start, LinkAnchor end, double stub, double spread, double grid)
+    {
+        var (startOut, endOut) = Outs(start, end, stub, stub, spread, grid);
         var isHorizontal = IsHorizontal(start.Side);
         if (isHorizontal != IsHorizontal(end.Side))
         {
@@ -268,8 +345,11 @@ internal static class LinkRouting
     public static double Bend(DiagramPoint previous, DiagramPoint corner, DiagramPoint next, double radius) =>
         radius > 0 ? Math.Min(radius, Math.Min(Distance(previous, corner), Distance(corner, next)) / 2) : 0;
 
-    public static (double Source, double Target) Cuts(DiagramLinkType? type, DiagramLinkLook? look = null) =>
-        (SourceMarkerOf(type, look) == DiagramMarker.None ? 0 : MarkerLength, TargetMarkerOf(type, look) == DiagramMarker.None ? 0 : MarkerLength);
+    public static (double Source, double Target) Cuts(DiagramLinkType? type, DiagramLinkLook? look = null)
+    {
+        var size = MarkerSizeOf(type, look);
+        return (SourceMarkerOf(type, look) == DiagramMarker.None ? 0 : size, TargetMarkerOf(type, look) == DiagramMarker.None ? 0 : size);
+    }
 
     public static double Angle(DiagramPoint from, DiagramPoint to) =>
         Math.Round(Math.Atan2(to.Y - from.Y, to.X - from.X) * 180 / Math.PI, 2);

@@ -71,8 +71,8 @@ public sealed class RouteEditE2ETests(AppFixture app) : IClassFixture<AppFixture
     public async Task AHandMadeRouteFollowsItsElementsAndKeepsItsMiddleWhenAnEndIsConnectedElsewhere(string mode)
     {
         opened = await app.OpenAsync(string.Empty, mode);
-        await ClickAsync(294, 200);
-        await DragHandleAsync("segment", 1, 26, 0, null);
+        await ClickAsync(300, 200);
+        await DragHandleAsync("segment", 1, 20, 0, null);
         await ExpectRouteAsync("star1-triangle", "M274,170L320,170L320,230L576,230");
         await DragHandleAsync("segment", 2, 0, 30, null);
         await ExpectRouteAsync("star1-triangle", "M274,170L320,170L320,260L556,260L556,230L576,230");
@@ -113,6 +113,23 @@ public sealed class RouteEditE2ETests(AppFixture app) : IClassFixture<AppFixture
         await ExpectRouteAsync("hexagon-card", straight);
         await opened.Page.Locator("[data-action='undo']").ClickAsync();
         await ExpectRouteAsync("hexagon-card", "M427.01,717.32L570,770L625,660");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ABendOfAStraightLinkTurnsBy45DegreesWhileShiftIsHeld(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        await opened.Page.SetViewportSizeAsync(1280, 1000);
+        await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", "translate(0,50) scale(1)");
+        var (x, y) = await opened.PointAsync(490, 670.4);
+        await opened.Page.Mouse.ClickAsync(x, y);
+
+        await opened.Page.Keyboard.DownAsync("Shift");
+        await DragHandleAsync("add", 0, 14, 116, async () => await ExpectRouteAsync("hexagon-card", "M421.74,724.35L500,770L610,660").ConfigureAwait(true));
+        await opened.Page.Keyboard.UpAsync("Shift");
+
+        await ExpectRouteAsync("hexagon-card", "M421.74,724.35L500,770L610,660");
     }
 
     [Theory]

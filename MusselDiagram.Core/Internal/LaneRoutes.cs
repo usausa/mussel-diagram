@@ -2,7 +2,11 @@ namespace MusselDiagram.Internal;
 
 using System.Collections.Immutable;
 
-internal readonly record struct LaneRoute(LinkAnchor From, LinkAnchor To, double Stub, double Margin, double Spread, double Grid, string FromId, string ToId);
+internal readonly record struct LaneRoute(LinkAnchor From, LinkAnchor To, double Stub, double Margin, double Spread, double Grid, string FromId, string ToId, bool TurnsBack);
+
+internal readonly record struct RouteRoom(LinkAnchor Start, LinkAnchor End, double Least, double Spread, Func<ImmutableArray<DiagramPoint>, bool> Fits);
+
+internal delegate ImmutableArray<DiagramPoint> RouteSpacing(ImmutableArray<DiagramPoint> route, RouteRoom room);
 
 internal readonly record struct LanePath(ImmutableArray<DiagramPoint> Points, ImmutableArray<double> Ratios);
 
@@ -12,7 +16,7 @@ internal sealed class LaneRoutes
 
     private ObstacleIndex? among;
 
-    public LanePath Find(LaneRoute route, LaneEnds ends, LaneShift shift, ObstacleIndex obstacles)
+    public bool TryFind(LaneRoute route, LaneEnds ends, ObstacleIndex obstacles, out LanePath path)
     {
         if (!ReferenceEquals(among, obstacles))
         {
@@ -20,13 +24,33 @@ internal sealed class LaneRoutes
             among = obstacles;
         }
 
-        if (!found.TryGetValue((route, ends), out var path))
+        return found.TryGetValue((route, ends), out path);
+    }
+
+    public LanePath Find(LaneRoute route, LaneEnds ends, LaneShift shift, ObstacleIndex obstacles, RouteSpacing? space)
+    {
+        if (!TryFind(route, ends, obstacles, out var path))
         {
-            path = route.Spread > 0 ? PathOf(route, shift, obstacles) : new LanePath(OrthogonalRouter.Route(route.From, route.To, route.Stub, route.Margin, obstacles, route.FromId, route.ToId, route.Grid), default);
-            found.Add((route, ends), path);
+            path = route.Spread > 0 ? PathOf(route, shift, obstacles) : new LanePath(OrthogonalRouter.Route(route.From, route.To, route.Stub, route.Margin, obstacles, route.FromId, route.ToId, route.Grid, route.TurnsBack), default);
+            path = Keep(path, route, ends, shift, obstacles, space);
         }
 
         return path;
+    }
+
+    public LanePath Keep(LanePath path, LaneRoute route, LaneEnds ends, LaneShift shift, ObstacleIndex obstacles, RouteSpacing? space)
+    {
+        if ((space is not null) && path.Ratios.IsDefault)
+        {
+            var least = Math.Min(route.Margin, route.Stub / 2);
+            path = path with { Points = space(path.Points, new RouteRoom(route.From, route.To, least, route.Spread, Fits)) };
+        }
+
+        found.Add((route, ends), path);
+        return path;
+
+        bool Fits(ImmutableArray<DiagramPoint> points) =>
+            OrthogonalRouter.Avoids(points, route.From, route.To, obstacles, route.FromId, route.ToId, route.Margin) && !shift.Crosses(new LanePath(points, default), route, obstacles);
     }
 
     private static LanePath PathOf(LaneRoute route, LaneShift shift, ObstacleIndex obstacles)

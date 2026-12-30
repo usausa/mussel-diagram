@@ -119,6 +119,24 @@ public sealed class CommitTests : BunitContext
     }
 
     [Fact]
+    public async Task ACommitAfterAGivenUpOneIsRefusedOnlyByWhatTheUserWrote()
+    {
+        var diagram = CreateDiagram();
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        var seen = cut.Instance.ScriptVersion;
+        await cut.InvokeAsync(() => diagram.Move(["b"], new DiagramPoint(0, 5)));
+        await cut.InvokeAsync(() => diagram.Replace((DiagramNode)diagram.Find("c")! with { Label = "12:00" }));
+
+        var changed = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["b"], new DiagramPoint(10, 0), false, null, null, seen, Int32.MaxValue));
+        var free = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["c"], new DiagramPoint(10, 0), false, null, null, seen, Int32.MaxValue));
+        var again = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, seen, Int32.MaxValue));
+        var next = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, Int32.MaxValue));
+
+        Assert.Equal((false, true, false, true), (changed.Accepted, free.Accepted, again.Accepted, next.Accepted));
+        Assert.Equal(MusselDiagramOptions.Default.Reason(DiagramReasonKind.Changed), again.Reason);
+    }
+
+    [Fact]
     public async Task RejectionsUseTheTextsOfTheDiagram()
     {
         var options = new MusselDiagramOptions
