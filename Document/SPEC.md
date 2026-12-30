@@ -1068,7 +1068,7 @@ A small list that opens over the view to find and choose a type. It has a search
 - While the list is open, a preview frame with the size of the chosen type is drawn at the position. When it was opened from a link, an arrow or a port, a preview line from the connection point is drawn too. The list opens where it fits in the view
 - The placed element is snapped to the grid, passes the checks of Parent and where an element can be placed, and is selected as a dropped one (Placing). When the list was opened from a link, an arrow or a port, the element is connected at its first declared connection point that can connect, and adding and connecting are one change (`Connecting`, `Connected`). When it was opened by the command, `Dropping` and `Dropped` report it
 - The app can open it too, at a position it gives (on a double-click on the background, for example). It does not open during a drag, including a drag from a palette or a drag source
-- It places one element at a time. Adding several in a row is planned for a later version
+- It places one element at a time. To add several in a row, use the place tool with `ToolLocked`
 
 ### Adding a connected element
 
@@ -1095,7 +1095,7 @@ A small list that opens over the view to find and choose a type. It has a search
 - Imported SVG is sanitized (Saving and export). The IDs inside an icon get a prefix per icon
 - When the app passes a base type (shape, default size, label slots, ports, rules), a type is made for each chosen icon. The type name is `prefix:ID` of the icon by default, and the display name, the category and the search words come from the icon. The app adds the types to the schema and replaces it
 - An icon is placed in the document once, the first time something shows it (Rendering). The view, the palette and the type picker reference the same one
-- Two versions of a set can be compared (`Compare`): the core gives the references (`prefix:ID`) added and removed, each once and in ordinal order. Only the prefixes and the IDs are compared, not the content, so sets taken as a list are not read. An icon whose name changed is both removed and added. Replacing the types and the `Icon` of elements with a map of the app is planned for a later version
+- Two versions of a set can be compared (`Compare`): the core gives the references (`prefix:ID`) added and removed, each once and in ordinal order. Only the prefixes and the IDs are compared, not the content, so sets taken as a list are not read. An icon whose name changed is both removed and added. The types and the `Icon` of elements get their new names from `Renames`, a map of the app
 - How to read the official AWS package and make its IDs is in AWS architecture diagrams
 
 ## 🗺️ Minimap
