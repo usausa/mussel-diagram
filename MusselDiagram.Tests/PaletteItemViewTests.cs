@@ -74,9 +74,9 @@ public sealed class PaletteItemViewTests : BunitContext
         Assert.Equal("Old\nThe type 'gone' isn't registered.\nThe type 'lost' isn't registered.", old.GetAttribute("title"));
         Assert.Equal([true, true, true, false], new[] { old, palette.Find("[title^=cut]"), palette.Find("[title=Broken]"), palette.Find("[title=plain]") }.Select(static x => x.HasAttribute("data-disabled")));
         Assert.Null(old.GetAttribute("data-mussel-item"));
-        Assert.Equal("""{"id":"web","x":10,"y":20,"w":300,"h":50,"types":["server","queue"],"counts":{"queue":1}}""", palette.Find("[title^=Web]").GetAttribute("data-mussel-item"));
+        Assert.Equal("""{"id":"web","x":10,"y":20,"w":300,"h":50,"types":["server","queue"],"roots":2,"counts":{"queue":1}}""", palette.Find("[title^=Web]").GetAttribute("data-mussel-item"));
         Assert.Null(palette.Find("[title^=Web]").GetAttribute("data-mussel-type"));
-        Assert.Contains("\"types\":[\"vpc\"],", palette.Find("[title=plain]").GetAttribute("data-mussel-item"), StringComparison.Ordinal);
+        Assert.Contains("\"types\":[\"vpc\"],\"roots\":1", palette.Find("[title=plain]").GetAttribute("data-mussel-item"), StringComparison.Ordinal);
 
         palette.Find("input").Input("compute");
         Assert.Equal(["Compute", "Server", "Web pair"], Labels(palette));
@@ -309,6 +309,7 @@ public sealed class PaletteItemViewTests : BunitContext
         Assert.Equal(3, module.Invocations["attachSource"][0].Arguments.Count);
 
         await palette.InvokeAsync(() => palette.Instance.ShowPreview("server", null, 1));
+        Assert.True(palette.Find(".mussel-diagram-palette-preview").HasAttribute("inert"));
         Assert.Equal("Server 1", palette.Find(".mussel-diagram-palette-preview .mine[data-attached] .mussel-diagram-node text").GetAttribute("data-label"));
         Assert.Equal(1, source.Invocations["placePreview"][^1].Arguments[0]);
 

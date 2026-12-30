@@ -117,7 +117,7 @@ public sealed class EditingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await DragInAsync(page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']"), 120, 500);
         await page.WaitForFunctionAsync("() => window.heldDrops.length === 1");
 
-        await page.EvaluateAsync("() => window.view.invokeMethodAsync('ExecuteCommandAsync', 'Undo', null, 2147483647, null, null)");
+        await page.EvaluateAsync("() => window.view.invokeMethodAsync('ExecuteCommandAsync', 'Undo', Number.MAX_SAFE_INTEGER, null, 2147483647, null, null)");
         await Expect(star1).ToHaveAttributeAsync("data-selected", string.Empty);
         await page.EvaluateAsync("() => window.heldDrops[0]()");
         await Expect(nodes).ToHaveCountAsync(14);

@@ -142,6 +142,8 @@ public sealed record DiagramGroupType : DiagramBoxType
 
     public ImmutableArray<string>? AllowedChildren { get; init; }
 
+    public int? MaxChildren { get; init; }
+
     public ImmutableArray<string>? AllowedMembers { get; init; }
 
     public DiagramGroupHeader? Header { get; init; }

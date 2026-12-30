@@ -2,6 +2,8 @@ namespace MusselDiagram;
 
 using System.Text.Json;
 
+using MusselDiagram.Internal;
+
 public sealed class CommitTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()
@@ -369,12 +371,12 @@ public sealed class CommitTests : BunitContext
         await cut.InvokeAsync(() => cut.Instance.OnSelectionChangedAsync(["b"]));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
 
-        var result = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0));
+        var result = await cut.InvokeAsync(() => new DiagramScriptBridge(cut.Instance).CommitMoveAsync(["a"], 10, 0, false, null, null, cut.Instance.ScriptVersion, 0, null, 1, null, 0, null));
         var selected = cut.Instance.SelectedIds;
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
-        await cut.InvokeAsync(() => cut.Instance.ExecuteFromScriptAsync(DiagramCommands.Delete, null));
+        await cut.InvokeAsync(() => cut.Instance.ExecuteFromScriptAsync(DiagramCommands.Delete, cut.Instance.ScriptVersion, null));
 
-        Assert.True(result.Accepted);
+        Assert.True(result.GetProperty("accepted").GetBoolean());
         Assert.Equal(["b"], selected);
         Assert.False(diagram.Snapshot.Contains("b"));
         Assert.True(diagram.Snapshot.Contains("c"));

@@ -69,7 +69,7 @@ public sealed class ViewConformanceTests : BunitContext
             .Add(static p => p.Diagram, diagram)
             .Add(p => p.Connected, connected.Add));
 
-        var result = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(900, 400, 120, 60), null, new DiagramLinkEnd("p3", "out"), "arrow", 0));
+        var result = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(900, 400, 120, 60), null, new DiagramLinkEnd("p3", "out"), "arrow", cut.Instance.ScriptVersion, 0));
 
         Assert.True(result.Accepted);
         Assert.Equal(Assert.Single(connected).PlacedElement!.Id, result.ElementId);
@@ -305,7 +305,7 @@ public sealed class ViewConformanceTests : BunitContext
             .Add(p => p.Moving, _ => seen = views[0].SelectedIds));
         views.Add(cut.Instance);
 
-        await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["p1"], new DiagramPoint(10, 0), false, null, null, cut.Instance.ScriptVersion, 0, ["p1", "p2", "settings"]));
+        await cut.InvokeAsync(() => new DiagramScriptBridge(cut.Instance).CommitMoveAsync(["p1"], 10, 0, false, null, null, cut.Instance.ScriptVersion, 0, ["p1", "p2", "settings"], 1, null, 0, null));
 
         Assert.Equal(["p1", "p2"], seen);
         Assert.Equal(["p1", "p2"], cut.Instance.SelectedIds);

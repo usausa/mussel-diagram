@@ -213,7 +213,7 @@ internal sealed partial class SnapshotEditor
             staleLinks.Add(link.Id);
             if ((form == FormOf(recorded)) && Meets(recorded.Route, AnchorsOf(merged)))
             {
-                Try(() => Replace(merged with { Route = recorded.Route, RouteState = recorded.RouteState, RouteError = recorded.RouteError }));
+                Try(() => ReplaceWithRoute(merged with { Route = recorded.Route, RouteState = recorded.RouteState, RouteError = recorded.RouteError }));
                 return;
             }
         }

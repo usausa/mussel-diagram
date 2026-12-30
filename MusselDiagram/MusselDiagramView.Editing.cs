@@ -89,7 +89,7 @@ public sealed partial class MusselDiagramView
     public Task<bool> PlaceAsync(IEnumerable<DiagramElement> elements, DiagramPoint? at = null) =>
         (Internal.Clipboard.FromElements(elements, Diagram.Index) is { } content) && Editable ? AddCopyAtAsync(content, at ?? Center) : Task.FromResult(false);
 
-    internal async Task<ScriptCommitResult> CommitDropAsync(string type, DiagramRect bounds, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null)
+    internal async Task<ScriptCommitResult> CommitDropAsync(string type, DiagramRect bounds, string? parentId, string? value, string? splitLinkId, long startVersion, int rejectionsSeen, DiagramAttachment? attachment = null)
     {
         var element = NewBox(type, bounds, parentId, value);
         if ((attachment is not null) && (element is DiagramNode node))
@@ -102,7 +102,6 @@ public sealed partial class MusselDiagramView
             DiagramOperation.Drop,
             rejectionsSeen,
             startVersion,
-            selection,
             () =>
             {
                 var reason = CheckDrop(element) ?? (attachment is null ? null : DiagramRules.CheckAttachment(Snapshot, Diagram.Index, type, parentId)) ??
@@ -163,7 +162,7 @@ public sealed partial class MusselDiagramView
         return NotifyAsync(RecentTypesChanged, recentTypes);
     }
 
-    internal Task<ScriptCommitResult> CommitTextAsync(string elementId, string slot, string text, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramSize? size = null)
+    internal Task<ScriptCommitResult> CommitTextAsync(string elementId, string slot, string text, long startVersion, int rejectionsSeen, DiagramSize? size = null)
     {
         var newText = text.Length == 0 ? null : text;
         string? oldText = null;
@@ -171,7 +170,6 @@ public sealed partial class MusselDiagramView
             DiagramOperation.TextEdit,
             rejectionsSeen,
             startVersion,
-            selection,
             () =>
             {
                 var reason = CheckText(elementId, slot, startVersion);
@@ -372,6 +370,7 @@ public sealed partial class MusselDiagramView
         }
 
         return DiagramRules.CheckNesting(current, index, null, element.Type, element.ParentId) ??
+            DiagramRules.CheckRoom(current, index, element.ParentId, 1) ??
             (SnapshotEditor.IsInside(element.Bounds) ? null : Reason(DiagramReasonKind.Nesting));
     }
 
@@ -551,7 +550,7 @@ public sealed partial class MusselDiagramView
             snapshot => Pasted.InvokeAsync(new DiagramPastedEventArgs(pasted!.Elements, pasted.IdMap, isDuplicate, snapshot))).ConfigureAwait(true);
         if (accepted)
         {
-            await SelectAsync(pasted!.Selection).ConfigureAwait(true);
+            await SelectResultAsync(pasted!.Selection).ConfigureAwait(true);
         }
 
         return accepted;

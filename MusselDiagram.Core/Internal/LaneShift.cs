@@ -23,6 +23,8 @@ internal sealed class LaneShift
 
     private readonly DiagramPoint bend;
 
+    private readonly LaneRail rail;
+
     private readonly bool isHeld;
 
     private readonly Join fromJoin;
@@ -81,9 +83,9 @@ internal sealed class LaneShift
                 AddLevels(places, source, target, start, end, spread);
             }
 
-            var rail = new LaneRail(-room, room, places);
-            spacing = Math.Min(SpacingOf(turns || (isStraight != isHorizontal) ? 1 : 0, turns || (isStraight == isHorizontal) ? 1 : 0, rail), whole?.spacing ?? Double.PositiveInfinity);
-            Spread = SpreadOf(rail);
+            rail = new LaneRail(-room, room, places);
+            spacing = Math.Min(SpacingOf(turns || (isStraight != isHorizontal) ? 1 : 0, turns || (isStraight == isHorizontal) ? 1 : 0), whole?.spacing ?? Double.PositiveInfinity);
+            Spread = SpreadOf();
             isHeld = isStraight && !isFree && (rail.Settle(lane.Index, 0, spacing) == 0);
             offset = isHeld ? Nominal(lane.Index) : rail.Settle(lane.Index, isStraight && !isFree ? 0 : Nominal(lane.Index), spacing);
             if (isHeld)
@@ -105,9 +107,9 @@ internal sealed class LaneShift
             if ((fromJoin, toJoin) != (Join.Fixed, Join.Fixed))
             {
                 var weight = fromJoin == toJoin ? 1 : 0.5;
-                var rail = new LaneRail(-room, room, lane.Set.HasPort ? PlacesAcross(source, target, normal) : []);
-                spacing = SpacingOf(Math.Abs(normal.X) * weight, Math.Abs(normal.Y) * weight, rail);
-                Spread = SpreadOf(rail);
+                rail = new LaneRail(-room, room, lane.Set.HasPort ? PlacesAcross(source, target, normal) : []);
+                spacing = SpacingOf(Math.Abs(normal.X) * weight, Math.Abs(normal.Y) * weight);
+                Spread = SpreadOf();
                 offset = rail.Settle(lane.Index, Nominal(lane.Index), spacing);
             }
 
@@ -176,7 +178,107 @@ internal sealed class LaneShift
         }
 
         var (fromId, toId) = lane.Reversed ? (targetId, sourceId) : (sourceId, targetId);
-        return Lay(routes.Find(new LaneRoute(From, To, stub, margin, Spread, grid, fromId, toId), obstacles));
+        var path = routes.Find(new LaneRoute(From, To, stub, margin, Spread, grid, fromId, toId), lane.Ends, this, obstacles);
+        return Lay(path.Points, path.Ratios);
+    }
+
+    public bool Crosses(LanePath path, LaneRoute route, ObstacleIndex obstacles)
+    {
+        var ends = lane.Set.Ends;
+        var found = new List<DiagramRect>();
+        for (var i = 0; i < ends.Length; i++)
+        {
+            if (ends[i] != lane.Ends)
+            {
+                continue;
+            }
+
+            var distance = rail.Settle(i, Nominal(i), spacing);
+            var points = Displace(path.Points, EndOf(From, fromJoin, LinkRouting.Turn(From.Side, -1), distance), EndOf(To, toJoin, LinkRouting.Turn(To.Side, 1), distance), distance, path.Ratios);
+            for (var j = 1; j < points.Length; j++)
+            {
+                found.Clear();
+                obstacles.Query(LinkEnds.Union(new DiagramRect(points[j - 1].X, points[j - 1].Y, 0, 0), new DiagramRect(points[j].X, points[j].Y, 0, 0)), route.FromId, route.ToId, found);
+                if (found.Exists(x => OrthogonalRouter.Crosses([points[j - 1], points[j]], x)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+
+        static DiagramPoint EndOf(LinkAnchor anchor, Join join, DiagramSide side, double distance) =>
+            join == Join.Slide ? LinkRouting.Step(anchor.Outer, side, distance) : anchor.Outer;
+    }
+
+    public LanePath? Narrowed(ImmutableArray<DiagramPoint> points, LaneRoute route, ObstacleIndex obstacles)
+    {
+        if (points.Length < 2)
+        {
+            return null;
+        }
+
+        var path = Narrow(points, route, obstacles, 0);
+        if (!Crosses(path, route, obstacles))
+        {
+            return path;
+        }
+
+        path = Narrow(points, route, obstacles, Spread);
+        return Crosses(path, route, obstacles) ? null : path;
+    }
+
+    private LanePath Narrow(ImmutableArray<DiagramPoint> points, LaneRoute route, ObstacleIndex obstacles, double beyond)
+    {
+        var count = points.Length - 1;
+        var rooms = new double[count];
+        var found = new List<DiagramRect>();
+        for (var i = 0; i < count; i++)
+        {
+            var (a, b) = (points[i], points[i + 1]);
+            var isLevel = a.Y.Equals(b.Y);
+            var area = new DiagramRect(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
+            var reach = Spread + margin;
+            found.Clear();
+            obstacles.Query(isLevel ? new DiagramRect(area.X - beyond, area.Y - reach, area.Width + (beyond * 2), reach * 2) : new DiagramRect(area.X - reach, area.Y - beyond, reach * 2, area.Height + (beyond * 2)), route.FromId, route.ToId, found);
+            if ((i > 0) && (i < count - 1))
+            {
+                found.Add(From.Box);
+                found.Add(To.Box);
+            }
+
+            rooms[i] = Spread;
+            foreach (var rect in found)
+            {
+                var ahead = isLevel ? Math.Max(rect.X - area.Right, area.X - rect.Right) : Math.Max(rect.Y - area.Bottom, area.Y - rect.Bottom);
+                var distance = isLevel ? Math.Max(rect.Y - a.Y, a.Y - rect.Bottom) : Math.Max(rect.X - a.X, a.X - rect.Right);
+                if ((ahead >= beyond) || (distance < ahead))
+                {
+                    continue;
+                }
+
+                rooms[i] = Math.Min(rooms[i], Math.Max(0, distance - Math.Min(margin, distance / 2)));
+            }
+        }
+
+        if (count > 2)
+        {
+            rooms[1] = Math.Min(rooms[1], Spare(LinkEnds.Ahead(From.Side, points[0], points[1])));
+            rooms[^2] = Math.Min(rooms[^2], Spare(LinkEnds.Ahead(To.Side, points[^1], points[^2])));
+        }
+
+        for (var i = 1; i < count - 1; i++)
+        {
+            if (Heading(points[i - 1], points[i]) == LinkRouting.Turn(Heading(points[i + 1], points[i + 2]), 2))
+            {
+                var room = (Math.Abs(points[i + 1].X - points[i].X) + Math.Abs(points[i + 1].Y - points[i].Y)) / 4;
+                rooms[i - 1] = Math.Min(rooms[i - 1], room);
+                rooms[i + 1] = Math.Min(rooms[i + 1], room);
+            }
+        }
+
+        return new LanePath(points, [.. rooms.Select(x => Math.Clamp(x / Spread, 0, 1))]);
     }
 
     public ImmutableArray<DiagramPoint>? Clear(ObstacleIndex obstacles, string sourceId, string targetId) =>
@@ -187,7 +289,7 @@ internal sealed class LaneShift
         var points = LinkRouting.Simplify([.. route]);
         var start = fromJoin == Join.Slide ? first.Position : points[0];
         var end = toJoin == Join.Slide ? last.Position : points[^1];
-        return InOrder((form == DiagramLineForm.Orthogonal) && IsSquare(points) ? Displace(points, start, end) : Follow(points, start, end));
+        return InOrder((form == DiagramLineForm.Orthogonal) && IsSquare(points) ? Displace(points, start, end, offset, default) : Follow(points, start, end));
     }
 
     public ImmutableArray<DiagramPoint> Adopt(ImmutableArray<DiagramPoint> route) => Shift(InOrder(route));
@@ -308,14 +410,14 @@ internal sealed class LaneShift
         }
 
         var (low, high) = LinkEnds.RangeAlong(box, anchor, toward);
-        var rail = new LaneRail(low, high, places);
-        return LinkEnds.Slide(box, anchor, toward, rail.Settle(lane.Index, 0, rail.Narrow(Spacing, ends.Length - 1)));
+        var side = new LaneRail(low, high, places);
+        return LinkEnds.Slide(box, anchor, toward, side.Settle(lane.Index, 0, side.Narrow(Spacing, ends.Length - 1)));
     }
 
-    private double SpacingOf(double x, double y, LaneRail rail) =>
+    private double SpacingOf(double x, double y) =>
         rail.Narrow(Math.Max(Spacing, Math.Min(x > 0 ? lane.Set.Width / x : Double.PositiveInfinity, y > 0 ? lane.Set.Height / y : Double.PositiveInfinity)), lane.Set.Ends.Length - 1);
 
-    private double SpreadOf(LaneRail rail)
+    private double SpreadOf()
     {
         var ends = lane.Set.Ends;
         var spread = Nominal(0);
@@ -360,10 +462,10 @@ internal sealed class LaneShift
 
     private ImmutableArray<DiagramPoint> InOrder(ImmutableArray<DiagramPoint> route) => lane.Reversed ? [.. route.Reverse()] : route;
 
-    private ImmutableArray<DiagramPoint> Lay(ImmutableArray<DiagramPoint> route) =>
-        InOrder(LinkRouting.Extend(Displace(route, first.Outer, last.Outer), first, last));
+    private ImmutableArray<DiagramPoint> Lay(ImmutableArray<DiagramPoint> route, ImmutableArray<double> ratios = default) =>
+        InOrder(LinkRouting.Extend(Displace(route, first.Outer, last.Outer, offset, ratios), first, last));
 
-    private ImmutableArray<DiagramPoint> Displace(ImmutableArray<DiagramPoint> route, DiagramPoint start, DiagramPoint end)
+    private ImmutableArray<DiagramPoint> Displace(ImmutableArray<DiagramPoint> route, DiagramPoint start, DiagramPoint end, double distance, ImmutableArray<double> ratios)
     {
         var count = route.Length - 1;
         if (count == 0)
@@ -373,54 +475,60 @@ internal sealed class LaneShift
 
         var head = LinkEnds.Ahead(From.Side, route[0], route[1]);
         var tail = LinkEnds.Ahead(To.Side, route[^1], route[^2]);
-        var ratio = RatioOf(route, head, tail);
+        var isPlain = ratios.IsDefault;
+        var ratio = isPlain ? RatioOf(route, head, tail) : 0;
         var points = new List<DiagramPoint>(route.Length + 4) { start };
-        if ((count == 1) && (LinkEnds.Ahead(LinkRouting.Turn(From.Side, -1), start, end) is var step) && (step != 0) && (fromJoin != Join.Branch) && (toJoin != Join.Branch))
+        if (isPlain && (count == 1) && (LinkEnds.Ahead(LinkRouting.Turn(From.Side, -1), start, end) is var step) && (step != 0) && (fromJoin != Join.Branch) && (toJoin != Join.Branch))
         {
             var across = LinkRouting.Turn(From.Side, step > 0 ? -1 : 1);
-            var middle = Aside(LinkRouting.Step(start, From.Side, head / 2), across, offset);
+            var middle = Aside(LinkRouting.Step(start, From.Side, head / 2), across, distance);
             points.Add(middle);
             points.Add(LinkRouting.Step(middle, across, Math.Abs(step)));
             points.Add(end);
             return LinkRouting.Simplify(CollectionsMarshal.AsSpan(points));
         }
 
-        if (fromJoin == Join.Branch)
+        var heading = From.Side;
+        var shift = ShiftOf(fromJoin, 0);
+        if ((fromJoin == Join.Branch) || Narrows(fromJoin, 0))
         {
-            var branch = LinkRouting.Step(start, From.Side, BranchAt(head));
+            var branch = LinkRouting.Step(start, From.Side, BranchAt(head, 1));
             points.Add(branch);
-            points.Add(Aside(branch, From.Side, offset * ratio));
+            points.Add(Aside(branch, From.Side, fromJoin == Join.Branch ? shift : shift - distance));
         }
 
-        var heading = From.Side;
-        var shift = ShiftOf(fromJoin);
         for (var i = 1; i < count; i++)
         {
             var isLast = i == count - 1;
             var next = isLast ? LinkRouting.Turn(To.Side, 2) : Heading(route[i], route[i + 1]);
-            var nextShift = isLast ? ShiftOf(toJoin) : offset * ratio;
+            var nextShift = isLast ? ShiftOf(toJoin, count - 1) : distance * RatioAt(i);
             points.Add(Aside(Aside(route[i], heading, shift), next, nextShift));
             (heading, shift) = (next, nextShift);
         }
 
-        if (toJoin == Join.Branch)
+        if ((toJoin == Join.Branch) || Narrows(toJoin, count - 1))
         {
-            var branch = LinkRouting.Step(end, To.Side, BranchAt(tail));
-            points.Add(Aside(branch, LinkRouting.Turn(To.Side, 2), offset * ratio));
+            var branch = LinkRouting.Step(end, To.Side, BranchAt(tail, count - 2));
+            shift = ShiftOf(toJoin, count - 1);
+            points.Add(Aside(branch, LinkRouting.Turn(To.Side, 2), toJoin == Join.Branch ? shift : shift - distance));
             points.Add(branch);
         }
 
         points.Add(end);
         return LinkRouting.Simplify(CollectionsMarshal.AsSpan(points));
 
-        double ShiftOf(Join join) => join switch
+        double RatioAt(int i) => isPlain ? ratio : ratios[i];
+
+        bool Narrows(Join join, int i) => !isPlain && (join == Join.Slide) && (ratios[i] < 1);
+
+        double ShiftOf(Join join, int i) => join switch
         {
-            Join.Slide => offset,
-            Join.Branch => offset * ratio,
+            Join.Slide => isPlain ? distance : distance * ratios[i],
+            Join.Branch => distance * RatioAt(i),
             _ => 0
         };
 
-        double BranchAt(double length) => Math.Max(Math.Min(stub, count == 1 ? length / 3 : (length - (Spread * ratio)) / 2), 0);
+        double BranchAt(double length, int i) => Math.Max(Math.Min(stub, count == 1 ? length / 3 : (length - (Spread * RatioAt(i))) / 2), 0);
     }
 
     private double RatioOf(ImmutableArray<DiagramPoint> route, double head, double tail)
@@ -440,9 +548,9 @@ internal sealed class LaneShift
         }
 
         return Math.Clamp(room / Spread, 0, 1);
-
-        static double Spare(double length) => length - Math.Min(Spacing, length / 2);
     }
+
+    private static double Spare(double length) => length - Math.Min(Spacing, length / 2);
 
     private bool IsSquare(ImmutableArray<DiagramPoint> route)
     {

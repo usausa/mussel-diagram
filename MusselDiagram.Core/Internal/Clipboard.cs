@@ -241,6 +241,14 @@ internal static class Clipboard
             }
         }
 
+        foreach (var parentId in added.OfType<DiagramBox>().Select(static x => x.ParentId).Distinct(StringComparer.Ordinal))
+        {
+            if (DiagramRules.CheckRoom(trial, index, parentId, 0) is { } full)
+            {
+                return (null, full);
+            }
+        }
+
         return (new PasteResult([.. added], map.ToImmutableDictionary(StringComparer.Ordinal), [.. content.Roots.Select(x => map[x])]), null);
 
         bool IsCopied(string? id) => (id is not null) && map.ContainsKey(id);

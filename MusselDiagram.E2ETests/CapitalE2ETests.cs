@@ -37,9 +37,11 @@ public sealed class CapitalE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await OpenAsync(mode);
         var trades = opened!.View.Locator("g.mussel-diagram-link[data-type='trade']");
         await Expect(trades).ToHaveCountAsync(4);
+        await opened.WatchLinkTypeAsync();
 
         await opened.Page.Locator("[data-panel='capital'] [data-field='link-type']").ClickAsync();
         await opened.Page.Locator(".mud-popover-open").GetByRole(AriaRole.Option, new() { Name = "取引", Exact = true }).ClickAsync();
+        await opened.WaitForLinkTypeAsync("trade");
         await PullArrowAsync(875, 65, "left", 495, 65);
 
         await Expect(trades).ToHaveCountAsync(5);
@@ -62,7 +64,7 @@ public sealed class CapitalE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var (overX, overY) = await opened.PointAsync(x, y).ConfigureAwait(true);
         await mouse.MoveAsync(overX - 2, overY - 2).ConfigureAwait(true);
         await mouse.MoveAsync(overX, overY).ConfigureAwait(true);
-        var arrow = await opened.View.Locator($".mussel-diagram-overlay [data-arrow='{side}']").BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The arrow is not shown.");
+        var arrow = await SamplePage.BoxOfAsync(opened.View.Locator($".mussel-diagram-overlay [data-arrow='{side}']")).ConfigureAwait(true);
         var (endX, endY) = await opened.PointAsync(toX, toY).ConfigureAwait(true);
         await mouse.MoveAsync(arrow.X + (arrow.Width / 2), arrow.Y + (arrow.Height / 2)).ConfigureAwait(true);
         await mouse.DownAsync().ConfigureAwait(true);

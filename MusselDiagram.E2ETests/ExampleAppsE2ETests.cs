@@ -1138,9 +1138,39 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Menuitem, new() { Name = "SVG", Exact = true }).ClickAsync());
         var all = XDocument.Parse(await File.ReadAllTextAsync(await download.PathAsync(), TestContext.Current.CancellationToken));
         Assert.Contains("card", IdsIn(all));
-        Assert.DoesNotContain(all.Descendants(Svg + "clipPath"), static x => x.Attribute("id")?.Value == "mussel-diagram-export-clip");
+        Assert.DoesNotContain(all.Descendants(Svg + "clipPath"), static x => x.Attribute("id")?.Value.StartsWith("mussel-diagram-export-clip-", StringComparison.Ordinal) is true);
 
         Task<string> MarkAsync(string range) => page.GetByRole(AriaRole.Menuitem, new() { Name = range, Exact = true }).Locator("svg").InnerHTMLAsync();
+    }
+
+    [Fact]
+    public async Task ExportsInOnePageKeepTheirOwnAreas()
+    {
+        opened = await app.OpenAsync(string.Empty, "server");
+        await ClickAsync("g.mussel-diagram-group[data-id='left'] > text.mussel-diagram-label");
+        var first = Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選択範囲"));
+        await ClickAsync("g.mussel-diagram-group[data-id='right'] > text.mussel-diagram-label");
+        var second = Encoding.UTF8.GetString(await DownloadAsync("SVG", "diagram.svg", "選択範囲"));
+
+        var hit = await opened.Page.EvaluateAsync<string?>(
+            """
+            (parts) => {
+                document.body.innerHTML = '';
+                document.body.style.overflow = 'auto';
+                for (const part of parts) {
+                    const holder = document.createElement('div');
+                    holder.innerHTML = part.slice(part.indexOf('<svg'));
+                    document.body.append(holder);
+                }
+                const shape = document.body.lastElementChild.querySelector("[data-id='diamond'] > :not(title)");
+                shape.scrollIntoView({ block: 'center' });
+                const box = shape.getBoundingClientRect();
+                return document.elementFromPoint(box.x + (box.width / 2), box.y + (box.height / 4))?.closest('[data-id]')?.getAttribute('data-id') ?? null;
+            }
+            """,
+            new[] { first, second });
+
+        Assert.Equal("diamond", hit);
     }
 
     [Theory]
@@ -1705,7 +1735,7 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     private async Task<(float X, float Y)> CenterAsync(string selector)
     {
-        var box = await opened!.View.Locator(selector).First.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");
+        var box = await SamplePage.BoxOfAsync(opened!.View.Locator(selector).First).ConfigureAwait(true);
         return (box.X + (box.Width / 2), box.Y + (box.Height / 2));
     }
 
@@ -1760,8 +1790,9 @@ public sealed class ExampleAppsE2ETests(AppFixture app) : IClassFixture<AppFixtu
 
     private static (double X, double Y, double Width, double Height) ExportClip(XDocument svg)
     {
-        Assert.Equal("url(#mussel-diagram-export-clip)", Assert.Single(svg.Root!.Elements(Svg + "g"), static x => x.Attribute("clip-path") is not null).Attribute("clip-path")!.Value);
-        var rect = svg.Descendants(Svg + "clipPath").Single(static x => x.Attribute("id")?.Value == "mussel-diagram-export-clip").Element(Svg + "rect")!;
+        var clip = Assert.Single(svg.Root!.Elements(Svg + "g"), static x => x.Attribute("clip-path") is not null).Attribute("clip-path")!.Value;
+        Assert.StartsWith("url(#mussel-diagram-export-clip-", clip, StringComparison.Ordinal);
+        var rect = svg.Descendants(Svg + "clipPath").Single(x => String.Equals($"url(#{x.Attribute("id")?.Value})", clip, StringComparison.Ordinal)).Element(Svg + "rect")!;
         return (Number("x"), Number("y"), Number("width"), Number("height"));
 
         double Number(string name) => Double.Parse(rect.Attribute(name)!.Value, CultureInfo.InvariantCulture);

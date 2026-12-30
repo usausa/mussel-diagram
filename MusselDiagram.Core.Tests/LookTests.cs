@@ -87,7 +87,7 @@ public sealed class LookTests
     }
 
     [Fact]
-    public void AnElementDeletedAndAddedAgainReportsEveryPart()
+    public void AnElementDeletedAndAddedAgainReportsWhatDiffers()
     {
         var diagram = new Diagram(LookSchema);
         diagram.Add(Node("a", 0, 0));
@@ -100,7 +100,7 @@ public sealed class LookTests
             editor.Add(Node("a", 0, 0) with { Look = new DiagramBoxLook { Fill = "#ffcdd2" } });
         });
 
-        Assert.Equal(Enum.GetValues<DiagramChangeParts>().Aggregate(static (x, y) => x | y), change!.GetChanges("a"));
+        Assert.Equal(DiagramChangeParts.Look | DiagramChangeParts.Order, change!.GetChanges("a"));
         Assert.Empty(change.Added.Concat(change.Deleted));
     }
 

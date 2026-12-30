@@ -82,6 +82,15 @@ public sealed partial class MusselDiagramView
 
     public Task ClearSelectionAsync() => SelectAsync([]);
 
+    internal async Task TakeSelectionAsync(IReadOnlyList<string>? selection)
+    {
+        scriptSelection = selection ?? scriptSelection;
+        if (scriptSelection is not null)
+        {
+            await SetSelectionAsync([.. scriptSelection.Where(IsSelectable)]).ConfigureAwait(true);
+        }
+    }
+
     internal async Task OnSelectionChangedAsync(IEnumerable<string> ids)
     {
         string[] list = [.. ids];
@@ -194,6 +203,8 @@ public sealed partial class MusselDiagramView
 
     private bool IsSelectable(string id) => (Snapshot.Find(id) is DiagramBox or DiagramLink) && !Snapshot.TreesOf(Diagram.Index).IsHidden(id);
 
+    private Task SelectResultAsync(IEnumerable<string> ids) => SelectionEnabled ? SelectAsync(ids) : Task.CompletedTask;
+
     private async Task<bool> SetSelectionAsync(IReadOnlyList<string> ids)
     {
         if (ids.SequenceEqual(SelectedIds, StringComparer.Ordinal))
@@ -233,7 +244,7 @@ public sealed partial class MusselDiagramView
             stamps.Record(e, ScriptVersion + 1);
         }
 
-        if (e.IsReset || !ScriptTables.KeepsOrder(e) || !ScriptTables.SameHidden(e, Diagram.Index))
+        if (e.IsReset || !ScriptTables.KeepsOrder(e) || !ScriptTables.SameTrees(e, Diagram.Index))
         {
             pendingChanges.Clear();
             tableChanged = true;

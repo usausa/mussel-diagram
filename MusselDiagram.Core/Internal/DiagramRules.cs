@@ -139,6 +139,13 @@ internal static class DiagramRules
         return null;
     }
 
+    public static DiagramReason? CheckRoom(DiagramSnapshot snapshot, SchemaIndex index, string? parentId, int change) =>
+        (parentId is not null) && (snapshot.Find(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree } parent) &&
+        (index.FindBoxType(parent) is DiagramGroupType { MaxChildren: { } max }) &&
+        ((snapshot.TryGetChildren(parentId, out var children) ? children.Count : 0) + change > max)
+            ? Reason(DiagramReasonKind.Nesting)
+            : null;
+
     public static IEnumerable<string> References(DiagramElement element, SchemaIndex index)
     {
         if ((element.Data is null) || (index.FindType(element) is not { GetReferences: { } getReferences } type))

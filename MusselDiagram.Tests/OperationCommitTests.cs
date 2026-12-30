@@ -121,7 +121,7 @@ public sealed class OperationCommitTests : BunitContext
 
         var result = split
             ? await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("topic", outside, "vpc", null, "branch", cut.Instance.ScriptVersion, 0))
-            : await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("topic", outside, "vpc", new DiagramLinkEnd("root"), "branch", 0));
+            : await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("topic", outside, "vpc", new DiagramLinkEnd("root"), "branch", cut.Instance.ScriptVersion, 0));
 
         Assert.True(result.Accepted);
         Assert.Equal(2, diagram.Snapshot.Links.Length);
@@ -248,7 +248,7 @@ public sealed class OperationCommitTests : BunitContext
         var group = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["vpc"], new DiagramPoint(-1, 0), false, null, null, cut.Instance.ScriptVersion, moved.Rejections));
         var resized = await cut.InvokeAsync(() => cut.Instance.CommitResizeAsync("edge", new DiagramThickness(0, 0, 1, 0), cut.Instance.ScriptVersion, group.Rejections));
         var dropped = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("server", new DiagramRect(1e12, 0, 100, 50), null, null, null, cut.Instance.ScriptVersion, resized.Rejections));
-        var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(1e12, 100, 100, 50), null, new DiagramLinkEnd("edge"), "arrow", dropped.Rejections));
+        var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(1e12, 100, 100, 50), null, new DiagramLinkEnd("edge"), "arrow", cut.Instance.ScriptVersion, dropped.Rejections));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["edge"]));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Copy));
         await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Paste));
@@ -394,7 +394,7 @@ public sealed class OperationCommitTests : BunitContext
         cut.Render(parameters => parameters.Add(p => p.CommitRejected, _ => cut.Instance.Commands.ExecuteAsync(DiagramCommands.ToggleLock)));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
-        var commit = cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("a"), new DiagramLinkEnd("blocked"), "arrow", 0));
+        var commit = cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("a"), new DiagramLinkEnd("blocked"), "arrow", cut.Instance.ScriptVersion, 0));
         var result = await commit.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         Assert.False(result.Accepted);
@@ -495,9 +495,9 @@ public sealed class OperationCommitTests : BunitContext
             .Add(p => p.Connected, connected.Add)
             .Add(p => p.CommitRejected, rejected.Add));
 
-        var accepted = await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("p1", "out"), new DiagramLinkEnd("p2", "in"), "arrow", 0));
-        var full = await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("a"), new DiagramLinkEnd("p2", "in"), "arrow", accepted.Rejections));
-        var app = await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("a"), new DiagramLinkEnd("blocked"), "arrow", full.Rejections));
+        var accepted = await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("p1", "out"), new DiagramLinkEnd("p2", "in"), "arrow", cut.Instance.ScriptVersion, 0));
+        var full = await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("a"), new DiagramLinkEnd("p2", "in"), "arrow", cut.Instance.ScriptVersion, accepted.Rejections));
+        var app = await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("a"), new DiagramLinkEnd("blocked"), "arrow", cut.Instance.ScriptVersion, full.Rejections));
 
         Assert.True(accepted.Accepted);
         var link = (DiagramLink)diagram.Find(Assert.Single(connected).LinkId)!;
@@ -538,8 +538,8 @@ public sealed class OperationCommitTests : BunitContext
             .Add(p => p.Connected, connected.Add));
         var version = diagram.Snapshot.Version;
 
-        var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(900, 0, 120, 60), null, new DiagramLinkEnd("a"), "arrow", 0));
-        var full = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(900, 200, 120, 60), null, new DiagramLinkEnd("a"), "arrow", placed.Rejections));
+        var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(900, 0, 120, 60), null, new DiagramLinkEnd("a"), "arrow", cut.Instance.ScriptVersion, 0));
+        var full = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(900, 200, 120, 60), null, new DiagramLinkEnd("a"), "arrow", cut.Instance.ScriptVersion, placed.Rejections));
 
         Assert.True(placed.Accepted);
         var e = Assert.Single(connected);
@@ -565,9 +565,9 @@ public sealed class OperationCommitTests : BunitContext
             .Add(p => p.Connected, connected.Add));
         var version = diagram.Snapshot.Version;
 
-        var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(-200, 400, 120, 60), null, new DiagramLinkEnd("p1", "in"), "arrow", 0));
-        var full = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(-200, 600, 100, 50), null, new DiagramLinkEnd("p1", "in"), "arrow", placed.Rejections));
-        var whole = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(100, 600, 100, 50), null, new DiagramLinkEnd("p2", "in"), "arrow", full.Rejections));
+        var placed = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("process", new DiagramRect(-200, 400, 120, 60), null, new DiagramLinkEnd("p1", "in"), "arrow", cut.Instance.ScriptVersion, 0));
+        var full = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(-200, 600, 100, 50), null, new DiagramLinkEnd("p1", "in"), "arrow", cut.Instance.ScriptVersion, placed.Rejections));
+        var whole = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("server", new DiagramRect(100, 600, 100, 50), null, new DiagramLinkEnd("p2", "in"), "arrow", cut.Instance.ScriptVersion, full.Rejections));
 
         Assert.True(placed.Accepted);
         Assert.Equal(version + 2, diagram.Snapshot.Version);
@@ -617,8 +617,8 @@ public sealed class OperationCommitTests : BunitContext
             .Add(static p => p.Diagram, diagram)
             .Add(p => p.Connected, connected.Add));
 
-        var outside = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("agent", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("m", "in"), "inner", 0));
-        var inside = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("agent", new DiagramRect(200, 200, 100, 50), "area", new DiagramLinkEnd("m", "in"), "inner", outside.Rejections));
+        var outside = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("agent", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("m", "in"), "inner", cut.Instance.ScriptVersion, 0));
+        var inside = await cut.InvokeAsync(() => cut.Instance.CommitPlaceAsync("agent", new DiagramRect(200, 200, 100, 50), "area", new DiagramLinkEnd("m", "in"), "inner", cut.Instance.ScriptVersion, outside.Rejections));
 
         Assert.True(outside.Accepted);
         Assert.True(inside.Accepted);

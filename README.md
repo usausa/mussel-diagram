@@ -28,8 +28,8 @@ Register the types, create a `Diagram` and show it in an interactive component. 
 @page "/"
 @using MusselDiagram
 
-<MusselDiagramPalette View="view" />
-<div style="height: 640px">
+<div style="display: grid; grid-template-columns: 180px 1fr; height: 640px">
+    <MusselDiagramPalette View="view" />
     <MusselDiagramView @ref="view" Diagram="diagram" Connected="OnConnected" />
 </div>
 
@@ -73,7 +73,7 @@ Register the types, create a `Diagram` and show it in an interactive component. 
 ```
 
 The diagram works without a view as well: `diagram.Validate()` checks the whole diagram, and `diagram.ToJson()` and `diagram.LoadJson(json)` save and load it.  
-The `Example` project shows the main features on Server and WebAssembly: a sample of shapes, groups and lines, a large office network, and sample apps for workflows, business flows with swimlanes, ER diagrams, data lineage, device monitoring, electrical single-line diagrams, mind maps, decision trees, state diagrams, capital relationship diagrams, logic circuits and AWS architecture diagrams.  
+The `Example` project shows the main features on Server and WebAssembly: a sample of shapes, groups and lines, a large office network, and sample apps for workflows, business flows with swimlanes, ER diagrams, data lineage, device monitoring, electrical single-line diagrams, mind maps, decision trees, state diagrams, capital relationship diagrams, logic circuits, seat assignments, server racks and AWS architecture diagrams.  
 
 ## 🗃️ Business data
 
@@ -134,7 +134,7 @@ private void OnChanged(object? sender, DiagramChangedEventArgs e)
 | Category | Detail |
 |---|---|
 | **Model** | Nodes, ports, links, tree groups, branches and groups that collapse and expand, nodes on the frames of groups, overlay groups that cross other groups, shared items, typed data, queries, undo and redo, merging lists of elements, and JSON with versions |
-| **Rules** | Connection rules by port, direction, kind and type, nesting, counts, permissions, locks, app rules and whole-diagram checks |
+| **Rules** | Connection rules by port, direction, kind and type, nesting, counts (also of the elements in a group), permissions, locks, app rules and whole-diagram checks |
 | **Editing** | Move (also with the nodes that tree links lead to, and onto another node of an arranged tree to change the parent), resize, connect and reconnect (also from input ports, and by a tool that draws links from the bodies of elements with a drag or two clicks), Shift to keep the aspect ratio or one axis, types that move only across or up and down, snapping and guides, box selection or panning by dragging the background, a hand tool, align and distribute, order, copy and paste (also between diagrams, browser tabs and other applications, and as an image), files, text and URLs dropped or pasted into the view for the app, placing templates, deleting a step and joining its neighbours, group and ungroup, text editing in place, and nodes that fit their text |
 | **Keyboard** | Arrow keys to move on the grid, Tab and Ctrl+arrows to go to the next element or the neighbor (along links first), Ctrl+Shift+arrows to go to the parent, the children and the siblings, Alt+Shift+arrows to move a branch, typing to start editing (also with an IME), and keys that can be given to other commands |
 | **Routes** | Orthogonal routes around obstacles, straight and curved lines, rounded corners, parallel links side by side, links from an element to itself, jumps over crossing lines, routes edited by hand, lines that stop in front of the names outside elements, and a router that can be replaced |

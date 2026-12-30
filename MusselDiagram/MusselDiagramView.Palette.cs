@@ -69,13 +69,12 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    internal Task<ScriptCommitResult> CommitItemDropAsync(string itemId, DiagramPoint position, string? parentId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal Task<ScriptCommitResult> CommitItemDropAsync(string itemId, DiagramPoint position, string? parentId, long startVersion, int rejectionsSeen)
     {
         var content = FindPaletteItem(itemId) is { } item ? ContentOf(item).Content : null;
         return CommitCopyAsync(
             rejectionsSeen,
             startVersion,
-            selection,
             false,
             ids =>
             {

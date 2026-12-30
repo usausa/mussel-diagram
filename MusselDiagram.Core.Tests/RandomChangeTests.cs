@@ -40,6 +40,35 @@ public sealed class RandomChangeTests
 
     [Theory]
     [InlineData(0)]
+    [InlineData(210)]
+    [InlineData(1050)]
+    [InlineData(1585)]
+    [InlineData(2400)]
+    [InlineData(8700)]
+    public void TouchingEveryBoxMovesNothing(int first)
+    {
+        for (var seed = first; seed < first + 15; seed++)
+        {
+            var changes = new RandomChanges(seed);
+            var diagram = changes.Diagram;
+            for (var i = 0; i < 40; i++)
+            {
+                changes.Apply(1, null);
+                var boxes = Boxes(diagram);
+                string[] ids = [.. diagram.Snapshot.Nodes.Concat<DiagramBox>(diagram.Snapshot.Groups).Select(static x => x.Id)];
+                new Diagram(diagram.Schema, diagram.Snapshot).Write(null, DiagramChangeOrigin.Api, editor =>
+                {
+                    editor.Move(ids, new DiagramPoint(1, 0));
+                    editor.Move(ids, new DiagramPoint(-1, 0));
+                    editor.Complete();
+                    Assert.Equal(boxes, Boxes(editor.Build(0)));
+                });
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
     [InlineData(100)]
     [InlineData(200)]
     [InlineData(300)]
@@ -163,8 +192,10 @@ public sealed class RandomChangeTests
         Assert.True(count > 30, $"{count}");
     }
 
-    private static string[] Boxes(Diagram diagram) =>
-        [.. diagram.Snapshot.Groups.Concat<DiagramBox>(diagram.Snapshot.Nodes).Select(static x => $"{x.Id} {x.ParentId} {x.Collapsed} {x.Bounds}").Order(StringComparer.Ordinal)];
+    private static string[] Boxes(Diagram diagram) => Boxes(diagram.Snapshot);
+
+    private static string[] Boxes(DiagramSnapshot snapshot) =>
+        [.. snapshot.Groups.Concat<DiagramBox>(snapshot.Nodes).Select(static x => $"{x.Id} {x.ParentId} {x.Collapsed} {x.Bounds}").Order(StringComparer.Ordinal)];
 
     private static void Check(DiagramSnapshot snapshot, SchemaIndex index)
     {

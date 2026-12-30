@@ -38,6 +38,36 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
         double Read(string name) => Double.Parse(match.Groups[name].Value, CultureInfo.InvariantCulture);
     }
 
+    public static async Task<LocatorBoundingBoxResult> BoxOfAsync(ILocator locator)
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            if (await locator.BoundingBoxAsync().ConfigureAwait(true) is { } box)
+            {
+                return box;
+            }
+
+            await Task.Delay(50, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }
+
+        throw new InvalidOperationException($"'{locator}' is not shown.");
+    }
+
+    public Task WatchLinkTypeAsync() =>
+        page.EvaluateAsync(
+            """
+            async () => {
+                const { DiagramController } = await import(performance.getEntriesByType('resource').find((x) => /\/MusselDiagram(\.[^/]*)?\.js/.test(x.name)).name);
+                const setOptions = DiagramController.prototype.setOptions;
+                DiagramController.prototype.setOptions = function (options) {
+                    setOptions.call(this, options);
+                    window.linkType = options.linkType;
+                };
+            }
+            """);
+
+    public Task WaitForLinkTypeAsync(string name) => page.WaitForFunctionAsync("name => window.linkType === name", name);
+
     public Task RejectCallsAsync(params string[] names) =>
         page.EvaluateAsync(
             """

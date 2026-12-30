@@ -53,11 +53,17 @@ public sealed partial class MusselDiagramView
 
     public Task FocusAsync() => RunViewAsync("focus");
 
-    internal async Task ExecuteFromScriptAsync(string name, IEnumerable<string>? selection, DiagramPoint? pointer = null)
+    internal async Task ExecuteFromScriptAsync(string name, long version, IEnumerable<string>? selection, DiagramPoint? pointer = null)
     {
         if (selection is not null)
         {
             scriptSelection = [.. selection];
+        }
+
+        if (version < stamps.Floor)
+        {
+            await RunCommandAsync(DiagramOperation.Command, static () => Reason(DiagramReasonKind.Changed), null, static () => { }, null).ConfigureAwait(true);
+            return;
         }
 
         object? argument = (pointer is { } point) && String.Equals(name, DiagramCommands.Paste, StringComparison.Ordinal) ? point : null;
@@ -342,32 +348,16 @@ public sealed partial class MusselDiagramView
     private async Task RestoreAsync(bool undo)
     {
         IReadOnlyCollection<string>? targets = null;
-        await WriteAsync(() => targets = undo ? Diagram.UndoStep() : Diagram.RedoStep()).ConfigureAwait(true);
+        await RunCommandAsync(DiagramOperation.Command, static () => null, null, () => targets = undo ? Diagram.UndoStep() : Diagram.RedoStep(), null).ConfigureAwait(true);
         if (targets is not null)
         {
-            await SelectAsync(targets).ConfigureAwait(true);
-        }
-    }
-
-    private async Task WriteAsync(Action write)
-    {
-        var turn = await EnterGateAsync().ConfigureAwait(true);
-        turn?.Begin();
-        try
-        {
-            if (!IsDisposed)
-            {
-                write();
-            }
-        }
-        finally
-        {
-            turn?.End();
+            await SelectResultAsync(targets).ConfigureAwait(true);
         }
     }
 
     private async Task<bool> RunCommandAsync(DiagramOperation operation, Func<DiagramReason?> check, Func<Task<DiagramReason?>>? before, Action write, Func<DiagramSnapshot, Task>? after)
     {
+        var diagram = Diagram;
         var turn = await EnterGateAsync().ConfigureAwait(true);
         turn?.Begin();
         DiagramReason localized;
@@ -378,14 +368,14 @@ public sealed partial class MusselDiagramView
                 return false;
             }
 
-            var reason = check();
+            var reason = Check();
             if ((reason is null) && (before is not null))
             {
                 var snapshot = Snapshot;
                 reason = await HandleAsync(turn, before).ConfigureAwait(true);
-                if ((reason is null) && !ReferenceEquals(snapshot, Snapshot))
+                if ((reason is null) && (!ReferenceEquals(diagram, Diagram) || !ReferenceEquals(snapshot, Snapshot)))
                 {
-                    reason = check();
+                    reason = Check();
                 }
             }
 
@@ -410,6 +400,8 @@ public sealed partial class MusselDiagramView
 
         await RunViewAsync("showReason", localized.Message ?? string.Empty).ConfigureAwait(true);
         return false;
+
+        DiagramReason? Check() => ReferenceEquals(diagram, Diagram) ? check() : Reason(DiagramReasonKind.Changed);
     }
 
     private async Task GroupAsync(Func<GroupingResult> create)
@@ -433,7 +425,7 @@ public sealed partial class MusselDiagramView
             null).ConfigureAwait(true);
         if (accepted && (result.Edit is not null))
         {
-            await SelectAsync(result.Selection).ConfigureAwait(true);
+            await SelectResultAsync(result.Selection).ConfigureAwait(true);
         }
     }
 

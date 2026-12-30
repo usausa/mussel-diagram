@@ -143,7 +143,7 @@ public sealed class MindMapE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
     private async Task<(float X, float Y)> CenterAsync(string selector)
     {
-        var box = await opened!.View.Locator(selector).First.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");
+        var box = await SamplePage.BoxOfAsync(opened!.View.Locator(selector).First).ConfigureAwait(true);
         return (box.X + (box.Width / 2), box.Y + (box.Height / 2));
     }
 

@@ -137,7 +137,7 @@ public sealed class StateE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var (overX, overY) = await opened.PointAsync(x, y).ConfigureAwait(true);
         await mouse.MoveAsync(overX - 2, overY - 2).ConfigureAwait(true);
         await mouse.MoveAsync(overX, overY).ConfigureAwait(true);
-        var arrow = await opened.View.Locator($".mussel-diagram-overlay [data-arrow='{side}']").BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The arrow is not shown.");
+        var arrow = await SamplePage.BoxOfAsync(opened.View.Locator($".mussel-diagram-overlay [data-arrow='{side}']")).ConfigureAwait(true);
         var (endX, endY) = await opened.PointAsync(toX, toY).ConfigureAwait(true);
         await mouse.MoveAsync(arrow.X + (arrow.Width / 2), arrow.Y + (arrow.Height / 2)).ConfigureAwait(true);
         await mouse.DownAsync().ConfigureAwait(true);

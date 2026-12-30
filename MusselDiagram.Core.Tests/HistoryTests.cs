@@ -721,7 +721,7 @@ public sealed class HistoryTests
         diagram.Add(Node("c", 400, 400));
         diagram.Connect(Link("ab", "a", "b"));
         diagram.ClearHistory();
-        diagram.Replace((DiagramLink)diagram.Find("ab")! with { Route = way });
+        SetRoute(diagram, "ab", way);
 
         diagram.Replace((DiagramNode)diagram.Find("c")! with { Label = "new" }, Skip);
         diagram.Undo();
@@ -752,7 +752,7 @@ public sealed class HistoryTests
         using (diagram.BeginUpdate())
         {
             diagram.Replace((DiagramNode)diagram.Find("a")! with { Label = "new" });
-            diagram.Replace((DiagramLink)diagram.Find("ab")! with { Route = way });
+            SetRoute(diagram, "ab", way);
         }
 
         diagram.Replace((DiagramNode)diagram.Find("a")! with { Label = "newer" }, Skip);
@@ -848,7 +848,7 @@ public sealed class HistoryTests
 
         diagram.Move(["a"], new DiagramPoint(3, 0));
 
-        Assert.Equal((1, 20, false, true), (changes, X(diagram, "a"), diagram.CanUndo, diagram.CanRedo));
+        Assert.Equal((0, 20, false, true), (changes, X(diagram, "a"), diagram.CanUndo, diagram.CanRedo));
         diagram.Add(Node("d", 600, 0));
         diagram.Delete(["d"], Merge);
         Assert.False(diagram.CanUndo);

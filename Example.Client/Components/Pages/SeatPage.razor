@@ -1,0 +1,39 @@
+@page "/seat"
+
+<PageTitle>座席表 - MusselDiagram</PageTitle>
+
+<div class="diagram-page diagram-with-palette">
+    <aside class="diagram-sidebar seat-sidebar" data-panel="employees">
+        <input type="search" class="large-search seat-search" placeholder="氏名検索" aria-label="氏名検索" data-action="search" @bind="query" @bind:event="oninput" @bind:after="Search" @onkeydown="OnSearchKey" />
+        <div class="seat-list">
+            <div class="seat-heading">未割り当て</div>
+            @foreach (var employee in Found.Where(x => SeatOf(x) is null))
+            {
+                <MusselDiagramDragSource @key="employee.Id" Type="@SeatDiagrams.PersonType" Value="@employee.Id" class="seat-employee" data-employee="@employee.Id" data-presence="@SeatDiagrams.PresenceName(employee.Presence)">
+                    <span class="seat-name">@employee.Name</span>
+                    <span class="seat-detail">@employee.Department</span>
+                </MusselDiagramDragSource>
+            }
+            <div class="seat-heading">割り当て済み</div>
+            @foreach (var employee in Found.Where(x => SeatOf(x) is not null))
+            {
+                <button @key="employee.Id" type="button" class="seat-employee" data-employee="@employee.Id" data-presence="@SeatDiagrams.PresenceName(employee.Presence)" @onclick="@(() => FocusAsync(employee))">
+                    <span class="seat-name">@employee.Name</span>
+                    <span class="seat-detail">@SeatOf(employee)</span>
+                </button>
+            }
+        </div>
+    </aside>
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" @bind-Tool="tool" ConnectEnabled="false" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Overlays="overlays" BadgeKinds="SeatDiagrams.BadgeKinds" Dropping="OnDropping" Pasting="OnPasting" class="example-seat">
+            <Background>
+                <image href="images/floor.svg" x="0" y="20" width="980" height="500" />
+            </Background>
+            <ChildContent>
+                <SelectionButtons />
+            </ChildContent>
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" />
+    </div>
+</div>

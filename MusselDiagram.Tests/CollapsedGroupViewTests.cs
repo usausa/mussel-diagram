@@ -29,6 +29,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         NodeTypes =
         [
             new DiagramNodeType { Name = "server" },
+            new DiagramNodeType { Name = "central", TreeArrangement = new DiagramMindMapLayout() },
             new DiagramNodeType { Name = "sealed", Permissions = DiagramPermissions.All & ~DiagramPermissions.Connect }
         ],
         GroupTypes =
@@ -66,7 +67,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         Assert.Equal(("400", "40"), SizeOf(Group(cut, "g").QuerySelector(".mussel-diagram-group-hit")!));
         Assert.DoesNotContain("mussel-diagram-fill-hit", Group(cut, "g").ClassList);
 
-        await cut.InvokeAsync(() => bridge.ToggleCollapseAsync("g"));
+        await cut.InvokeAsync(() => bridge.ToggleCollapseAsync("g", cut.Instance.ScriptVersion));
 
         Assert.Equal("translate(0,0)", Group(cut, "g").GetAttribute("transform"));
         Assert.Equal(("400", "40"), SizeOf(Group(cut, "g").QuerySelector("rect.mussel-diagram-shape")!));
@@ -77,7 +78,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         Assert.Empty(cut.FindAll("[data-id='k'], [data-id='n'], [data-id='m'], [data-id='nm']"));
         Assert.Equal("M600,20L410,20", cut.Find("[data-id='on'] .mussel-diagram-link-line").GetAttribute("d"));
 
-        await cut.InvokeAsync(() => bridge.ToggleCollapseAsync("g"));
+        await cut.InvokeAsync(() => bridge.ToggleCollapseAsync("g", cut.Instance.ScriptVersion));
 
         Assert.Equal((null, null, "translate(386,20)"), ButtonOf(cut, "g"));
         Assert.NotEmpty(cut.FindAll("[data-id='nm']"));
@@ -101,6 +102,46 @@ public sealed class CollapsedGroupViewTests : BunitContext
     }
 
     [Fact]
+    public async Task TheScriptKnowsTheTreesWhoseRootsAreInAFoldedGroup()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Mode = JSRuntimeMode.Loose;
+        var diagram = CreateNested();
+        diagram.Replace(Box(diagram, "root") with { ParentId = "inner", Type = "central" });
+        Assert.False(Table(diagram)["leaf"].TryGetProperty("treeFlow", out _));
+        Fold(diagram, "inner");
+        Assert.Equal(["mindmap", "mindmap"], FlowsOf("topic", "leaf"));
+        var cut = RenderView(diagram);
+        var sent = controller.Invocations["setTable"].Count;
+
+        await cut.InvokeAsync(() => diagram.Replace(Box(diagram, "root") with { Type = "server" }));
+
+        Assert.Equal(sent + 1, controller.Invocations["setTable"].Count);
+        Assert.False(Table(diagram)["leaf"].TryGetProperty("treeFlow", out _));
+
+        IEnumerable<string?> FlowsOf(params string[] ids) => ids.Select(x => Table(diagram)[x].GetProperty("treeFlow").GetString());
+    }
+
+    [Fact]
+    public async Task ALinkThatStartsCountingAsATreeLinkIsSentAgain()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Mode = JSRuntimeMode.Loose;
+        var diagram = CreateNested();
+        diagram.Connect(new DiagramLink { Id = "leaf-root", Type = "branch", Source = new DiagramLinkEnd("leaf"), Target = new DiagramLinkEnd("root") });
+        Assert.Equal([true, true, false], TreeLinks());
+        var cut = RenderView(diagram);
+        var sent = controller.Invocations["setTable"].Count;
+
+        await cut.InvokeAsync(() => diagram.Delete(["root-topic"]));
+
+        Assert.Equal(sent + 1, controller.Invocations["setTable"].Count);
+        Assert.Equal([true, true], TreeLinks());
+
+        IEnumerable<bool> TreeLinks() => diagram.Snapshot.Links.Select(x => Table(diagram)[x.Id].TryGetProperty("tree", out _));
+    }
+
+    [Fact]
     public async Task AReadOnlyViewShowsTheHeaderWithoutTheButton()
     {
         var diagram = CreateDiagram();
@@ -111,7 +152,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         Assert.Empty(cut.FindAll(".mussel-diagram-collapse, .mussel-diagram-group-hit"));
 
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["g"]));
-        await cut.InvokeAsync(() => new DiagramScriptBridge(cut.Instance).ToggleCollapseAsync("g"));
+        await cut.InvokeAsync(() => new DiagramScriptBridge(cut.Instance).ToggleCollapseAsync("g", cut.Instance.ScriptVersion));
 
         Assert.True(Box(diagram, "g").Collapsed);
         foreach (var name in new[] { DiagramCommands.ToggleCollapse, DiagramCommands.ExpandAll, DiagramCommands.CollapseAll })
@@ -274,7 +315,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
 
         foreach (var id in new[] { "g", "k", "s", "n", "missing" })
         {
-            await cut.InvokeAsync(() => bridge.ToggleCollapseAsync(id));
+            await cut.InvokeAsync(() => bridge.ToggleCollapseAsync(id, cut.Instance.ScriptVersion));
         }
 
         Assert.Equal(["g"], diagram.Snapshot.Groups.Cast<DiagramBox>().Concat(diagram.Snapshot.Nodes).Where(static x => x.Collapsed).Select(static x => x.Id));
@@ -373,7 +414,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
         {
             var moved = await cut.InvokeAsync(() => view.CommitMoveAsync(["o"], new DiagramPoint(1, 0), true, parent, null, view.ScriptVersion, rejected.Count));
             var dropped = await cut.InvokeAsync(() => view.CommitDropAsync("server", new DiagramRect(100, 500, 100, 50), parent, null, null, view.ScriptVersion, rejected.Count));
-            var placed = await cut.InvokeAsync(() => view.CommitPlaceAsync("server", new DiagramRect(250, 500, 100, 50), parent, new DiagramLinkEnd("o"), "arrow", rejected.Count));
+            var placed = await cut.InvokeAsync(() => view.CommitPlaceAsync("server", new DiagramRect(250, 500, 100, 50), parent, new DiagramLinkEnd("o"), "arrow", view.ScriptVersion, rejected.Count));
             results.AddRange([moved.Accepted, dropped.Accepted, placed.Accepted]);
         }
 

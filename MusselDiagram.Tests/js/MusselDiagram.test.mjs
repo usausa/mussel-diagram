@@ -7,7 +7,7 @@ import {
     canDrawAt, embedImages, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
     parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint, nextLoop,
-    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, isFull, previewSize, previewPosition, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
+    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace, resizePlaces, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, isFull, previewSize, previewPosition, editedText, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -318,6 +318,28 @@ test('a handle sits at the free place nearest to the middle of its segment', () 
     assert.equal(place([], 51), null);
     assert.deepEqual(handlePlace({ x: 10, y: 20 }, { x: 70, y: 100 }, 50, []), { x: 40, y: 60 });
     assert.deepEqual(handlePlace({ x: 10, y: 20 }, { x: 70, y: 100 }, 15, [{ left: 0, top: 40, right: 100, bottom: 68 }]), { x: 46, y: 68 });
+});
+
+test('a resize handle moves along its side away from a port', () => {
+    const port = (side, ratio) => ({ id: `${side}${ratio}`, side, ratio, offset: 0 });
+    const places = (ports, zoom = 1, badges = [], w = 100, h = 50) => Object.fromEntries(resizePlaces({ id: 'a', x: 10, y: 20, w, h, ports }, zoom, badges).map(({ handle, x, y }) => [handle, [x, y]]));
+    const plain = { nw: [10, 20], n: [60, 20], ne: [110, 20], e: [110, 45], se: [110, 70], s: [60, 70], sw: [10, 70], w: [10, 45] };
+    assert.deepEqual(places([]), plain);
+    assert.deepEqual(places(undefined), plain);
+    assert.deepEqual(places([port('top', 0.2), port('right', 0.1), port('left', 0.9)]), plain);
+    assert.deepEqual(places([port('top', 0.5), port('right', 0.5)]), { ...plain, n: [50, 20], e: [110, 35] });
+    assert.deepEqual(places([port('top', 0.5), port('top', 0.4)]), { ...plain, n: [70, 20] });
+    assert.deepEqual(places([port('top', 0.5)], 2), { ...plain, n: [53, 20] });
+    const { e, ...rest } = plain;
+    assert.deepEqual(places([port('right', 0.5)], 1, [], 100, 50 - 20), { ...rest, se: [110, 50], s: [60, 50], sw: [10, 50], w: [10, 35] });
+});
+
+test('a corner under a badge that can be clicked has no resize handle', () => {
+    const handles = (badge, zoom = 1) => resizePlaces({ id: 'a', x: 0, y: 0, w: 100, h: 50 }, zoom, [badge]).map(({ handle, x }) => `${handle}${x}`);
+    assert.deepEqual(handles({ left: 92, top: -8, right: 108, bottom: 8 }), ['nw0', 'n50', 'e100', 'se100', 's50', 'sw0', 'w0']);
+    assert.deepEqual(handles({ left: 105, top: -8, right: 121, bottom: 8 }), ['nw0', 'n50', 'ne100', 'e100', 'se100', 's50', 'sw0', 'w0']);
+    assert.deepEqual(handles({ left: 105, top: -8, right: 121, bottom: 8 }, 0.5), ['nw0', 'n50', 'e100', 'se100', 's50', 'sw0', 'w0']);
+    assert.deepEqual(handles({ left: 40, top: -8, right: 108, bottom: 8 }), ['nw0', 'n34', 'e100', 'se100', 's50', 'sw0', 'w0']);
 });
 
 test('links end on the outline of ellipses and diamonds', () => {
@@ -2237,7 +2259,7 @@ test('the preview of the place tool follows the pointer only over the view and o
     assert.equal(named(controller, 'update').length, 1);
 });
 
-const paletteItem = (id, extra = {}) => ({ id, x: 13, y: 27, w: 200, h: 100, types: ['server', 'queue'], counts: { queue: 2 }, ...extra });
+const paletteItem = (id, extra = {}) => ({ id, x: 13, y: 27, w: 200, h: 100, types: ['server', 'queue'], roots: 2, counts: { queue: 2 }, ...extra });
 
 test('the place tool places an item of the palette before a type', () => {
     const controller = placingController();
@@ -2291,6 +2313,121 @@ test('an item of the palette nests where every outer element can and counts all 
     assert.ok(!isFull(schema, types.get('server'), () => 100));
 });
 
+function limitedController() {
+    const controller = Object.create(DiagramController.prototype);
+    const seats = { room: [0, 0, 500, 300], full: [20, 40, 100, 100], empty: [220, 40, 100, 100] };
+    const boxes = Object.entries(seats).map(([id, [x, y, w, h]]) => ({ id, kind: 'group', type: id === 'room' ? 'room' : 'seat', x, y, w, h, parent: id === 'room' ? null : 'room', registered: true }));
+    const person = (id, parent, x) => ({ id, kind: 'node', type: 'person', x, y: 60, w: 40, h: 40, parent, registered: true });
+    const table = new DiagramTable({ version: 1, boxes: [...boxes, person('a', 'full', 40), person('b', null, 600), person('c', null, 700)], links: [] });
+    const reasons = [];
+    const marks = [];
+    Object.assign(controller, {
+        reasons,
+        marks,
+        table,
+        schema: { types: new Map([['person', { name: 'person', w: 40, h: 40, attachable: true }], ['room', { name: 'room' }], ['seat', { name: 'seat', maxChildren: 1 }]]), reasons: {} },
+        view: { x: 0, y: 0, zoom: 1 },
+        options: { snapToGrid: false },
+        updateTreeTarget: () => false,
+        element: (id) => id,
+        mark: (id) => marks.push(id),
+        clearMarks() { marks.length = 0; },
+        setNotAllowed(value) { controller.blocked = value; },
+        showReason: (text) => reasons.push(text),
+        hideReason() { },
+        hideStickyReason() { },
+        markSplit() { },
+        drawGuides() { },
+        drawExternalPreview() { },
+        spliceAt: () => null,
+    });
+    return controller;
+}
+
+test('a full group is not a place to move an element to', () => {
+    const controller = limitedController();
+    const drag = (roots, parent, extra = {}) => ({ roots, moving: new Set(roots), rootTypes: roots.map(() => 'person'), canReparent: true, parent, ...extra });
+    const over = (state, x, y) => {
+        state.at = { x, y };
+        controller.updateDropTarget(state);
+        return [state.target, Boolean(state.nestBlocked), [...controller.marks]];
+    };
+    const one = drag(['b'], null);
+    assert.deepEqual(over(one, 70, 90), [null, true, []]);
+    assert.deepEqual(controller.reasons, ['nesting']);
+    assert.ok(controller.blocked);
+    assert.deepEqual(over(one, 270, 90), ['empty', false, ['empty']]);
+    assert.ok(!controller.blocked);
+    assert.deepEqual(over(one, 400, 90), ['room', false, ['room']]);
+    assert.deepEqual(over(drag(['b', 'c'], null), 270, 90), [null, true, []]);
+    assert.deepEqual(over(drag(['a'], 'full'), 70, 90), ['full', false, []]);
+    assert.deepEqual(over(drag(['a'], 'full', { copy: true }), 70, 90), ['full', true, []]);
+    assert.deepEqual(over(drag(['a'], 'full', { copy: true }), 270, 90), ['empty', false, ['empty']]);
+});
+
+test('an element does not split a link over a full group', () => {
+    const controller = limitedController();
+    controller.root = { getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+    controller.spliceAt = () => ({ linkId: 'l' });
+    controller.markSplit = (state, split) => { state.split = split; };
+    const at = { x: 70, y: 90 };
+    const drag = { roots: ['b'], links: new Set(), at, world: at, point: at, dx: 0, dy: 0 };
+    const [free, blocked] = [false, true].map((nestBlocked) => {
+        const state = { ...drag, nestBlocked };
+        controller.updateSplit(state);
+        return state.split?.linkId ?? null;
+    });
+    assert.deepEqual([free, blocked], ['l', null]);
+});
+
+test('a new element is not selected while the selection is off', () => {
+    const controller = limitedController();
+    const selected = [];
+    Object.assign(controller, { selectionSends: 1, pending: [], setSelection: (ids) => selected.push(...ids), sendSelection() { } });
+    controller.options = { selectionEnabled: false };
+    controller.selectNew('a', 1);
+    assert.deepEqual(selected, []);
+    controller.options = { selectionEnabled: true };
+    controller.selectNew('a', 1);
+    assert.deepEqual(selected, ['a']);
+});
+
+test('a full group is not a place to add an element to', () => {
+    const controller = limitedController();
+    const placed = (type, x, y) => {
+        const external = { type, point: { x, y }, client: { x, y }, bounds: { x, y, w: 40, h: 40 } };
+        controller.showPlacement(external, { x, y }, false);
+        return [external.parent, external.allowed, external.reason, [...controller.marks]];
+    };
+    const person = controller.schema.types.get('person');
+    assert.deepEqual(placed(person, 70, 90), [undefined, false, 'nesting', []]);
+    assert.deepEqual(placed(person, 270, 90), ['empty', true, null, ['empty']]);
+    assert.deepEqual(placed(person, 400, 90), ['room', true, null, ['room']]);
+    assert.deepEqual(placed(person, 600, 90), [null, true, null, []]);
+    const item = (roots) => itemType(paletteItem('a', { types: ['person'], roots, counts: {} }));
+    assert.deepEqual(placed(item(1), 270, 90), ['empty', true, null, ['empty']]);
+    assert.deepEqual(placed(item(2), 270, 90), [undefined, false, 'nesting', []]);
+});
+
+test('an element does not attach to the frame of a full group', () => {
+    const controller = limitedController();
+    assert.equal(controller.frameNear({ x: 220, y: 90 }, 'person', null)?.group, 'empty');
+    assert.equal(controller.frameNear({ x: 20, y: 90 }, 'person', null), null);
+    assert.equal(controller.frameNear({ x: 20, y: 90 }, 'person', null, 'full')?.group, 'full');
+});
+
+test('a quick add does not go into a full group', () => {
+    const controller = limitedController();
+    const person = controller.schema.types.get('person');
+    const at = (x, y) => ({ x: x - 20, y: y - 20, w: 40, h: 40 });
+    const beside = { kind: 'beside' };
+    assert.equal(controller.placementParent({ kind: 'point' }, person, at(70, 90), null), undefined);
+    assert.equal(controller.placementParent({ kind: 'point' }, person, at(270, 90), null), 'empty');
+    assert.equal(controller.placementParent({ kind: 'point' }, person, at(600, 90), null), null);
+    assert.equal(controller.placementParent(beside, person, at(600, 90), controller.table.boxes.get('a')), undefined);
+    assert.equal(controller.placementParent(beside, person, at(600, 90), controller.table.boxes.get('b')), null);
+});
+
 test('a dropped item of the palette commits its id and its place', () => {
     const calls = [];
     const controller = Object.create(DiagramController.prototype);
@@ -2319,7 +2456,160 @@ test('the preview opens beside the palette and stays inside the window', () => {
     const size = { width: 280, height: 200 };
     assert.deepEqual(previewPosition(palette, { top: 300, height: 32 }, size, 1000, 800), { left: 208, top: 216 });
     assert.deepEqual(previewPosition({ left: 800, right: 1000 }, { top: 0, height: 32 }, size, 1000, 800), { left: 512, top: 0 });
-    assert.deepEqual(previewPosition(palette, { top: 780, height: 32 }, size, 300, 800), { left: 0, top: 600 });
+});
+
+test('the preview opens below or above the item without room beside the palette', () => {
+    const palette = { left: 0, right: 1000 };
+    const size = { width: 280, height: 200 };
+    assert.deepEqual(previewPosition(palette, { left: 0, top: 40, height: 32 }, size, 1000, 800), { left: 0, top: 80 });
+    assert.deepEqual(previewPosition(palette, { left: 0, top: 560, height: 32 }, size, 1000, 800), { left: 0, top: 600 });
+    assert.deepEqual(previewPosition(palette, { left: 0, top: 561, height: 32 }, size, 1000, 800), { left: 0, top: 353 });
+    assert.deepEqual(previewPosition({ left: 287, right: 1000 }, { left: 900, top: 40, height: 32 }, size, 1000, 800), { left: 720, top: 80 });
+    assert.deepEqual(previewPosition({ left: 288, right: 1000 }, { left: 900, top: 140, height: 32 }, size, 1000, 800), { left: 0, top: 56 });
+});
+
+test('the text of an editor is compared as the editor holds it', () => {
+    assert.equal(editedText('a\r\nb\rc\nd', 2), 'a\nb\nc\nd');
+    assert.equal(editedText('a \r\n b', 1), 'a b');
+    assert.equal(editedText('a b', 1), 'a b');
+});
+
+test('an editor that closes without a change writes nothing', (t) => {
+    withGlobals(t, { getComputedStyle: () => ({}) });
+    for (const [text, maxLines, shown, edited] of [['x\r\ny', 2, 'x\ny', 'x\nz'], ['x\r\ny', 1, 'x\ny', 'x z']]) {
+        const calls = [];
+        const input = { value: '', classList: { add() { } }, setAttribute() { }, focus() { }, select() { } };
+        const label = { hasAttribute: () => false, getAttribute: (name) => (name === 'data-label' ? text : null), setAttribute() { } };
+        const controller = Object.create(DiagramController.prototype);
+        Object.assign(controller, {
+            table: { version: 3, boxes: new Map([['a', { id: 'a', x: 0, y: 0, w: 10, h: 10 }]]), links: new Map() },
+            options: { optimistic: false },
+            view: { x: 0, y: 0, zoom: 1 },
+            sink: input,
+            editableSlots: () => [{ name: 'label', maxLines }],
+            element: () => null,
+            slotElement: () => label,
+            commit: () => calls.push('commit'),
+            closeEditor() { calls.push('close'); this.editor = null; },
+        });
+        for (const name of ['endLinking', 'hideReason', 'setSpace', 'showRing', 'placeEditor', 'revealEditing', 'placeSelectionBar']) {
+            controller[name] = () => { };
+        }
+        controller.openEditor('a', 'label', false);
+        input.value = shown;
+        controller.finishEdit(true);
+        assert.deepEqual(calls, ['close']);
+        controller.openEditor('a', 'label', false);
+        input.value = edited;
+        controller.finishEdit(true);
+        assert.deepEqual(calls, ['close', 'commit']);
+    }
+});
+
+test('a drag from a badge or the button that folds moves the element', () => {
+    for (const kind of ['badge', 'collapse']) {
+        const calls = [];
+        const pressed = (id, movable = true) => {
+            const controller = Object.create(DiagramController.prototype);
+            Object.assign(controller, {
+                options: {},
+                touches: new Map(),
+                table: { boxes: new Map([['a', { id: 'a' }]]), links: new Map([['l', { id: 'l' }]]) },
+                press: { pointerId: 1, x: 10, y: 10, threshold: 4, timer: 0, hit: { kind, id, index: 0 } },
+                connectTool: () => false,
+                panTool: () => false,
+                startMove(press) { calls.push(['move', press.hit.id]); this.drag = movable ? { kind: 'move' } : null; return movable; },
+                click: (press) => calls.push(['click', press.hit.id]),
+                finishDrag() { calls.push(['drop']); this.drag = null; },
+                point: () => ({ x: 0, y: 0 }),
+                root: { classList: { add() { } } },
+            });
+            for (const name of ['aimLinking', 'aimPlacing', 'focusPressed', 'aimPan', 'captureCover', 'placeSelectionBar', 'clearHover', 'requestFrame', 'notifyClick']) {
+                controller[name] = () => { };
+            }
+            return controller;
+        };
+        const drag = (controller, x) => {
+            controller.onPointerMove({ pointerId: 1, pointerType: 'mouse', clientX: x, clientY: 10 });
+            controller.onPointerUp({ pointerId: 1, clientX: x, clientY: 10 });
+            return calls.splice(0);
+        };
+        assert.deepEqual(drag(pressed('a'), 13), [['click', 'a']]);
+        assert.deepEqual(drag(pressed('a'), 14), [['move', 'a'], ['drop']]);
+        assert.deepEqual(drag(pressed('a', false), 300), [['move', 'a']]);
+        assert.deepEqual(drag(pressed('l'), 300), []);
+    }
+});
+
+test('Alt works on a placement without a move of the pointer', () => {
+    const controller = placingController({ tool: 'place', placingType: 'server' });
+    controller.applyTool();
+    Object.assign(controller.placing, { inside: true, point: { x: 5, y: 5 } });
+    controller.calls.length = 0;
+    controller.updatePlacement({ key: 'Alt', altKey: true });
+    assert.ok(controller.placing.alt);
+    controller.updatePlacement({ key: 'Alt', altKey: true });
+    controller.updatePlacement({ key: 'Shift', altKey: false });
+    assert.deepEqual(controller.calls, [['frame']]);
+
+    const external = { alt: false, inside: true, point: { x: 7, y: 7 }, type: { name: 'server' } };
+    controller.external = external;
+    controller.calls.length = 0;
+    controller.updatePlacement({ key: 'Alt', altKey: true });
+    assert.deepEqual([external.alt, controller.calls], [true, [['update', { x: 7, y: 7 }]]]);
+    external.inside = false;
+    controller.calls.length = 0;
+    controller.updatePlacement({ key: 'Alt', altKey: false });
+    assert.deepEqual([external.alt, controller.calls], [false, []]);
+});
+
+test('a resize goes on while the links it holds stay the same', () => {
+    const controller = Object.create(DiagramController.prototype);
+    const links = new Map([['g', new Set(['x'])], ['gate', new Set(['y'])]]);
+    controller.table = { linksOf: (ids) => new Set(ids.flatMap((id) => [...links.get(id)])) };
+    const drag = { kind: 'resize', id: 'g', held: ['g', 'gate'], links: new Set(['x', 'y']) };
+    assert.equal(controller.dragSetsChanged(drag), false);
+    links.set('gate', new Set());
+    assert.equal(controller.dragSetsChanged(drag), true);
+});
+
+test('a fit to a view without a size is made again when the view gets its size', () => {
+    const views = [];
+    const make = () => {
+        const controller = Object.create(DiagramController.prototype);
+        Object.assign(controller, {
+            options: { minZoom: 0.1, maxZoom: 4 },
+            root: { clientWidth: 0, clientHeight: 0 },
+            size: { width: 0, height: 0 },
+            view: { x: 0, y: 0, zoom: 1 },
+            table: { boxes: new Map([['a', {}]]), links: new Map() },
+            selection: new Set(['a']),
+            boundsOf: () => ({ x: 100, y: 100, width: 200, height: 100 }),
+            drawnBounds: (bounds) => bounds,
+            foldGesture() { },
+            applyView() { },
+            notifyViewport() { views.push(this.view); },
+        });
+        return controller;
+    };
+    const show = (controller) => {
+        Object.assign(controller.root, { clientWidth: 440, clientHeight: 240 });
+        controller.onResize();
+        return views.at(-1);
+    };
+    const fitted = { zoom: 2, x: -180, y: -180 };
+    for (const fit of [(c) => c.fit({ x: 100, y: 100, width: 200, height: 100 }, 20), (c) => c.fitAll(20), (c) => c.fitSelection(20)]) {
+        const controller = make();
+        fit(controller);
+        assert.deepEqual(show(controller), fitted);
+        controller.root.clientWidth = 640;
+        controller.onResize();
+        assert.deepEqual(views.at(-1), { zoom: 2, x: -80, y: -180 });
+    }
+    const moved = make();
+    moved.fitAll(20);
+    moved.setView(1, 200, 150);
+    assert.deepEqual(show(moved), { zoom: 1, x: 20, y: -30 });
 });
 
 function hoverSource(t) {
@@ -2403,6 +2693,30 @@ test('folders are left out of the dropped files', () => {
 
 test('the drop effect is one the source allows', () => {
     assert.deepEqual(['copy', 'copyMove', 'all', 'uninitialized', 'link', 'linkMove', 'move'].map(dropEffectOf), ['copy', 'copy', 'copy', 'copy', 'link', 'link', 'move']);
+});
+
+test('an element whose tree has its root in a folded group is arranged', () => {
+    const controller = Object.create(DiagramController.prototype);
+    const boxes = [
+        { id: 'root', kind: 'node', type: 'central', x: 0, y: 0, w: 100, h: 50 },
+        { id: 'a', kind: 'node', type: 'topic', x: 200, y: 0, w: 100, h: 50 },
+        { id: 'band', kind: 'group', type: 'vpc', folded: true, x: 0, y: 200, w: 200, h: 40 },
+        { id: 'b', kind: 'node', type: 'topic', x: 300, y: 200, w: 100, h: 50, treeFlow: 'mindmap' },
+        { id: 'c', kind: 'node', type: 'topic', x: 500, y: 200, w: 100, h: 50 },
+    ];
+    const links = [
+        { id: 'root-a', source: 'root', target: 'a', tree: true },
+        { id: 'hidden-b', source: 'hidden', sourceBand: 'band', target: 'b', tree: true },
+        { id: 'b-c', source: 'b', target: 'c', tree: true },
+    ];
+    Object.assign(controller, {
+        table: new DiagramTable({ version: 1, boxes, links }),
+        schema: { types: new Map([['central', { treeFlow: 'right' }]]) },
+    });
+    const arranged = (id) => controller.arranged(controller.table.boxes.get(id));
+    assert.deepEqual(['root', 'a', 'band', 'b', 'c'].map(arranged), [false, true, false, true, false]);
+    assert.deepEqual(['a', 'b', 'c'].map((id) => controller.arrangedFlow(id)), ['right', 'mindmap', null]);
+    assert.deepEqual([...controller.table.links.values()].map((link) => controller.treeFlow(link)), ['right', null, null]);
 });
 
 function receivingController(options = {}) {
@@ -2809,6 +3123,7 @@ function commandController(t) {
     Object.assign(controller, {
         opened,
         seen,
+        table: { version: 1 },
         selection: new Set(),
         selectionSends: 0,
         selectionsInFlight: new Set(),

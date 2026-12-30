@@ -10,7 +10,7 @@ internal static class ScriptTables
         var trees = snapshot.TreesOf(index);
         return new(
             version,
-            [.. snapshot.Groups.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, trees, templates)), .. snapshot.Nodes.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, index, trees, templates))],
+            [.. snapshot.Groups.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, snapshot, index, trees, templates)), .. snapshot.Nodes.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, snapshot, index, trees, templates))],
             [.. snapshot.Links.Where(x => !trees.IsHidden(x.Id)).Select(x => Link(x, snapshot, index, trees))]);
     }
 
@@ -29,7 +29,7 @@ internal static class ScriptTables
             switch (snapshot.Find(id))
             {
                 case DiagramBox box:
-                    boxes.Add(Box(box, index, trees, templates));
+                    boxes.Add(Box(box, snapshot, index, trees, templates));
                     break;
                 case DiagramLink link:
                     links.Add(Link(link, snapshot, index, trees));
@@ -41,8 +41,12 @@ internal static class ScriptTables
         return new ScriptChanges(version, boxes, [.. labels], links, [.. removed]);
     }
 
-    public static bool SameHidden(DiagramChangedEventArgs change, SchemaIndex index) =>
-        change.Before.TreesOf(index).SameHidden(change.After.TreesOf(index));
+    public static bool SameTrees(DiagramChangedEventArgs change, SchemaIndex index)
+    {
+        var (before, after) = (change.Before.TreesOf(index), change.After.TreesOf(index));
+        return ReferenceEquals(before, after) ||
+            (before.SameHidden(after) && before.SameConflicts(after) && Flows(change.Before, index, before).SetEquals(Flows(change.After, index, after)));
+    }
 
     public static bool KeepsOrder(DiagramChangedEventArgs change)
     {
@@ -147,7 +151,7 @@ internal static class ScriptTables
         return true;
     }
 
-    private static ScriptBox Box(DiagramBox box, SchemaIndex index, TreeIndex trees, DiagramTemplateSet? templates)
+    private static ScriptBox Box(DiagramBox box, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, DiagramTemplateSet? templates)
     {
         var type = index.FindBoxType(box);
         var bounds = index.ShownBounds(box);
@@ -172,6 +176,7 @@ internal static class ScriptTables
             H = bounds.Height,
             Folded = index.IsFolded(box) ? true : null,
             Parent = box.ParentId,
+            TreeFlow = trees.HasHolders ? HiddenFlow(box.Id, snapshot, index, trees) : null,
             Members = members.IsEmpty ? null : [.. members.Where(x => !trees.IsHidden(x))],
             Bands = bands.Count > 0 ? bands : null,
             Outline = OutlineName(index.ShapeOf(box)),
@@ -191,6 +196,12 @@ internal static class ScriptTables
             Attachment = box is DiagramNode { Attachment: { } attachment } ? new ScriptAttachment(Side(attachment.Side), attachment.Ratio) : null
         };
     }
+
+    private static string? HiddenFlow(string id, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees) =>
+        trees.HasHiddenAncestor(id) ? FlowName(TreeEdits.ArrangementOf(snapshot, index, trees, id)) : null;
+
+    private static HashSet<(string Id, string? Flow)> Flows(DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees) =>
+        trees.HasHolders ? [.. trees.Children.Where(x => !trees.IsHidden(x)).Select(x => (x, HiddenFlow(x, snapshot, index, trees)))] : [];
 
     private static List<ScriptLabel>? Labels(DiagramBox box, SchemaIndex index) =>
         index.LabelsOf(box) is { IsEmpty: false } labels ? [.. labels.Select(static x => new ScriptLabel(Side(x.Side), x.From, x.To, x.Far))] : null;
@@ -233,7 +244,7 @@ internal static class ScriptTables
             Connectable = (type is not null) && ((permissions & DiagramPermissions.Connect) != 0) && IsFreeInside(sourceBand, link.Source) && IsFreeInside(targetBand, link.Target),
             Movable = (permissions & DiagramPermissions.Move) != 0,
             Editable = (type is not null) && !type.Slots.IsEmpty && ((permissions & DiagramPermissions.EditText) != 0),
-            Tree = type is { Tree: true } ? true : null,
+            Tree = trees.IsTreeLink(link) ? true : null,
             Lane = track is LinkLane lane ? Lane(lane) : null,
             Loop = track is LinkLoop loop ? Loop(loop) : null,
             Route = link.IsManual ? [.. link.Route.SelectMany(static x => new[] { x.X, x.Y })] : null
@@ -304,6 +315,7 @@ internal static class ScriptTables
             TreeFlow = FlowName((type as DiagramNodeType)?.TreeArrangement),
             DarkIcon = (look.Icon is { } reference) && context.HasDarkIcon(reference),
             Max = type.MaxCount,
+            MaxChildren = group?.MaxChildren,
             Whole = type.ConnectsAsWhole || (type.Ports.IsEmpty && (type.GetPorts is null)),
             Connectable = (type.Permissions & DiagramPermissions.Connect) != 0,
             Ports = ports.IsEmpty ? null : [.. ports.Select(Port)]

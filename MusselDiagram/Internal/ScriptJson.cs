@@ -166,6 +166,8 @@ internal sealed record ScriptBox
 
     public string? Parent { get; init; }
 
+    public string? TreeFlow { get; init; }
+
     public IReadOnlyList<string>? Members { get; init; }
 
     public IReadOnlyList<string>? Bands { get; init; }
@@ -370,6 +372,8 @@ internal sealed record ScriptType
 
     public int? Max { get; init; }
 
+    public int? MaxChildren { get; init; }
+
     public required bool Whole { get; init; }
 
     public required bool Connectable { get; init; }
@@ -421,7 +425,7 @@ internal sealed record ScriptTable(long Version, IReadOnlyList<ScriptBox> Boxes,
 
 internal sealed record ScriptChanges(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptBoxLabels> Labels, IReadOnlyList<ScriptLink> Links, IReadOnlyList<string> Removed);
 
-internal sealed record ScriptPaletteItem(string Id, double X, double Y, double W, double H, IReadOnlyList<string> Types, IReadOnlyDictionary<string, int> Counts);
+internal sealed record ScriptPaletteItem(string Id, double X, double Y, double W, double H, IReadOnlyList<string> Types, int Roots, IReadOnlyDictionary<string, int> Counts);
 
 internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? ElementId = null);
 

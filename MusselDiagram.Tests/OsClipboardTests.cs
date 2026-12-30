@@ -112,7 +112,7 @@ public sealed class OsClipboardTests : BunitContext
         var diagram = new Diagram(Schema);
         var view = RenderView(diagram);
 
-        await view.InvokeAsync(() => new DiagramScriptBridge(view.Instance).ExecuteCommandAsync(DiagramCommands.Paste, null, 1, 300, 200));
+        await view.InvokeAsync(() => new DiagramScriptBridge(view.Instance).ExecuteCommandAsync(DiagramCommands.Paste, view.Instance.ScriptVersion, null, 1, 300, 200));
 
         Assert.Equal([300d, 200d], controller.Invocations["takePaste"][0].Arguments);
         var bounds = Assert.Single(diagram.Snapshot.Nodes).Bounds;

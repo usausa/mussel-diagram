@@ -29,6 +29,44 @@ public sealed class DiagramWriteTests
     }
 
     [Fact]
+    public void AWriteThatChangesNothingRaisesNoChange()
+    {
+        var diagram = Stacked();
+        var before = diagram.Snapshot;
+        diagram.Changed += static (_, _) => Assert.Fail();
+
+        diagram.Move(["a"], new DiagramPoint(3, 5));
+
+        Assert.Same(before, diagram.Snapshot);
+        Assert.False(diagram.IsModified);
+    }
+
+    [Fact]
+    public void ElementsThatReturnToTheirPlaceAreNotUpdated()
+    {
+        var diagram = Stacked();
+        var events = new List<DiagramChangedEventArgs>();
+        diagram.Changed += (_, e) => events.Add(e);
+
+        diagram.Move(["a", "free"], new DiagramPoint(3, 5));
+
+        var change = Assert.Single(events);
+        Assert.Equal(["free"], change.Updated);
+        Assert.Equal(DiagramChangeParts.Position, change.GetChanges("free"));
+    }
+
+    private static Diagram Stacked()
+    {
+        var diagram = new Diagram(Schema with { GroupTypes = [new DiagramGroupType { Name = "vpc", Arrangement = new DiagramStackLayout { Direction = DiagramStackDirection.Vertical } }] });
+        diagram.Add(Group("group", 0, 0, 200, 300));
+        diagram.Add(Node("a", 20, 40, "group"));
+        diagram.Add(Node("b", 20, 140, "group"));
+        diagram.Add(Node("free", 500, 0));
+        diagram.MarkSaved();
+        return diagram;
+    }
+
+    [Fact]
     public void BrokenWritesThrowAndKeepTheSnapshot()
     {
         var diagram = new Diagram(Schema);

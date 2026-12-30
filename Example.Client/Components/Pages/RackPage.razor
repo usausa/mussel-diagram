@@ -1,0 +1,56 @@
+@page "/rack"
+
+<PageTitle>ラック図 - MusselDiagram</PageTitle>
+
+<div class="diagram-page diagram-with-palette">
+    <aside class="diagram-sidebar">
+        <MusselDiagramPalette View="view" />
+    </aside>
+    <div class="diagram-area">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" />
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" SnapToElements="false" BackgroundDragMode="@dragMode" @bind-Tool="tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Issues="issues" SelectionChanged="OnSelectionChanged" Dropping="OnDropping" Dropped="OnDropped" Moving="OnMoving" Moved="OnMoved" Connecting="OnConnecting" Connected="OnConnected" Pasting="OnPasting" Pasted="OnPasted" class="example-rack">
+            <Background>
+                @foreach (var rack in RackDiagrams.Racks)
+                {
+                    <g class="rack-units" transform="@TransformOf(rack)">
+                        @for (var i = 0; i < RackDiagrams.Units; i++)
+                        {
+                            <g transform="@UnitTransform(i)">
+                                <path d="M34,0H286" />
+                                <text x="18" y="14">@(RackDiagrams.Units - i)</text>
+                            </g>
+                        }
+                    </g>
+                }
+            </Background>
+            <ChildContent>
+                <SelectionButtons />
+            </ChildContent>
+        </MusselDiagramView>
+        <DiagramMenu @ref="menu" View="view" />
+    </div>
+    <aside class="diagram-panel" data-panel="ledger">
+        @if (Selected is { Data: RackDeviceData data } node)
+        {
+            <MudTextField T="string" Label="名称" Value="@node.Label" ValueChanged="@(v => Rename(node, v))" data-field="name" />
+            <div class="ledger-type">@TypeName(node)</div>
+            <div class="ledger-type" data-field="position">@RackDiagrams.PositionOf(diagram.Snapshot, node)</div>
+            <MudTextField T="string" Label="メーカー" Value="@data.Maker" ValueChanged="@(v => Update(node, data with { Maker = v ?? string.Empty }))" data-field="maker" />
+            <MudTextField T="string" Label="型式" Value="@data.Model" ValueChanged="@(v => Update(node, data with { Model = v ?? string.Empty }))" data-field="model" />
+            <MudTextField T="string" Label="製造番号" Value="@data.Serial" ValueChanged="@(v => Update(node, data with { Serial = v ?? string.Empty }))" data-field="serial" />
+            <MudTextField T="string" Label="IP アドレス" Value="@data.Address" ValueChanged="@(v => Update(node, data with { Address = v ?? string.Empty }))" data-field="address" />
+        }
+        else
+        {
+            <div class="ledger-list">
+                @foreach (var item in Devices)
+                {
+                    <button type="button" class="ledger-item" data-device="@item.Id" @onclick="@(() => FocusAsync(item.Id))">
+                        <span class="ledger-name">@item.Label</span>
+                        <span class="ledger-next">@RackDiagrams.PositionOf(diagram.Snapshot, item)</span>
+                    </button>
+                }
+            </div>
+        }
+    </aside>
+</div>

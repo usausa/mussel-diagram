@@ -435,12 +435,16 @@ export function linkBadgeStart(total, labelWidth) {
 }
 
 class BadgeWriter {
-    constructor(layer) {
+    constructor(layer, onWrite) {
         this.layer = layer;
+        this.onWrite = onWrite;
         this.context = document.createElement('canvas').getContext('2d');
         this.observer = new MutationObserver((records) => this.observe(records));
-        this.observer.observe(layer, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-w', 'data-h'] });
-        this.refresh = () => this.writeAll();
+        this.observer.observe(layer, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-w', 'data-h', 'data-clickable'] });
+        this.refresh = () => {
+            this.writeAll();
+            this.onWrite();
+        };
         document.fonts?.addEventListener('loadingdone', this.refresh);
         this.writeAll();
     }
@@ -464,6 +468,7 @@ class BadgeWriter {
                 this.write(set);
             }
         }
+        this.onWrite();
     }
 
     writeAll() {
@@ -2165,8 +2170,31 @@ export function handlePlace(from, to, margin, zones) {
     }).filter(([enter, leave]) => enter < leave);
     const place = [0.5, ...covered.flat()]
         .filter((t) => (t >= least) && (t <= 1 - least) && !covered.some(([enter, leave]) => (t > enter) && (t < leave)))
-        .sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))[0];
+        .sort((a, b) => Math.round((Math.abs(a - 0.5) - Math.abs(b - 0.5)) * 1e9))[0];
     return place === undefined ? null : { x: from.x + (dx * place), y: from.y + (dy * place) };
+}
+
+export function resizePlaces(box, zoom, badges = []) {
+    const size = HANDLE_SIZE / zoom;
+    const pad = (HANDLE_SIZE / 2 / zoom) + (SEGMENT_GAP / zoom);
+    const taken = (box.ports ?? []).map((port) => {
+        const { x, y } = pointOfPort(box, port);
+        return { left: x - PORT_RADIUS, top: y - PORT_RADIUS, right: x + PORT_RADIUS, bottom: y + PORT_RADIUS };
+    }).concat(badges);
+    const zones = taken.map((zone) => ({ left: zone.left - pad, top: zone.top - pad, right: zone.right + pad, bottom: zone.bottom + pad }));
+    const corner = (handle) => ({ x: handle.includes('w') ? box.x : box.x + box.w, y: handle.includes('n') ? box.y : box.y + box.h });
+    return HANDLES.flatMap((handle) => {
+        if (handle.length === 2) {
+            const at = corner(handle);
+            const covered = badges.some((zone) => (at.x + (size / 2) > zone.left) && (at.x - (size / 2) < zone.right) && (at.y + (size / 2) > zone.top) && (at.y - (size / 2) < zone.bottom));
+            return covered ? [] : [{ handle, ...at }];
+        }
+        const [from, to] = ((handle === 'n') || (handle === 's') ? [`${handle}w`, `${handle}e`] : [`n${handle}`, `s${handle}`]).map(corner);
+        const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+        const free = !zones.some((zone) => (middle.x > zone.left) && (middle.x < zone.right) && (middle.y > zone.top) && (middle.y < zone.bottom));
+        const at = free ? middle : handlePlace(from, to, size + (SEGMENT_GAP / zoom), zones);
+        return at ? [{ handle, ...at }] : [];
+    });
 }
 
 export function formatNumber(value) {
@@ -2403,6 +2431,11 @@ export function canNestAll(schema, type, parent) {
     return (type.item?.types ?? [type.name]).every((name) => canNest(schema, name, parent));
 }
 
+export function canHold(schema, table, parent, count) {
+    const max = schema.types.get(parent.type)?.maxChildren ?? null;
+    return (max === null) || ((table.children.get(parent.id)?.length ?? 0) + count <= max);
+}
+
 export function isFull(schema, type, countOf) {
     return Object.entries(type.item?.counts ?? { [type.name]: 1 }).some(([name, count]) => {
         const max = schema.types.get(name)?.max ?? null;
@@ -2502,10 +2535,18 @@ export function previewSize(content) {
 }
 
 export function previewPosition(palette, row, size, width, height) {
+    const place = (left, top) => ({ left: Math.max(0, Math.min(left, width - size.width)), top: Math.max(0, Math.min(top, height - size.height)) });
+    const middle = row.top + ((row.height - size.height) / 2);
     const right = palette.right + PREVIEW_GAP;
-    const left = right + size.width <= width ? right : palette.left - PREVIEW_GAP - size.width;
-    const top = row.top + ((row.height - size.height) / 2);
-    return { left: Math.max(0, Math.min(left, width - size.width)), top: Math.max(0, Math.min(top, height - size.height)) };
+    if (right + size.width <= width) {
+        return place(right, middle);
+    }
+    const left = palette.left - PREVIEW_GAP - size.width;
+    if (left >= 0) {
+        return place(left, middle);
+    }
+    const below = row.top + row.height + PREVIEW_GAP;
+    return place(row.left, below + size.height <= height ? below : row.top - PREVIEW_GAP - size.height);
 }
 
 export function revealShift(view, width, height, rect, margin, center) {
@@ -4318,6 +4359,8 @@ function returnGhost(ghost, item, from) {
 function ghostOf(item) {
     const ghost = document.createElement('div');
     ghost.className = 'mussel-diagram-drag-ghost';
+    ghost.popover = 'manual';
+    ghost.style.color = getComputedStyle(item).color;
     const source = item.querySelector('svg');
     const icon = source?.cloneNode(true);
     if (icon) {
@@ -4326,7 +4369,13 @@ function ghostOf(item) {
         ghost.append(icon);
     }
     document.body.append(ghost);
+    ghost.showPopover?.();
     return ghost;
+}
+
+export function editedText(text, maxLines) {
+    const value = text.replace(/\r\n?/g, '\n');
+    return maxLines === 1 ? value.replace(/\s*\n\s*/g, ' ') : value;
 }
 
 function copyStyles(from, to, selector, names) {
@@ -4406,10 +4455,11 @@ export class DiagramController {
         this.drawnZoom = null;
         this.gridKey = '';
         this.size = { width: root.clientWidth, height: root.clientHeight };
+        this.unfitted = null;
         this.labels = new LabelWriter(this.canvas);
         this.labels.tooltips = options.tooltipEnabled !== false;
         this.badgeLayer = root.querySelector('.mussel-diagram-badges');
-        this.badges = this.badgeLayer ? new BadgeWriter(this.badgeLayer) : null;
+        this.badges = this.badgeLayer ? new BadgeWriter(this.badgeLayer, () => this.refreshHandles()) : null;
         this.labels.onLinkLabel = (id) => this.badges?.writeFor(id);
         this.labels.onFit = (elements) => this.checkFits(elements);
         this.commandMap = new Map();
@@ -4462,6 +4512,8 @@ export class DiagramController {
                 this.setTool('select');
             }
         });
+        this.listen(window, 'keydown', (e) => this.updatePlacement(e), true);
+        this.listen(window, 'keyup', (e) => this.updatePlacement(e), true);
         this.listen(window, 'scroll', () => this.followScroll(), { capture: true, passive: true });
         this.listen(root, 'wheel', (e) => this.onWheel(e), { passive: false });
         this.listen(root, 'pointerdown', (e) => this.onPointerDown(e));
@@ -5119,6 +5171,7 @@ export class DiagramController {
     }
 
     setView(zoom, centerX, centerY) {
+        this.unfitted = null;
         this.foldGesture();
         const limited = Math.min(this.options.maxZoom, Math.max(this.options.minZoom, zoom));
         this.view = { zoom: limited, x: (this.size.width / 2) - (centerX * limited), y: (this.size.height / 2) - (centerY * limited) };
@@ -5128,6 +5181,11 @@ export class DiagramController {
 
     fit(bounds, margin) {
         this.fitTo(this.drawnBounds(bounds), margin);
+        this.fitWhenShown(() => this.fit(bounds, margin));
+    }
+
+    fitWhenShown(fit) {
+        this.unfitted = (this.size.width > 0) && (this.size.height > 0) ? null : fit;
     }
 
     fitTo(bounds, margin) {
@@ -5407,6 +5465,7 @@ export class DiagramController {
                 return;
             }
             clearTimeout(press.timer);
+            press.pulled = true;
             if (press.consumed) {
                 return;
             }
@@ -5471,7 +5530,7 @@ export class DiagramController {
             this.drag.alt = event.altKey;
             this.drag.shift = event.shiftKey;
             this.finishDrag();
-        } else if (!press.consumed) {
+        } else if (!press.consumed && !(press.pulled && ((press.hit.kind === 'badge') || (press.hit.kind === 'collapse')))) {
             this.focusPressed(press);
             if (press.hit.kind === 'place') {
                 this.place(event, press);
@@ -5832,7 +5891,7 @@ export class DiagramController {
         }
         if (hit.kind === 'collapse') {
             if (this.dotnet) {
-                this.track(this.answered(this.dotnet.invokeMethodAsync('ToggleCollapseAsync', hit.id)).catch(() => { }));
+                this.track(this.answered(this.dotnet.invokeMethodAsync('ToggleCollapseAsync', hit.id, this.table.version)).catch(() => { }));
             }
             return;
         }
@@ -6032,6 +6091,12 @@ export class DiagramController {
         this.layers.handles.replaceChildren(...handles);
     }
 
+    refreshHandles() {
+        if ([...this.selection].some((id) => this.table.boxes.has(id) || this.table.links.has(id))) {
+            this.drawHandles();
+        }
+    }
+
     refreshRouteHandles() {
         if ((this.selection.size === 1) && this.table.links.has([...this.selection][0])) {
             this.drawHandles();
@@ -6044,19 +6109,15 @@ export class DiagramController {
 
     resizeHandles(box) {
         const size = HANDLE_SIZE / this.view.zoom;
-        return HANDLES.map((handle) => {
-            const x = handle.includes('w') ? box.x : (handle.includes('e') ? box.x + box.w : box.x + (box.w / 2));
-            const y = handle.includes('n') ? box.y : (handle.includes('s') ? box.y + box.h : box.y + (box.h / 2));
-            return svg('rect', {
-                class: `mussel-diagram-handle mussel-diagram-handle-${handle}`,
-                'data-id': box.id,
-                'data-handle': handle,
-                x: x - (size / 2),
-                y: y - (size / 2),
-                width: size,
-                height: size,
-            });
-        });
+        return resizePlaces(box, this.view.zoom, this.badgeZones(box.id, ':scope > .mussel-diagram-badge[data-clickable]')).map(({ handle, x, y }) => svg('rect', {
+            class: `mussel-diagram-handle mussel-diagram-handle-${handle}`,
+            'data-id': box.id,
+            'data-handle': handle,
+            x: x - (size / 2),
+            y: y - (size / 2),
+            width: size,
+            height: size,
+        }));
     }
 
     endHandles(link) {
@@ -6145,14 +6206,18 @@ export class DiagramController {
                 add(at.x + offset.x - (box.w / 2), at.y + offset.y - (box.h / 2), box.w, box.h);
             }
         }
+        return zones.concat(this.badgeZones(id, ':scope > .mussel-diagram-badge'));
+    }
+
+    badgeZones(id, selector) {
         const badges = this.badgeSet(id);
-        for (const badge of badges?.querySelectorAll(':scope > .mussel-diagram-badge') ?? []) {
-            const at = translateOf(badges.getAttribute('transform'));
+        const at = translateOf(badges?.getAttribute('transform'));
+        return [...badges?.querySelectorAll(selector) ?? []].map((badge) => {
             const offset = translateOf(badge.getAttribute('transform'));
             const width = Number(badge.querySelector(':scope > .mussel-diagram-badge-frame')?.getAttribute('width')) || BADGE_SIZE;
-            add(at.x + offset.x, at.y + offset.y - (BADGE_SIZE / 2), width, BADGE_SIZE);
-        }
-        return zones;
+            const [left, top] = [at.x + offset.x, at.y + offset.y - (BADGE_SIZE / 2)];
+            return { left, top, right: left + width, bottom: top + BADGE_SIZE };
+        });
     }
 
     arrowElements() {
@@ -6373,6 +6438,9 @@ export class DiagramController {
                 break;
             case 'badge':
             case 'collapse':
+                if (this.table.boxes.has(hit.id)) {
+                    started = this.connectTool() ? this.startConnectFrom(press) : this.startMove(press);
+                }
                 break;
             default:
                 started = this.startBoxSelection(press);
@@ -6772,12 +6840,17 @@ export class DiagramController {
         return root && (root.kind === 'node') && !root.attachment && this.schema.types.get(root.type)?.treeFlow ? root : null;
     }
 
-    treeFlow(link) {
-        if (!link.tree || (this.table.treeParent(link.target)?.id !== link.id)) {
-            return null;
+    arrangedFlow(id) {
+        const flow = this.table.boxes.get(id)?.treeFlow;
+        if (flow) {
+            return flow;
         }
-        const root = this.arrangedRoot(link.target);
+        const root = this.arrangedRoot(id);
         return root ? this.schema.types.get(root.type).treeFlow : null;
+    }
+
+    treeFlow(link) {
+        return link.tree && (this.table.treeParent(link.target)?.id === link.id) ? this.arrangedFlow(link.target) : null;
     }
 
     treeTargetAt(drag) {
@@ -6785,7 +6858,7 @@ export class DiagramController {
             return null;
         }
         const box = this.boxAt(drag.world, (b) => (b.kind === 'node') && !b.attachment && !drag.moving.has(b.id));
-        if (!box || drag.treeLinks.some((link) => link.source === box.id) || !this.arrangedRoot(box.id)) {
+        if (!box || drag.treeLinks.some((link) => link.source === box.id) || !this.arrangedFlow(box.id)) {
             return null;
         }
         return box;
@@ -6842,7 +6915,7 @@ export class DiagramController {
             return;
         }
         const lines = [];
-        const flow = this.schema.types.get(this.arrangedRoot(target.id)?.type)?.treeFlow ?? null;
+        const flow = this.arrangedFlow(target.id);
         for (const link of drag.treeLinks) {
             const box = this.table.boxes.get(link.target);
             if (box) {
@@ -6898,7 +6971,7 @@ export class DiagramController {
         dx += snapX.delta;
         dy += snapY.delta;
         ({ dx, dy } = this.clampStays(drag.stays, dx, dy));
-        drag.attach = drag.attachable && !drag.copy && !locked ? this.frameNear(drag.world, drag.rootTypes[0], drag.moving) : null;
+        drag.attach = drag.attachable && !drag.copy && !locked ? this.frameNear(drag.world, drag.rootTypes[0], drag.moving, drag.parent) : null;
         if (drag.attach) {
             const box = this.table.boxes.get(drag.roots[0]);
             dx = drag.attach.x - (box.x + (box.w / 2));
@@ -6942,7 +7015,7 @@ export class DiagramController {
         const rect = this.root.getBoundingClientRect();
         const point = drag.at === drag.world ? drag.point : { x: (drag.at.x * this.view.zoom) + this.view.x, y: (drag.at.y * this.view.zoom) + this.view.y };
         const client = point ? { x: point.x + rect.left, y: point.y + rect.top } : null;
-        const split = !drag.copy && !drag.attach && !drag.treeTarget && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
+        const split = !drag.copy && !drag.attach && !drag.treeTarget && !drag.nestBlocked && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
             ? this.spliceAt(client, { ...root, x: root.x + drag.dx, y: root.y + drag.dy, parent: drag.canReparent && (drag.target !== undefined) ? drag.target : root.parent }, root.id)
             : null;
         this.markSplit(drag, split);
@@ -6984,8 +7057,9 @@ export class DiagramController {
             return;
         }
         const group = this.boxAt(drag.at, (box) => (box.kind === 'group') && !drag.moving.has(box.id) && drag.rootTypes.every((type) => canNest(this.schema, type, box)));
-        const target = group?.id ?? null;
-        const blocked = (target === null) && (drag.parent !== null) && !drag.rootTypes.every((type) => canNest(this.schema, type, null));
+        const full = Boolean(group) && (drag.copy || (group.id !== drag.parent)) && !canHold(this.schema, this.table, group, drag.rootTypes.length);
+        const target = full ? drag.parent : (group?.id ?? null);
+        const blocked = full || ((target === null) && (drag.parent !== null) && !drag.rootTypes.every((type) => canNest(this.schema, type, null)));
         if (blocked !== !!drag.nestBlocked) {
             drag.nestBlocked = blocked;
             this.setNotAllowed(blocked);
@@ -7010,11 +7084,11 @@ export class DiagramController {
         }
     }
 
-    frameNear(point, typeName, excluded) {
+    frameNear(point, typeName, excluded, parent) {
         const reach = ATTACH_DISTANCE / this.view.zoom;
         let best = null;
         for (const box of this.table.boxes.values()) {
-            if ((box.kind !== 'group') || excluded?.has(box.id) || !canNest(this.schema, typeName, box)) {
+            if ((box.kind !== 'group') || excluded?.has(box.id) || !canNest(this.schema, typeName, box) || ((box.id !== parent) && !canHold(this.schema, this.table, box, 1))) {
                 continue;
             }
             const near = nearestOnFrame(box, point);
@@ -7186,7 +7260,7 @@ export class DiagramController {
 
     arranged(box) {
         const parent = box.parent ? this.table.boxes.get(box.parent) : null;
-        return Boolean(parent && this.schema.types.get(parent.type)?.arranged) || (Boolean(this.table.treeParent(box.id)) && Boolean(this.arrangedRoot(box.id)));
+        return Boolean(parent && this.schema.types.get(parent.type)?.arranged) || Boolean(box.treeFlow) || (Boolean(this.table.treeParent(box.id)) && Boolean(this.arrangedRoot(box.id)));
     }
 
     keyMoveAllowed(roots, move) {
@@ -8146,7 +8220,7 @@ export class DiagramController {
         if (drag.kind === 'connect') {
             const { source, target: sink, linkType } = linkBetween(this.table, drag.from, end, drag.linkType);
             this.commit(drag, { saved: new Map(), previous: new Map(), overlays }, (number) => this.dotnet.invokeMethodAsync(
-                'CommitConnectAsync', source.element, source.port ?? null, sink.element, sink.port ?? null, linkType, this.rejections, this.selectionArgument(), number));
+                'CommitConnectAsync', source.element, source.port ?? null, sink.element, sink.port ?? null, linkType, this.table.version, this.rejections, this.selectionArgument(), number));
             return;
         }
         const link = drag.link;
@@ -8277,15 +8351,22 @@ export class DiagramController {
         if ((placement.kind === 'beside') && fromBox) {
             const parent = fromBox.parent ? this.table.boxes.get(fromBox.parent) : null;
             if (canNest(this.schema, type.name, parent)) {
-                return parent?.id ?? null;
+                return this.roomIn(parent);
             }
         }
         const center = centerOf(bounds);
         const group = this.boxAt(center, (box) => (box.kind === 'group') && canNest(this.schema, type.name, box));
         if (group) {
-            return group.id;
+            return this.roomIn(group);
         }
         return canNest(this.schema, type.name, null) ? null : undefined;
+    }
+
+    roomIn(parent) {
+        if (!parent) {
+            return null;
+        }
+        return canHold(this.schema, this.table, parent, 1) ? parent.id : undefined;
     }
 
     openPicker(from, placement, screenPoint) {
@@ -8505,7 +8586,7 @@ export class DiagramController {
             return;
         }
         this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
-            'CommitPlaceAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, from.element, from.port ?? null, picker.linkType, this.rejections, this.selectionArgument(), number));
+            'CommitPlaceAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, from.element, from.port ?? null, picker.linkType, this.table.version, this.rejections, this.selectionArgument(), number));
         this.focusRoot();
     }
 
@@ -8679,7 +8760,7 @@ export class DiagramController {
                 return true;
             }
         }
-        const links = this.table.linksOf(drag.kind === 'resize' ? [drag.id] : drag.moving);
+        const links = this.table.linksOf(drag.kind === 'resize' ? drag.held : drag.moving);
         return (links.size !== drag.links.size) || [...links].some((link) => !drag.links.has(link));
     }
 
@@ -8867,6 +8948,19 @@ export class DiagramController {
         }
     }
 
+    updatePlacement(event) {
+        const state = this.external ?? this.placing;
+        if (!state || this.drag || (event.key !== 'Alt') || (state.alt === event.altKey)) {
+            return;
+        }
+        state.alt = event.altKey;
+        if (state === this.placing) {
+            this.requestFrame();
+        } else if (state.inside) {
+            this.updateExternal(state);
+        }
+    }
+
     onResize() {
         const width = this.root.clientWidth;
         const height = this.root.clientHeight;
@@ -8875,12 +8969,16 @@ export class DiagramController {
         }
         this.view = { ...this.view, x: this.view.x + ((width - this.size.width) / 2), y: this.view.y + ((height - this.size.height) / 2) };
         this.size = { width, height };
+        if (this.unfitted && (width > 0) && (height > 0)) {
+            this.unfitted();
+            return;
+        }
         this.applyView();
         this.notifyViewport();
     }
 
     selectNew(id, sends) {
-        if (this.selectionSends !== sends) {
+        if (!this.options.selectionEnabled || (this.selectionSends !== sends)) {
             return;
         }
         if (!this.table.boxes.has(id) && !this.table.links.has(id)) {
@@ -8973,6 +9071,7 @@ export class DiagramController {
         }
         const selection = this.currentSelection();
         const sends = this.selectionSends;
+        const version = this.table.version;
         const pointer = this.pointerInView();
         const at = pointer ? this.toWorld(pointer) : null;
         const write = command.writesClipboard ? openClipboardWrite(['text/html', 'text/plain']) : null;
@@ -8987,7 +9086,7 @@ export class DiagramController {
                 this.selectionNumber++;
                 this.pasted = pasted;
                 this.copyWrite = write;
-                await this.answered(this.dotnet.invokeMethodAsync('ExecuteCommandAsync', command.name, this.selectionArgument(selection), this.selectionNumber, at?.x ?? null, at?.y ?? null));
+                await this.answered(this.dotnet.invokeMethodAsync('ExecuteCommandAsync', command.name, version, this.selectionArgument(selection), this.selectionNumber, at?.x ?? null, at?.y ?? null));
                 const current = (this.selectionSends === sends) && !replaced ? null : this.selectionArgument();
                 if (current) {
                     this.sendSelection(current);
@@ -9163,6 +9262,7 @@ export class DiagramController {
         const bounds = this.boundsOf([...this.selection]);
         if (bounds) {
             this.fitTo(bounds, margin);
+            this.fitWhenShown(() => this.fitTo(bounds, margin));
         }
     }
 
@@ -9522,7 +9622,7 @@ export class DiagramController {
         input.readOnly = false;
         input.classList.add('mussel-diagram-text-editor');
         input.setAttribute('aria-label', slot);
-        this.editor = { id, slot, label, input, text, held: [id], startVersion: this.table.version, maxLines: definition.maxLines, pending: false, template: !!texts };
+        this.editor = { id, slot, label, input, text: editedText(text, definition.maxLines), held: [id], startVersion: this.table.version, maxLines: definition.maxLines, pending: false, template: !!texts };
         label?.setAttribute('data-editing', '');
         this.showRing();
         this.placeEditor();
@@ -9724,7 +9824,7 @@ export class DiagramController {
         if (!editor || editor.pending) {
             return null;
         }
-        const value = editor.maxLines === 1 ? editor.input.value.replace(/\s*\n\s*/g, ' ') : editor.input.value;
+        const value = editedText(editor.input.value, editor.maxLines);
         if (!commit || (value === editor.text)) {
             this.closeEditor();
             return null;
@@ -9757,7 +9857,7 @@ export class DiagramController {
                         editor.pending = false;
                         editor.input.readOnly = false;
                         editor.input.removeAttribute('data-pending');
-                        editor.text = this.currentText(editor.id, editor.slot, editor.label);
+                        editor.text = editedText(this.currentText(editor.id, editor.slot, editor.label), editor.maxLines);
                         editor.startVersion = this.table.version;
                         editor.input.focus({ preventScroll: true });
                     }
@@ -10082,7 +10182,8 @@ export class DiagramController {
     showPlacement(external, at, splits) {
         const type = external.type;
         const group = external.attach ? this.table.boxes.get(external.attach.group) : this.boxAt(at, (box) => (box.kind === 'group') && !box.locked && canNestAll(this.schema, type, box));
-        const parent = group ? group.id : (canNestAll(this.schema, type, null) ? null : undefined);
+        const nests = group ? canHold(this.schema, this.table, group, type.item?.roots ?? 1) : canNestAll(this.schema, type, null);
+        const parent = nests ? (group?.id ?? null) : undefined;
         const full = isFull(this.schema, type, (name) => this.table.countOfType(name));
         external.parent = parent;
         external.allowed = !full && (parent !== undefined);
@@ -10285,10 +10386,11 @@ export class DiagramController {
                     defs.prepend(style);
                 }
                 if (clipped) {
-                    const clip = svg('clipPath', { id: EXPORT_CLIP });
+                    const id = `${EXPORT_CLIP}-${this.uid}-${options.number}`;
+                    const clip = svg('clipPath', { id });
                     clip.append(svg('rect', { x: formatNumber(area.x), y: formatNumber(area.y), width: formatNumber(area.width), height: formatNumber(area.height) }));
                     defs.append(clip);
-                    viewport.setAttribute('clip-path', `url(#${EXPORT_CLIP})`);
+                    viewport.setAttribute('clip-path', `url(#${id})`);
                 }
             }
             if (options.background) {

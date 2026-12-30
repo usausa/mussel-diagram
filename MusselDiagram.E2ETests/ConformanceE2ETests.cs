@@ -590,7 +590,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         opened = await OpenWithTheControllerAsync("large");
         var page = opened.Page;
         var link = await page.EvaluateAsync<string>("() => { const c = window.diagramController; c.setView(1, 0, 0); c.centerOn('n000'); const { id } = [...c.table.links.values()].find((x) => x.source === 'n000'); c.setSelection([id]); return id; }");
-        var end = await opened.View.Locator($".mussel-diagram-overlay [data-end='source'][data-id='{link}']").BoundingBoxAsync() ?? throw new InvalidOperationException("The end of the link is not shown.");
+        var end = await SamplePage.BoxOfAsync(opened.View.Locator($".mussel-diagram-overlay [data-end='source'][data-id='{link}']"));
         await page.Mouse.MoveAsync(end.X + (end.Width / 2), end.Y + (end.Height / 2));
         await page.Mouse.DownAsync();
         await page.Mouse.MoveAsync(end.X + 40, end.Y + 30, new() { Steps = 4 });
@@ -660,7 +660,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var (x, y) = await MiddleOfAsync(id);
         if (resize)
         {
-            var handle = await opened.View.Locator($".mussel-diagram-overlay [data-handle='se'][data-id='{id}']").BoundingBoxAsync() ?? throw new InvalidOperationException("The handle is not shown.");
+            var handle = await SamplePage.BoxOfAsync(opened.View.Locator($".mussel-diagram-overlay [data-handle='se'][data-id='{id}']"));
             (x, y) = (handle.X + (handle.Width / 2), handle.Y + (handle.Height / 2));
         }
 
@@ -1189,12 +1189,12 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         var (left, top) = await OriginAsync();
         await page.Mouse.ClickAsync((float)left + 600, (float)top + 230);
         await Expect(opened.View.Locator(".mussel-diagram-overlay [data-handle][data-id='triangle']")).ToHaveCountAsync(8);
-        var before = await handle.BoundingBoxAsync() ?? throw new InvalidOperationException("The handle is not shown.");
+        var before = await SamplePage.BoxOfAsync(handle);
 
         await DragAsync(624, 230, 20, 0, async () => Assert.NotEqual(route, await line.GetAttributeAsync("d").ConfigureAwait(true)));
 
         await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-resize-frame")).ToHaveCountAsync(0);
-        var after = await handle.BoundingBoxAsync() ?? throw new InvalidOperationException("The handle is not shown.");
+        var after = await SamplePage.BoxOfAsync(handle);
         Assert.InRange(after.X - before.X, 10, 30);
         await Expect(line).ToHaveAttributeAsync("d", route);
     }

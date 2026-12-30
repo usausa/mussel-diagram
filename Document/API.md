@@ -203,7 +203,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `Schema` | The `DiagramSchema`; setting it replaces it and keeps the snapshot and the history |
 | `Options` | The `MusselDiagramOptions` the diagram and its views follow, set when the diagram is made. If not set, the registered ones once a view shows the diagram, and the built-in languages until then |
 | `Snapshot`, `Find(id)` | The current `DiagramSnapshot`, and an element of it |
-| `Add(element)`, `Delete(ids)`, `Replace(element)` | Adds, deletes, and replaces with a record made by `with` |
+| `Add(element)`, `Delete(ids)`, `Replace(element)` | Adds, deletes, and replaces with a record made by `with`. A link with an automatic route keeps the route it has now, whatever the `Route` of the record |
 | `Merge(elements)` | Adds the elements with new IDs and replaces those with known ones, in any order, as one change and one undo step. Elements that are not given stay. Sizes of groups, trees and routes are computed once at the end |
 | `Move(ids, offset)`, `Resize(id, bounds)` | Moves (descendants, members and what tree links reach follow, parents stay) and resizes |
 | `Connect(link)`, `Reconnect(linkId, side, end)` | Adds a link, and moves one end (`DiagramLinkEndSide`: `Source` or `Target`) |
@@ -211,7 +211,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `BringToFront(ids)`, `SendToBack(ids)`, `BringForward(ids)`, `SendBackward(ids)` | Changes the order in the layer |
 | `ArrangeAsync(layout, groupId, options, cancellationToken)` | Places the elements by a layout; see Layout |
 | `BeginUpdate()` | An `IDisposable` scope; the changes inside become one change when the outermost scope ends |
-| `Changed` | `DiagramChangedEventArgs` after each change; see below |
+| `Changed` | `DiagramChangedEventArgs` after each change; not raised when nothing differs in the end. See below |
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `UndoLimit`, `ClearHistory()` | Undo; `UndoLimit` is 100 by default |
 | `Validate()` | The issues (`DiagramIssue`) of the current snapshot |
 | `Save(stream)`, `SaveAsync(stream)`, `ToJson()` | Writes the current snapshot as JSON |
@@ -233,7 +233,7 @@ A write that breaks the structure (duplicate IDs, missing ends, parents or membe
 | `Origin` | `DiagramChangeOrigin`: `User`, `Api`, `Undo`, `Redo` or `Load`. Routes the router gives later and sizes the view measures, also right after it first shows the elements, come as `Api` |
 | `Tag` | The tag of the write, or `null` |
 | `Added`, `Deleted`, `Updated` | The element IDs; empty with `IsReset` |
-| `GetChanges(id)` | `DiagramChangeParts` flags of an updated element: `Position`, `Size`, `Ends`, `Parent`, `Members`, `Label` (also for `LabelSizes`), `Data`, `Order`, `Route`, `Look` and `Collapsed`; `None` when only its icon, lock or permissions changed, or only the type of a node, a group or a shared item |
+| `GetChanges(id)` | `DiagramChangeParts` flags of an updated element: `Position`, `Size`, `Ends`, `Parent`, `Members`, `Label` (also for `LabelSizes`), `Data`, `Order`, `Route` (also for `RouteState` and `RouteError`), `Look` and `Collapsed`; `None` when only its icon, lock or permissions changed, or only the type of a node, a group or a shared item |
 | `IsReset` | Everything changed (loading) |
 
 `DiagramJson.Write(stream, snapshot, schema)`, `DiagramJson.Read(stream, schema)` (a `DiagramLoadResult` with `Snapshot` and `Issues`) and their `…Async` forms do the same without a `Diagram`. Where a `Diagram` computes routes later (in the browser, or where there is a synchronization context), `Read` does not ask the router of the app and computes the built-in routes for up to 20 ms, as loading a `Diagram` does, and the links left come back provisional until a `Diagram` made from the snapshot routes them; elsewhere it waits for every route.  
@@ -308,7 +308,7 @@ An immutable record.
 | `DiagramType` | The abstract base of the types: `Name`, `DisplayName`, `Description` (plain text for the tooltips of palette items and under the type picker), `Category`, `SearchWords`, `DataType` (`JsonTypeInfo?`), `DefaultData`, `GetReferences` (the shared item IDs in the data), `Permissions` (all by default) |
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `Sizing` (`DiagramSizing`: `Manual` or `Content`; a `Content` node takes the size of the text of its inside slots, and a `Content` group the size of its children), `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MoveAxis` (`DiagramMoveAxis`: `Both` (default), `Horizontal` or `Vertical`; a drag, align and distribute move its elements only along that axis, and a commit off the axis is refused with `Permission`), `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
 | `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent) and `TreeArrangement` (`IDiagramTreeLayout?`: `DiagramTreeLayout` or `DiagramMindMapLayout`; arranges the tree under its nodes in every change, see Layout) |
-| `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `FillHitTest`, `Collapsible` (`false`; its tree groups collapse to their header band with a button in it), `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
+| `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `MaxChildren` (`int?`, no limit by default; how many elements its tree groups take directly, those on the frame included), `FillHitTest`, `Collapsible` (`false`; its tree groups collapse to their header band with a button in it), `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
 | `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `CornerRadius` (0, rounds the bends of polylines), `Jump` (`DiagramLineJump`: `None`, `Arc` or `Gap`, the form of the jumps over crossing links), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `Tree` (`false`; its links are tree links from the parent (source) to the child (target), and moving an element moves what its tree links reach), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
 
@@ -504,7 +504,7 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `--mussel-diagram-font` | The font of the view |
 | `--mussel-diagram-grid-color`, `--mussel-diagram-grid-major-color` | The grid, and its major lines |
 | `--mussel-diagram-page-color` | The page frames (`PageSize`) |
-| `--mussel-diagram-node-fill`, `--mussel-diagram-node-stroke`, `--mussel-diagram-text-color` | Shapes and labels without their own colors |
+| `--mussel-diagram-node-fill`, `--mussel-diagram-node-stroke`, `--mussel-diagram-text-color` | Shapes and labels without their own colors. The text color is also the `color` of the view, which icons drawn with `currentColor` follow |
 | `--mussel-diagram-group-fill`, `--mussel-diagram-group-stroke` | Groups without their own colors |
 | `--mussel-diagram-link-color`, `--mussel-diagram-link-width` | Links without their own look |
 | `--mussel-diagram-link-label-background` | Behind link labels on the line (the background of the view when unset) |
@@ -561,4 +561,4 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 
 ## 🚧 Not supported yet
 
-Editing waypoints, labels of nodes and groups that move on their own, rotation, PDF export, and screen readers.
+Labels of nodes and groups that move on their own, rotation, and screen readers.

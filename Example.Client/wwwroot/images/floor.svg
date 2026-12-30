@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="500" viewBox="0 0 980 500">
+    <g fill="none" stroke="#8a94a6" stroke-width="6">
+        <path d="M440 495H5V5H975V495H540" />
+        <path d="M540 495V290H650M720 290H975" />
+    </g>
+    <g fill="none" stroke="#8a94a6" stroke-width="1.5">
+        <path d="M440 495v-50a50 50 0 0 1 50 50M540 495v-50a50 50 0 0 0-50 50" />
+        <path d="M650 290v70a70 70 0 0 0 70-70" />
+    </g>
+    <g stroke="#6aa8e0" stroke-width="3">
+        <path d="M60 5H240M300 5H420M580 5H700M760 5H920M975 330V460M5 340V460" />
+    </g>
+    <g fill="#8a94a6" fill-opacity="0.18" stroke="#8a94a6" stroke-width="1.5">
+        <rect x="680" y="385" width="200" height="60" />
+        <rect x="700" y="365" width="30" height="14" />
+        <rect x="765" y="365" width="30" height="14" />
+        <rect x="830" y="365" width="30" height="14" />
+        <rect x="700" y="451" width="30" height="14" />
+        <rect x="765" y="451" width="30" height="14" />
+        <rect x="830" y="451" width="30" height="14" />
+    </g>
+    <g fill="#6fae7c" fill-opacity="0.35" stroke="#6fae7c" stroke-width="1.5">
+        <circle cx="490" cy="60" r="18" />
+        <circle cx="490" cy="230" r="18" />
+    </g>
+    <g fill="#8a94a6" font-family="sans-serif" font-size="16" text-anchor="middle">
+        <text x="780" y="335">会議室</text>
+        <text x="490" y="430">入口</text>
+        <text x="490" y="150">執務室</text>
+    </g>
+</svg>

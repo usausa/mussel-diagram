@@ -1340,6 +1340,75 @@ public sealed class RoutingTests
         }
     }
 
+    [Fact]
+    public void ReplacingALinkKeepsTheRouteThatItHasNow()
+    {
+        var diagram = Pair(300, 0);
+        diagram.Connect(Link("ab", "a", "b"));
+        var old = LinkOf(diagram);
+        diagram.Move(["b"], new DiagramPoint(0, 200));
+        var route = LinkOf(diagram).Route;
+
+        diagram.Replace(old with { Label = "x" });
+
+        Assert.Equal((route, "x"), (LinkOf(diagram).Route, LinkOf(diagram).Label));
+
+        diagram.Replace(LinkOf(diagram) with { Route = Points("100,25 200,25 200,225 300,225") });
+
+        Assert.Equal(route, LinkOf(diagram).Route);
+
+        diagram.Replace(LinkOf(diagram) with { Route = Points("100,25 210,25 210,225 300,225"), RouteState = DiagramRouteState.Manual });
+
+        Assert.Equal("100,25 210,25 210,225 300,225", Text(LinkOf(diagram).Route));
+    }
+
+    [Fact]
+    public void ReplacingALinkWithoutARouteFindsItsRouteAgain()
+    {
+        var router = new CountingRouter();
+        var diagram = new Diagram(Schema with { Router = router });
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 300, 0));
+        diagram.Connect(Link("ab", "a", "b"));
+        var count = router.Count;
+
+        diagram.Replace(LinkOf(diagram) with { Label = "x" });
+
+        Assert.Equal(count, router.Count);
+
+        diagram.Replace(LinkOf(diagram) with { Route = [] });
+
+        Assert.Equal(count + 1, router.Count);
+    }
+
+    [Fact]
+    public void ReplacingALinkKeepsTheRouteThatWasFoundLater() =>
+        RunWith(static context =>
+        {
+            var diagram = new Diagram(Schema) { RouteLimit = TimeSpan.Zero };
+            diagram.Add(Node("a", 0, 0));
+            diagram.Add(Node("b", 400, 0));
+            diagram.Add(Node("c", 200, 0));
+            diagram.Connect(Link("ab", "a", "b"));
+            var old = LinkOf(diagram);
+            RunAll(context);
+            var found = LinkOf(diagram);
+            Assert.Equal((DiagramRouteState.Provisional, DiagramRouteState.Routed), (old.RouteState, found.RouteState));
+
+            diagram.Replace(old with { Label = "x" });
+            RunAll(context);
+
+            Assert.Equal((found.Route, found.RouteState), (LinkOf(diagram).Route, LinkOf(diagram).RouteState));
+        });
+
+    private static void RunAll(QueueContext context)
+    {
+        while (context.Count > 0)
+        {
+            context.RunOne();
+        }
+    }
+
     private static DiagramLink LinkOf(Diagram diagram) => (DiagramLink)diagram.Find("ab")!;
 
     private static Diagram Pair(double x, double y)
@@ -1355,7 +1424,14 @@ public sealed class RoutingTests
     private static ImmutableArray<DiagramPoint> Route(DiagramSide source, DiagramSide target, double stub, double margin, double spread, string boxes)
     {
         var nodes = boxes.Split(' ').Select(static (x, i) => Node($"{i}", 0, 0) with { Bounds = Rect(x) }).ToArray();
-        return OrthogonalRouter.Route(AnchorOn(source, nodes[0].Bounds), AnchorOn(target, nodes[1].Bounds), stub, margin, new ObstacleIndex(nodes), nodes[0].Id, nodes[1].Id, 10, spread);
+        var (start, end, obstacles) = (AnchorOn(source, nodes[0].Bounds), AnchorOn(target, nodes[1].Bounds), new ObstacleIndex(nodes));
+        if (spread == 0)
+        {
+            return OrthogonalRouter.Route(start, end, stub, margin, obstacles, nodes[0].Id, nodes[1].Id, 10);
+        }
+
+        var lane = new LaneRoute(start, end, stub, margin, spread, 10, nodes[0].Id, nodes[1].Id);
+        return OrthogonalRouter.Wide(lane, obstacles) ?? OrthogonalRouter.Narrow(lane, obstacles);
     }
 
     private static LinkAnchor AnchorOn(DiagramSide side, DiagramRect box) => new(side switch
@@ -1367,6 +1443,33 @@ public sealed class RoutingTests
     }, side, box);
 
     private static DiagramRect Bounds(Diagram diagram, string id) => ((DiagramBox)diagram.Find(id)!).Bounds;
+
+    [Fact]
+    public void AStateOrAnErrorThatChangesAloneChangesTheRoute()
+    {
+        var router = new FixedRouter { Error = "First" };
+        var diagram = new Diagram(Schema with { Router = router });
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 400, 75));
+        diagram.Connect(Link("ab", "a", "b"));
+        var parts = new List<DiagramChangeParts>();
+        diagram.Changed += (_, e) => parts.Add(e.GetChanges("ab"));
+        var failed = Current();
+
+        router.Error = "Second";
+        diagram.Replace(failed with { Route = [] });
+        Assert.Equal((DiagramRouteState.Failed, "Second"), (Current().RouteState, Current().RouteError));
+
+        router.Error = null;
+        diagram.Replace(Current() with { Route = [] });
+        diagram.Replace(Current() with { RouteState = DiagramRouteState.Manual });
+        Assert.Equal(DiagramRouteState.Manual, Current().RouteState);
+
+        Assert.Equal(failed.Route, Current().Route);
+        Assert.Equal([DiagramChangeParts.Route, DiagramChangeParts.Route, DiagramChangeParts.Route], parts);
+
+        DiagramLink Current() => (DiagramLink)diagram.Find("ab")!;
+    }
 
     private sealed class FixedRouter : IDiagramRouter
     {

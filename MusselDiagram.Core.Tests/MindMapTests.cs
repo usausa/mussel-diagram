@@ -292,6 +292,22 @@ public sealed class MindMapTests
     }
 
     [Fact]
+    public void ABranchStepsOnlyAmongTheSiblingsThatTheTreePlaces()
+    {
+        var diagram = MindMap();
+        AddChild(diagram, "r", "a", 300, -100);
+        AddChild(diagram, "r", "b", 300, 100);
+        diagram.Add(Group("s", 300, 0, 10, 10) with { Type = "column" });
+        diagram.Add(Node("n", 320, 40, "s"));
+        diagram.Connect(Branch("rn", "r", "n"));
+
+        Assert.Equal(new DiagramPoint(0, Bounds(diagram, "b").Center.Y + 1 - Bounds(diagram, "a").Center.Y), Step("a", DiagramLayoutDirection.Down));
+        Assert.Null(Step("n", DiagramLayoutDirection.Up));
+
+        DiagramPoint? Step(string id, DiagramLayoutDirection key) => TreeEdits.Step(diagram.Snapshot, diagram.Index, id, key);
+    }
+
+    [Fact]
     public void AContentNodeFitsTheGivenSizeAroundItsCenterAndIgnoresResizing()
     {
         var diagram = new Diagram(MindSchema);
@@ -433,7 +449,7 @@ public sealed class MindMapTests
         ImmutableArray<DiagramPoint> route = [new(350, 50), new(350, 120), new(380, 120), new(380, 300), new(350, 300), new(350, 400)];
         diagram.Replace(Box(diagram, "r") with { Collapsed = true });
         diagram.Connect(Link("xy", "x", "y"));
-        diagram.Write(null, DiagramChangeOrigin.Api, editor => editor.Replace((DiagramLink)diagram.Find("xy")! with { Route = route }));
+        SetRoute(diagram, "xy", route);
         Assert.Equal(route, RouteOf(diagram, "xy"));
 
         AssertSameAfterLoading(diagram);

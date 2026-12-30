@@ -237,6 +237,102 @@ public sealed class PlaceE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(preview).ToBeHiddenAsync();
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ThePreviewStaysBelowTheItemWhenThePaletteHasNoRoomBeside(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        await opened.Page.SetViewportSizeAsync(700, 900);
+        var preview = opened.Page.Locator(".mussel-diagram-palette-preview");
+        await Star.ScrollIntoViewIfNeededAsync();
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        await Star.HoverAsync();
+        await Expect(preview.Locator("g.mussel-diagram-node")).ToBeVisibleAsync();
+        var item = await Star.BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
+        var box = await preview.BoundingBoxAsync() ?? throw new InvalidOperationException("The preview is not shown.");
+        Assert.True(box.Y >= item.Y + item.Height);
+        var hides = await preview.EvaluateAsync<int>("preview => new Promise(resolve => { let hides = 0; new MutationObserver(() => { hides += preview.checkVisibility() ? 0 : 1; }).observe(preview, { attributes: true }); setTimeout(() => resolve(hides), 1200); })");
+        Assert.Equal(0, hides);
+        await Expect(preview).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AltTurnsTheSnapOfThePlaceToolOffAndOnWithoutAMove(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var preview = opened.View.Locator("g.mussel-diagram-drop-preview");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        await Star.ClickAsync();
+        await opened.Page.Mouse.MoveAsync(view.X + 124, view.Y + 524, new() { Steps = 5 });
+        await Expect(preview).ToHaveCountAsync(1);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        var snapped = await preview.InnerHTMLAsync();
+
+        await opened.Page.Keyboard.DownAsync("Alt");
+        await Expect(preview).Not.ToHaveJSPropertyAsync("innerHTML", snapped);
+        await opened.Page.Keyboard.UpAsync("Alt");
+        await Expect(preview).ToHaveJSPropertyAsync("innerHTML", snapped);
+        await opened.Page.Keyboard.PressAsync("Escape");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AltTurnsTheSnapOfADraggedItemOffAndOnWithoutAMove(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        var preview = opened.View.Locator("g.mussel-diagram-drop-preview");
+        var item = await Star.BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        await opened.Page.Mouse.MoveAsync(item.X + 20, item.Y + (item.Height / 2));
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(view.X + 124, view.Y + 524, new() { Steps = 5 });
+        await Expect(preview).ToHaveCountAsync(1);
+        var snapped = await preview.InnerHTMLAsync();
+
+        await opened.Page.Keyboard.DownAsync("Alt");
+        await Expect(preview).Not.ToHaveJSPropertyAsync("innerHTML", snapped);
+        await opened.Page.Keyboard.UpAsync("Alt");
+        await Expect(preview).ToHaveJSPropertyAsync("innerHTML", snapped);
+        await opened.Page.Keyboard.PressAsync("Escape");
+        await opened.Page.Mouse.UpAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheDraggedIconShowsAboveAModalDialog(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        await opened.Page.EvaluateAsync(
+            """
+            () => {
+                const dialog = document.createElement('dialog');
+                dialog.style.cssText = 'width: 1200px; height: 800px; max-width: none; max-height: none; padding: 0;';
+                document.body.append(dialog);
+                dialog.append(document.querySelector('.diagram-page'));
+                dialog.showModal();
+                document.querySelector(".mussel-diagram-palette-item[data-mussel-type='star']").style.color = 'rgb(10, 20, 30)';
+            }
+            """);
+        var box = await Star.BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
+        var x = box.X + 60;
+        var y = box.Y + (box.Height / 2) + 40;
+
+        await opened.Page.Mouse.MoveAsync(box.X + 20, box.Y + (box.Height / 2));
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(x, y, new() { Steps = 5 });
+
+        var ghost = opened.Page.Locator(".mussel-diagram-drag-ghost");
+        await Expect(ghost).ToHaveCSSAsync("color", "rgb(10, 20, 30)");
+        var clip = new PageScreenshotOptions { Clip = new() { X = x - 20, Y = y - 20, Width = 40, Height = 40 } };
+        var shown = await opened.Page.ScreenshotAsync(clip);
+        await ghost.EvaluateAsync("ghost => { ghost.style.visibility = 'hidden'; }");
+        var hidden = await opened.Page.ScreenshotAsync(clip);
+        await opened.Page.Mouse.UpAsync();
+        Assert.NotEqual(hidden, shown);
+    }
+
     private async Task DropAsync(string kind) =>
         await opened!.View.EvaluateAsync(
             """

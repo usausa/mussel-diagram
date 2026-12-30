@@ -6,8 +6,8 @@ public sealed partial class MusselDiagramView
 {
     private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, List<string> Expand, List<string> Collapse) folding;
 
-    internal Task ToggleCollapseAsync(string id) =>
-        Editable && (Snapshot.Find(id) is DiagramBox box) && !IsHidden(id) && CanCollapse(box)
+    internal Task ToggleCollapseAsync(string id, long version) =>
+        (version >= stamps.Floor) && Editable && (Snapshot.Find(id) is DiagramBox box) && !IsHidden(id) && CanCollapse(box)
             ? SetCollapsedAsync([id], !box.Collapsed)
             : Task.CompletedTask;
 

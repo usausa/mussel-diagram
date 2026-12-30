@@ -151,7 +151,7 @@ public sealed class CollapsedGroupTests
         var folded = diagram.Snapshot;
         var routed = LinkOf(diagram, "on");
         Expand(diagram, "g");
-        diagram.Replace(LinkOf(diagram, "on") with { RouteState = DiagramRouteState.Provisional });
+        SetRoute(diagram, "on", LinkOf(diagram, "on").Route, DiagramRouteState.Provisional);
 
         var editor = new SnapshotEditor(diagram.Snapshot, diagram.Index);
         editor.ApplyRoutes([(routed with { RouteState = DiagramRouteState.Provisional }, routed, folded)]);

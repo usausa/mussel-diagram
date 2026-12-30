@@ -119,7 +119,9 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
             Assert.Equal(0, await opened.View.Locator(".mussel-diagram-overlay line.mussel-diagram-guide").EvaluateAllAsync<int>("lines => lines.filter((line) => line.getAttribute('x1') === line.getAttribute('x2')).length").ConfigureAwait(true)));
         await Expect(shape).ToHaveAttributeAsync("width", "250");
         await Expect(shape).ToHaveAttributeAsync("height", "150");
-        await DragAsync(580, 235, 50, 30, false, null);
+        var handle = await SamplePage.BoxOfAsync(opened.View.Locator(".mussel-diagram-overlay [data-handle='e']"));
+        var view = await opened.View.BoundingBoxAsync() ?? throw new InvalidOperationException("The view is not shown.");
+        await DragAsync(handle.X + (handle.Width / 2) - view.X, handle.Y + (handle.Height / 2) - view.Y, 50, 30, false, null);
         await page.Keyboard.UpAsync("Shift");
 
         await Expect(shape).Not.ToHaveAttributeAsync("width", "250");

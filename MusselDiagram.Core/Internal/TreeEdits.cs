@@ -5,7 +5,34 @@ internal static class TreeEdits
     private const double Nudge = 1;
 
     public static IDiagramTreeLayout? ArrangementOf(DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, string id) =>
-        snapshot.Find(trees.RootOf(id)) is DiagramBox root ? index.TreeArrangementOf(root) : null;
+        ArrangementOf(id, index, trees, snapshot.Find);
+
+    public static IDiagramTreeLayout? ArrangementOf(string id, SchemaIndex index, TreeIndex trees, Func<string, DiagramElement?> find) =>
+        find(trees.RootOf(id)) is DiagramBox root ? index.TreeArrangementOf(root) : null;
+
+    public static bool IsHeld(DiagramBox box, SchemaIndex index, TreeIndex trees, Func<string, DiagramElement?> find)
+    {
+        var parentId = trees.ParentOf(box.Id);
+        for (var current = box; (current.ParentId is { } frameId) && (find(frameId) is DiagramGroup frame); current = frame)
+        {
+            if (index.FindBoxType(frame) is DiagramGroupType { Arrangement: not null })
+            {
+                return true;
+            }
+
+            if ((parentId is not null) && Encloses(frameId, parentId, find))
+            {
+                return false;
+            }
+
+            if ((trees.ParentOf(frameId) is not null) && (ArrangementOf(frameId, index, trees, find) is not null))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public static bool InArrangedTree(DiagramSnapshot snapshot, SchemaIndex index, string id)
     {
@@ -116,7 +143,7 @@ internal static class TreeEdits
         }
 
         var trees = snapshot.TreesOf(index);
-        if ((trees.ParentOf(id) is not { } parentId) || (ArrangementOf(snapshot, index, trees, id) is not { } layout) || (snapshot.Find(trees.RootOf(id)) is not DiagramBox root))
+        if ((trees.ParentOf(id) is not { } parentId) || (ArrangementOf(snapshot, index, trees, id) is not { } layout) || (snapshot.Find(trees.RootOf(id)) is not DiagramBox root) || IsHeld(box, index, trees, snapshot.Find))
         {
             return null;
         }
@@ -145,7 +172,7 @@ internal static class TreeEdits
         var siblings = new List<DiagramBox>();
         foreach (var child in trees.ChildrenOf(parentId))
         {
-            if (!trees.IsHidden(child) && String.Equals(trees.ParentOf(child), parentId, StringComparison.Ordinal) && (snapshot.Find(child) is DiagramBox sibling) &&
+            if (!trees.IsHidden(child) && String.Equals(trees.ParentOf(child), parentId, StringComparison.Ordinal) && (snapshot.Find(child) is DiagramBox sibling) && !IsHeld(sibling, index, trees, snapshot.Find) &&
                 (!split || (SideOf(root, sibling) == SideOf(root, box))))
             {
                 siblings.Add(sibling);
@@ -171,6 +198,19 @@ internal static class TreeEdits
 
     private static DiagramLinkEnd SourceOf(SchemaIndex index, DiagramBox target, DiagramLink link) =>
         new(target.Id, index.FindPort(target, link.Source.PortId) is null ? null : link.Source.PortId);
+
+    private static bool Encloses(string groupId, string id, Func<string, DiagramElement?> find)
+    {
+        for (var current = id; current is not null; current = (find(current) as DiagramBox)?.ParentId)
+        {
+            if (String.Equals(current, groupId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool Covered(DiagramSnapshot snapshot, TreeIndex trees, HashSet<string> chosen, string id)
     {

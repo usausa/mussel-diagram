@@ -14,6 +14,8 @@ internal sealed class TreeIndex
 
     private readonly Dictionary<string, int> counts = new(StringComparer.Ordinal);
 
+    private readonly HashSet<string> conflicts = new(StringComparer.Ordinal);
+
     private TreeIndex(SchemaIndex index)
     {
         Schema = index;
@@ -28,6 +30,8 @@ internal sealed class TreeIndex
     public bool HasHolders => holders.Count > 0;
 
     public IReadOnlyCollection<string> Hidden => hidden;
+
+    public IReadOnlyCollection<string> Children => parents.Keys;
 
     public static TreeIndex For(DiagramSnapshot snapshot, SchemaIndex index) =>
         Create(index, snapshot.Links, snapshot.Nodes.Cast<DiagramBox>().Concat(snapshot.Groups), snapshot.Find, id => snapshot.TryGetChildren(id, out var list) ? list.Select(static x => x.Id) : []);
@@ -60,6 +64,8 @@ internal sealed class TreeIndex
         trees.HideLinks(all);
         return trees;
     }
+
+    public bool IsTreeLink(DiagramLink link) => (Schema.FindLinkType(link.Type) is { Tree: true }) && !conflicts.Contains(link.Id);
 
     public IReadOnlyList<string> ChildrenOf(string id) => children.GetValueOrDefault(id, NoChildren);
 
@@ -96,6 +102,20 @@ internal sealed class TreeIndex
         }
 
         return current;
+    }
+
+    public bool HasHiddenAncestor(string id)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal) { id };
+        for (var parent = ParentOf(id); (parent is not null) && seen.Add(parent); parent = ParentOf(parent))
+        {
+            if (hidden.Contains(parent))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public List<string> DescendantsOf(string id)
@@ -145,6 +165,8 @@ internal sealed class TreeIndex
         hidden.SetEquals(other.hidden) && (holders.Count == other.holders.Count) &&
         holders.All(x => String.Equals(other.HolderOf(x.Key), x.Value, StringComparison.Ordinal));
 
+    public bool SameConflicts(TreeIndex other) => conflicts.SetEquals(other.conflicts);
+
     private static bool IsTreeBox(DiagramElement? element) => element is DiagramBox and not DiagramNode { Attachment: not null } and not DiagramGroup { Kind: DiagramGroupKind.Overlay };
 
     private void Connect(IEnumerable<DiagramLink> links, Func<string, DiagramElement?> find)
@@ -154,11 +176,17 @@ internal sealed class TreeIndex
             return;
         }
 
-        foreach (var link in links)
+        DiagramLink[] candidates =
+        [
+            .. links.Where(x => (Schema.FindLinkType(x.Type) is { Tree: true }) && !String.Equals(x.Source.ElementId, x.Target.ElementId, StringComparison.Ordinal) &&
+                IsTreeBox(find(x.Source.ElementId)) && IsTreeBox(find(x.Target.ElementId)))
+        ];
+        var accepted = new TreeLinks(candidates, find);
+        foreach (var link in candidates)
         {
-            if ((Schema.FindLinkType(link.Type) is not { Tree: true }) || String.Equals(link.Source.ElementId, link.Target.ElementId, StringComparison.Ordinal) ||
-                !IsTreeBox(find(link.Source.ElementId)) || !IsTreeBox(find(link.Target.ElementId)))
+            if (!accepted.Accept(link.Source.ElementId, link.Target.ElementId))
             {
+                conflicts.Add(link.Id);
                 continue;
             }
 

@@ -2,6 +2,8 @@ namespace MusselDiagram;
 
 using System.Collections.Immutable;
 
+using MusselDiagram.Internal;
+
 using static MusselDiagram.TestDiagrams;
 
 public sealed class ParallelLinkTests
@@ -587,8 +589,8 @@ public sealed class ParallelLinkTests
         diagram.Connect(Between("1", firstEnds));
         diagram.Connect(Between("2", secondEnds));
         var laid = Routes(diagram);
-        diagram.Replace((DiagramLink)diagram.Find("1")! with { Route = Points(first) });
-        diagram.Replace((DiagramLink)diagram.Find("2")! with { Route = Points(second) });
+        SetRoute(diagram, "1", Points(first));
+        SetRoute(diagram, "2", Points(second));
         var loaded = new Diagram(Parallel);
 
         loaded.LoadJson(diagram.ToJson());
@@ -862,6 +864,137 @@ public sealed class ParallelLinkTests
     }
 
     private static DiagramPortDefinition Port(string id, DiagramSide side) => new() { Id = id, Side = side };
+
+    [Theory]
+    [InlineData(40, "order", "invoice")]
+    [InlineData(60, "order", "invoice")]
+    [InlineData(60, "order", "invoice", "payment")]
+    [InlineData(60, "request approval", "return result")]
+    [InlineData(80, "request approval", "return result", "payment")]
+    [InlineData(100, "order", "invoice", "payment")]
+    [InlineData(40, null, null, null, null)]
+    [InlineData(40, null, null, null, null, null)]
+    public void LinksGoAroundTheNodesTogether(double gap, params string?[] labels)
+    {
+        foreach (var isColumn in new[] { true, false })
+        {
+            var diagram = Around(gap, isColumn);
+            for (var i = 0; i < labels.Length; i++)
+            {
+                diagram.Connect((i % 2 == 0 ? Link($"{i}", "a", "b") : Link($"{i}", "b", "a")) with { Label = labels[i] });
+            }
+
+            AssertApart(diagram);
+        }
+    }
+
+    [Fact]
+    public void LinksThatFitBetweenTheNodesKeepTheirSpacing()
+    {
+        var diagram = Around(100, true);
+        diagram.Connect(Link("1", "a", "b"));
+        diagram.Connect(Link("2", "b", "a"));
+
+        Assert.Equal(["55,50 55,125 125,125 125,225 55,225 55,300", "45,300 45,215 115,215 115,135 45,135 45,50"], Routes(diagram));
+    }
+
+    [Fact]
+    public void LinksComeCloserWhereTheNodesLeaveNoOtherWay()
+    {
+        var diagram = Around(40, true);
+        diagram.Connect(Link("1", "a", "b") with { Label = "order" });
+        diagram.Connect(Link("2", "b", "a") with { Label = "invoice" });
+
+        Assert.Equal(["74.6,50 74.6,75 115,75 115,155 74.6,155 74.6,180", "25.4,180 25.4,145 105,145 105,85 25.4,85 25.4,50"], Routes(diagram));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(300)]
+    [InlineData(600)]
+    public void NoLinkRunsThroughANodeOfAnother(int first)
+    {
+        string?[][] sets = [[null, null], [null, null, null, null], ["order", "invoice"], ["order", "invoice", "payment"]];
+        for (var seed = first; seed < first + 100; seed++)
+        {
+            var random = new RandomNumbers(seed);
+            var pitch = 50 + (random.Next(4) * 10);
+            var cells = Enumerable.Range(0, 12).Select(x => (Cell: x, Order: random.Next(1000))).OrderBy(static x => x.Order).ThenBy(static x => x.Cell).Take(6).Select(static x => x.Cell).ToArray();
+            foreach (var labels in sets)
+            {
+                var diagram = new Diagram(Schema);
+                for (var i = 0; i < cells.Length; i++)
+                {
+                    var (row, column) = Math.DivRem(cells[i], 4);
+                    diagram.Add(Node(i switch { 0 => "a", 1 => "b", _ => $"{i}" }, column * (100 + pitch), row * (50 + pitch)));
+                }
+
+                for (var i = 0; i < labels.Length; i++)
+                {
+                    diagram.Connect((i % 2 == 0 ? Link($"l{i}", "a", "b") : Link($"l{i}", "b", "a")) with { Label = labels[i] });
+                }
+
+                AssertApart(diagram);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("300,200,100,50 0,0,100,50 0,200,100,50 0,100,100,50 450,0,100,50 300,0,100,50", "0 1 order;1 0 invoice", "339.8,200 339.8,90 39.8,90 39.8,50|60.2,50 60.2,70 360.2,70 360.2,200")]
+    [InlineData("180,0,100,50 180,260,100,50 180,130,100,50 360,0,100,50 540,130,100,50 0,260,100,50", "0 1 request approval;1 0 return result", "275,50 275,120 -15,120 -15,331.25 305,331.25 305,240 255,240 255,250 275,250 275,260|185,260 185,250 205,250 205,190 355,190 355,408.75 -105,408.75 -105,70 185,70 185,50")]
+    [InlineData("300,200,100,50 0,0,100,50 450,0,100,50 150,100,100,50 450,200,100,50 0,100,100,50", "0 1 order;1 0 invoice;0 1 payment", "329.6,200 329.6,-10 -10,-10 -10,70 30,70 30,60 29.6,60 29.6,50|50,50 50,80 -30,80 -30,-30 350,-30 350,200|370.4,200 370.4,-50 -50,-50 -50,90 70,90 70,60 70.4,60 70.4,50")]
+    [InlineData("480,110,150,160 40,490,110,160 380,420,210,40 180,80,130,90 140,270,170,150", "0 1 order;1 0 invoice", "480,200.2 325,200.2 325,580.2 150,580.2|150,559.8 315,559.8 315,179.8 480,179.8")]
+    [InlineData("20,430,130,130 220,20,80,170 400,50,250,30 420,460,240,60 440,260,210,80 260,290,90,80", "0 1 order;1 0 invoice", "74.8,430 74.8,275 249.8,275 249.8,190|270.2,190 270.2,285 95.2,285 95.2,430")]
+    [InlineData("190,10,100,50 200,170,100,100 40,40,90,70 240,90,100,30 100,170,50,90 40,220,40,130", "0 1 request approval;0 1 request approval", "285,60 285,90 240,90 240,120 285,120 285,170|215,60 215,70 220,70 220,140 215,140 215,170")]
+    [InlineData("168,105,40,100 49,0,60,140 154,21,70,30 0,175,130,110", "0.out 1.out order;0.bottom 1 order", "208,155 218,155 218,70 109,70|188,209 188,214.5 159,214.5 159,60.5 125,60.5 125,49.6 109,49.6")]
+    [InlineData("126,77,120,50 7,56,40,70 49,154,90,70 161,154,110,110 63,91,40,40 140,28,60,40", "0.top 1.out order;0.top 1 request approval", "156,77 156,91 47,91|156,77 156,70.6 47,70.6")]
+    [InlineData("80,90,120,40 0,50,50,80 170,150,130,50 20,230,110,70 100,10,70,70 0,160,140,40 220,50,120,40", "0.top 1.bottom order;1.out 0.top", "110,90 110,110 25,110 25,134|50,90 60,90 60,82.5 110,82.5 110,90")]
+    [InlineData("140,290,40,60 110,360,90,40 10,160,100,60 80,10,50,130 160,90,50,110 340,130,50,140 210,340,90,70", "1 0.bottom invoice;0.out 1.out request approval", "160,360 160,354|180,320 207.5,320 207.5,380 200,380")]
+    public void ASetTurnsAroundTheNodesWithoutRunningIntoThemOrItself(string nodes, string links, string expected)
+    {
+        var diagram = new Diagram(Schema with { LinkTypes = [new DiagramLinkType { Name = "arrow", AllowDuplicate = true }] });
+        foreach (var (bounds, i) in nodes.Split(' ').Select(static (x, i) => (Rect(x), i)))
+        {
+            diagram.Add(Node($"{i}", 0, 0, type: "service") with { Bounds = bounds });
+        }
+
+        using (diagram.BeginUpdate())
+        {
+            foreach (var (link, i) in links.Split(';').Select(static (x, i) => (x.Split(' ', 3), i)))
+            {
+                diagram.Connect(new DiagramLink { Id = $"l{i}", Type = "arrow", Source = EndOf(link[0]), Target = EndOf(link[1]), Label = link.ElementAtOrDefault(2) });
+            }
+        }
+
+        Assert.Equal(expected.Split('|'), Routes(diagram));
+
+        static DiagramLinkEnd EndOf(string text) => text.Split('.') is [var id, var port] ? new DiagramLinkEnd(id, port) : new DiagramLinkEnd(text);
+    }
+
+    private static void AssertApart(Diagram diagram)
+    {
+        foreach (var link in diagram.Snapshot.Links)
+        {
+            foreach (var node in diagram.Snapshot.Nodes)
+            {
+                Assert.False(OrthogonalRouter.Crosses(link.Route, node.Bounds), $"{link.Id} [{Text(link.Route)}] {node.Id} {node.Bounds}");
+            }
+        }
+    }
+
+    private static Diagram Around(double gap, bool isColumn)
+    {
+        var diagram = new Diagram(Schema);
+        var (across, along) = isColumn ? (100 + gap, 50 + gap) : (50 + gap, 100 + gap);
+        diagram.Add(At("a", 0, 0));
+        diagram.Add(At("middle", 0, along));
+        diagram.Add(At("b", 0, along * 2));
+        diagram.Add(At("before", -across, along));
+        diagram.Add(At("after", across, along));
+        return diagram;
+
+        DiagramNode At(string id, double x, double y) => isColumn ? Node(id, x, y) : Node(id, y, x);
+    }
 
     private static Diagram Pair(double x, double y, string type = "server")
     {

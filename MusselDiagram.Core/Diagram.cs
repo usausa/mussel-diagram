@@ -341,9 +341,13 @@ public sealed class Diagram
         }
 
         var after = editor.Build(before.Version + 1);
+        var changes = ChangeSet.Between(before, after, editor.Changes);
         try
         {
-            Commit(before, after, editor.Changes, origin, options, fromRouter, fit);
+            if (changes.HasChanges)
+            {
+                Commit(before, after, changes, origin, options, fromRouter, fit);
+            }
         }
         finally
         {

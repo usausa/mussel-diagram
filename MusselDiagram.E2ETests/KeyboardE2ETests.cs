@@ -1551,6 +1551,8 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
                     window.commits.push([args[0], args[1], args[2], args[10], args[11]]);
                     return hold ? new Promise((resolve) => window.holds.push(resolve)).then(() => invoke.call(this, name, ...args)) : invoke.call(this, name, ...args);
                 };
+                const wait = window.setTimeout;
+                window.setTimeout = (handler, delay, ...rest) => wait(handler, delay === 400 ? 1500 : delay, ...rest);
                 window.lastKey = null;
                 window.addEventListener('keydown', (e) => { window.lastKey = { key: e.key, prevented: e.defaultPrevented }; });
             }

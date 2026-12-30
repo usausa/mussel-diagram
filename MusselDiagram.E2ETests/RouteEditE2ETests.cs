@@ -201,7 +201,7 @@ public sealed class RouteEditE2ETests(AppFixture app) : IClassFixture<AppFixture
 
     private async Task DragHandleAsync(string part, int index, float dx, float dy, Func<Task>? beforeRelease)
     {
-        var box = await Handle(part, index).BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The handle is not shown.");
+        var box = await SamplePage.BoxOfAsync(Handle(part, index)).ConfigureAwait(true);
         await PullAsync(box.X + (box.Width / 2), box.Y + (box.Height / 2), dx, dy, beforeRelease).ConfigureAwait(true);
     }
 

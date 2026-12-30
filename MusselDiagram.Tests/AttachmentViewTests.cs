@@ -114,8 +114,8 @@ public sealed class AttachmentViewTests : BunitContext
         var diagram = CreateDiagram();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
 
-        var attached = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["free"], new DiagramPoint(0, 0), true, "vpc", null, cut.Instance.ScriptVersion, 0, null, new DiagramAttachment(DiagramSide.Right, 0.5)));
-        var refused = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(0, 0), false, null, null, cut.Instance.ScriptVersion, attached.Rejections, null, new DiagramAttachment(DiagramSide.Right, 0.5)));
+        var attached = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["free"], new DiagramPoint(0, 0), true, "vpc", null, cut.Instance.ScriptVersion, 0, new DiagramAttachment(DiagramSide.Right, 0.5)));
+        var refused = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(0, 0), false, null, null, cut.Instance.ScriptVersion, attached.Rejections, new DiagramAttachment(DiagramSide.Right, 0.5)));
         var detached = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["gw"], new DiagramPoint(0, 100), false, null, null, cut.Instance.ScriptVersion, refused.Rejections));
 
         Assert.True(attached.Accepted);
@@ -135,8 +135,8 @@ public sealed class AttachmentViewTests : BunitContext
         var diagram = CreateDiagram();
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
 
-        var dropped = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("gateway", new DiagramRect(0, 0, 40, 40), "vpc", null, null, cut.Instance.ScriptVersion, 0, null, new DiagramAttachment(DiagramSide.Bottom, 0.25)));
-        var refused = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("server", new DiagramRect(0, 0, 100, 50), "vpc", null, null, cut.Instance.ScriptVersion, dropped.Rejections, null, new DiagramAttachment(DiagramSide.Bottom, 0.25)));
+        var dropped = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("gateway", new DiagramRect(0, 0, 40, 40), "vpc", null, null, cut.Instance.ScriptVersion, 0, new DiagramAttachment(DiagramSide.Bottom, 0.25)));
+        var refused = await cut.InvokeAsync(() => cut.Instance.CommitDropAsync("server", new DiagramRect(0, 0, 100, 50), "vpc", null, null, cut.Instance.ScriptVersion, dropped.Rejections, new DiagramAttachment(DiagramSide.Bottom, 0.25)));
 
         Assert.True(dropped.Accepted);
         Assert.False(refused.Accepted);

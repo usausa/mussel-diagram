@@ -35,6 +35,60 @@ public sealed class CommandTests : BunitContext
     }
 
     [Fact]
+    public async Task ABranchMovedFromTheToolbarKeepsTheSelection()
+    {
+        var diagram = new Diagram(new DiagramSchema
+        {
+            NodeTypes = [new DiagramNodeType { Name = "central", TreeArrangement = new DiagramMindMapLayout() }, new DiagramNodeType { Name = "box" }],
+            LinkTypes = [new DiagramLinkType { Name = "branch", Tree = true }],
+            DefaultLinkType = "branch"
+        });
+        diagram.Add(new DiagramNode { Id = "r", Type = "central", Bounds = new DiagramRect(0, 0, 100, 50) });
+        foreach (var (id, y) in new[] { ("a", -100), ("b", 100), ("c", 300) })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = "box", Bounds = new DiagramRect(300, y, 100, 50) });
+            diagram.Connect(new DiagramLink { Id = "r" + id, Type = "branch", Source = new DiagramLinkEnd("r"), Target = new DiagramLinkEnd(id) });
+        }
+
+        var changes = new List<string>();
+        var cut = Render<MusselDiagramView>(parameters => parameters
+            .Add(static p => p.Diagram, diagram)
+            .Add(p => p.SelectionChanged, ids => changes.Add(String.Join(',', ids))));
+        await cut.InvokeAsync(() => cut.Instance.OnSelectionChangedAsync(["a"]));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c"]));
+
+        await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.MoveBranchUp));
+        var moved = cut.Instance.SelectedIds;
+        await cut.InvokeAsync(() => cut.Instance.Commands.ExecuteAsync(DiagramCommands.Delete));
+
+        Assert.Equal(["c"], moved);
+        Assert.Equal(["a", "c", string.Empty], changes);
+        Assert.Equal(["r", "a", "b"], diagram.Snapshot.Nodes.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public async Task OperationsLeaveTheSelectionAsItIsWhenSelectionIsDisabled()
+    {
+        var diagram = new Diagram(new DiagramSchema { NodeTypes = [new DiagramNodeType { Name = "box" }], GroupTypes = [new DiagramGroupType { Name = "group" }], DefaultGroupType = "group" });
+        diagram.Add(new DiagramNode { Id = "a", Type = "box", Bounds = new DiagramRect(0, 0, 100, 50) });
+        diagram.Add(new DiagramNode { Id = "b", Type = "box", Bounds = new DiagramRect(200, 0, 100, 50) });
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram).Add(static p => p.SelectionEnabled, false));
+        var commands = cut.Instance.Commands;
+
+        await cut.InvokeAsync(() => cut.Instance.CommitDuplicateAsync(["a"], new DiagramPoint(0, 200), false, null, cut.Instance.ScriptVersion, 0));
+        await cut.InvokeAsync(() => cut.Instance.PlaceAsync([new DiagramNode { Type = "box", Bounds = new DiagramRect(400, 0, 100, 50) }]));
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Undo));
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Redo));
+        var selected = cut.Instance.SelectedIds;
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "b"]));
+        await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Group));
+
+        Assert.Empty(selected);
+        Assert.Equal(["a", "b"], cut.Instance.SelectedIds);
+        Assert.Equal((4, 1), (diagram.Snapshot.Nodes.Length, diagram.Snapshot.Groups.Length));
+    }
+
+    [Fact]
     public void KeysBelongToTheLastCommandThatTookThem()
     {
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
@@ -335,7 +389,7 @@ public sealed class CommandTests : BunitContext
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Copy));
 
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Paste, new DiagramPoint(300, 325)));
-        await cut.InvokeAsync(() => cut.Instance.ExecuteFromScriptAsync(DiagramCommands.Paste, null, new DiagramPoint(800, 150)));
+        await cut.InvokeAsync(() => cut.Instance.ExecuteFromScriptAsync(DiagramCommands.Paste, cut.Instance.ScriptVersion, null, new DiagramPoint(800, 150)));
         await cut.InvokeAsync(() => commands.ExecuteAsync(DiagramCommands.Paste));
 
         var top = (DiagramBox)diagram.Find(pasted[0].IdMap["a"])!;
@@ -693,7 +747,7 @@ public sealed class CommandTests : BunitContext
         var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
 
         await view.InvokeAsync(() => view.Instance.CommitDropAsync("database", new DiagramRect(180, 0, 100, 50), null, null, null, view.Instance.ScriptVersion, 0));
-        await view.InvokeAsync(() => view.Instance.CommitPlaceAsync("server", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("a"), "arrow", 0));
+        await view.InvokeAsync(() => view.Instance.CommitPlaceAsync("server", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("a"), "arrow", view.Instance.ScriptVersion, 0));
 
         Assert.Equal(["Note", "Recently used", "Server", "Database", "Network", "VPC", "Data", "compute", "Server"], PaletteRows(palette));
         Assert.Equal("true", palette.Find(".mussel-diagram-palette-header").GetAttribute("aria-expanded"));
@@ -723,7 +777,7 @@ public sealed class CommandTests : BunitContext
 
         view.Render(static parameters => parameters.Add(static p => p.RecentTypeCount, 3));
         var rejected = await view.InvokeAsync(() => view.Instance.CommitDropAsync("note", new DiagramRect(180, 300, 100, 50), null, null, null, view.Instance.ScriptVersion, 0));
-        var placed = await view.InvokeAsync(() => view.Instance.CommitPlaceAsync("database", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("a"), "arrow", rejected.Rejections));
+        var placed = await view.InvokeAsync(() => view.Instance.CommitPlaceAsync("database", new DiagramRect(600, 0, 100, 50), null, new DiagramLinkEnd("a"), "arrow", view.Instance.ScriptVersion, rejected.Rejections));
         var repeated = await view.InvokeAsync(() => view.Instance.CommitDropAsync("database", new DiagramRect(600, 200, 100, 50), null, null, null, view.Instance.ScriptVersion, placed.Rejections));
 
         Assert.False(rejected.Accepted);

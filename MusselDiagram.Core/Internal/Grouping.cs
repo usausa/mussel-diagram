@@ -23,7 +23,7 @@ internal static class Grouping
             return GroupingResult.None;
         }
 
-        if ((CheckCount(snapshot, type) ?? CheckStay(index, boxes)) is { } limit)
+        if ((CheckCount(snapshot, type) ?? CheckStay(index, boxes) ?? (boxes.Count > type.MaxChildren ? new DiagramReason(DiagramReasonKind.Nesting) : null)) is { } limit)
         {
             return GroupingResult.Rejected(limit);
         }
@@ -125,6 +125,15 @@ internal static class Grouping
 
             moves.Add(([.. children.Select(static x => x.Id)], parentId));
             after.AddRange(children.Select(static x => x.Id));
+        }
+
+        foreach (var landed in moves.GroupBy(static x => x.ParentId, StringComparer.Ordinal))
+        {
+            var change = landed.Sum(static x => x.Children.Length) - groups.Count(x => String.Equals(x.ParentId, landed.Key, StringComparison.Ordinal));
+            if ((change > 0) && (DiagramRules.CheckRoom(snapshot, index, landed.Key, change) is { } full))
+            {
+                return GroupingResult.Rejected(full);
+            }
         }
 
         var deleted = groups.Select(static x => x.Id).ToArray();

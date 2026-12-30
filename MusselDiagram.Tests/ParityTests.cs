@@ -248,7 +248,7 @@ public sealed class ParityTests
                 }
             }
 
-            Assert.Equal([1, 2, 3, 5, 6, 7], moves["cases"]!.AsArray().Select(static x => x!["expected"]!.AsArray().Count).Distinct().Order());
+            Assert.Equal([1, 2, 3, 5, 6], moves["cases"]!.AsArray().Select(static x => x!["expected"]!.AsArray().Count).Distinct().Order());
             var values = selects["cases"]!.AsArray().SelectMany(static x => x!["expected"]!.AsObject()).Select(static x => $"{x.Key}={x.Value!.GetValue<bool>()}").ToHashSet(StringComparer.Ordinal);
             Assert.Equal(SelectNames.Select(static x => $"{x}=True").Concat(SelectNames.Select(static x => $"{x}=False")).Order(StringComparer.Ordinal), values.Order(StringComparer.Ordinal));
             Assert.Contains(selects["readings"]!.AsArray(), x => x!["swapped"]!.GetValue<bool>());
@@ -623,14 +623,14 @@ public sealed class ParityTests
         var shelf = new DiagramGroup { Id = "shelf", Type = "shelf", Bounds = new DiagramRect(1700, 400, 500, 900) };
         diagram.Add(shelf);
         diagram.Add(new DiagramGroup { Id = "box", Type = "shelf", Bounds = new DiagramRect(1720, 1000, 300, 200), ParentId = "shelf" });
-        foreach (var (id, x, y, parent) in new[] { ("a", 0d, 0d, null), ("b", 200d, 0d, null), ("c", 400d, 30d, null), ("d", 0d, 300d, null), ("e", 0d, 600d, null), ("lock", 200d, 600d, null), ("in1", 640d, 40d, "area"), ("in2", 800d, 40d, "area"), ("in3", 640d, 180d, "area"), ("deep", 850d, 180d, "inner"), ("out", 1100d, 100d, "area"), ("far", 1400d, 500d, null), ("h1", 1720d, 500d, "shelf"), ("h2", 1740d, 1100d, "box"), ("below", 1900d, 900d, null), ("beside", 2400d, 430d, null), ("child", 2400d, 1300d, "area") })
+        foreach (var (id, x, y, parent) in new[] { ("a", 0d, 0d, null), ("b", 200d, 0d, null), ("c", 400d, 30d, null), ("d", 0d, 300d, null), ("e", 0d, 600d, null), ("lock", 200d, 600d, null), ("in1", 640d, 40d, "area"), ("in2", 800d, 40d, "area"), ("in3", 640d, 180d, "area"), ("deep", 850d, 180d, "inner"), ("out", 1100d, 100d, "area"), ("far", 1400d, 500d, null), ("h1", 1720d, 500d, "shelf"), ("h2", 1740d, 1100d, "box"), ("below", 1900d, 900d, null), ("beside", 2400d, 430d, null), ("child", 2400d, 1300d, "area"), ("ring1", 3000d, 2000d, null), ("ring2", 3200d, 2000d, null) })
         {
             diagram.Add(new DiagramNode { Id = id, Type = "topic", Bounds = new DiagramRect(x, y, 100, 50), ParentId = parent, Locked = id == "lock" });
         }
 
         diagram.Add(new DiagramNode { Id = "ghost", Type = "topic", Bounds = new DiagramRect(-1000, 300, 100, 50), Permissions = DiagramPermissions.None });
         diagram.Add(new DiagramNode { Id = "gw", Type = "gate", Bounds = new DiagramRect(0, 0, 40, 40), ParentId = "area", Attachment = new DiagramAttachment(DiagramSide.Top, 0.5) });
-        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("ac", "branch", "a", "c"), ("bin2", "branch", "b", "in2"), ("ad", "arrow", "a", "d"), ("de", "arrow", "d", "e"), ("cfar", "arrow", "c", "far"), ("dghost", "branch", "d", "ghost"), ("farh2", "arrow", "far", "h2"), ("h1beside", "branch", "h1", "beside"), ("h2child", "branch", "h2", "child"), ("h1h2", "branch", "h1", "h2"), ("shelfbelow", "branch", "shelf", "below") })
+        foreach (var (id, type, source, target) in new[] { ("ab", "branch", "a", "b"), ("ac", "branch", "a", "c"), ("bin2", "branch", "b", "in2"), ("ad", "arrow", "a", "d"), ("de", "arrow", "d", "e"), ("cfar", "arrow", "c", "far"), ("dghost", "branch", "d", "ghost"), ("farh2", "arrow", "far", "h2"), ("h1beside", "branch", "h1", "beside"), ("h2child", "branch", "h2", "child"), ("h1h2", "branch", "h1", "h2"), ("shelfbelow", "branch", "shelf", "below"), ("ring", "branch", "ring1", "ring2"), ("ringback", "branch", "ring2", "ring1") })
         {
             diagram.Connect(new DiagramLink { Id = id, Type = type, Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) });
         }

@@ -31,7 +31,9 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(view.Locator(".mussel-diagram-reason")).ToHaveTextAsync("シーケンスフローはプールをまたいで接続できません");
         await Expect(links).ToHaveCountAsync(13);
 
+        await opened!.WatchLinkTypeAsync();
         await ChooseAsync("link-type", "メッセージフロー");
+        await opened.WaitForLinkTypeAsync("message");
         await ConnectAsync("g.mussel-diagram-node[data-id='budget']", "right", "g.mussel-diagram-group[data-id='bank'] > text.mussel-diagram-label");
         await Expect(links).ToHaveCountAsync(14);
         await Expect(view.Locator("g.mussel-diagram-link[data-type='message']")).ToHaveCountAsync(2);
@@ -280,7 +282,7 @@ public sealed class FlowE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
     private async Task<(float X, float Y)> CenterAsync(string selector)
     {
-        var box = await opened!.View.Locator(selector).First.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException($"'{selector}' is not shown.");
+        var box = await SamplePage.BoxOfAsync(opened!.View.Locator(selector).First).ConfigureAwait(true);
         return (box.X + (box.Width / 2), box.Y + (box.Height / 2));
     }
 

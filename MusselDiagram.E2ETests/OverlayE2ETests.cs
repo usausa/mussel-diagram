@@ -219,6 +219,84 @@ public sealed class OverlayE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         Assert.NotEqual(selectedLine, flowedLine);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ABadgePulledAsideMovesItsElementInsteadOfBeingPressed(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var agent = opened.View.Locator("g.mussel-diagram-node[data-id='agent']");
+        var badge = opened.View.Locator(".mussel-diagram-badge-set[data-for='agent'] .mussel-diagram-badge[data-clickable]");
+        await opened.Page.Locator("[data-action='run']").ClickAsync();
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='reply']")).ToHaveClassAsync(new Regex("mussel-diagram-state-done"), new() { Timeout = 15000 });
+        await Expect(badge.Locator("text")).ToHaveTextAsync("1");
+        await Expect(agent).ToHaveAttributeAsync("transform", "translate(520,60)");
+
+        var box = await badge.BoundingBoxAsync() ?? throw new InvalidOperationException("The badge is not shown.");
+        await opened.Page.Mouse.MoveAsync(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(box.X + (box.Width / 2) + 60, box.Y + (box.Height / 2) - 80, new() { Steps = 8 });
+        await opened.Page.Mouse.UpAsync();
+
+        await Expect(agent).ToHaveAttributeAsync("data-selected", string.Empty);
+        await Expect(agent).Not.ToHaveAttributeAsync("transform", "translate(520,60)");
+        await Expect(badge.Locator("text")).ToHaveTextAsync("1");
+        await Expect(opened.View.Locator("g.mussel-diagram-node.mussel-diagram-state-running")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheHandlesFollowTheBadgesWhenOnlyTheirWidthOrTheirClickChanges(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var handles = opened.View.Locator(".mussel-diagram-overlay [data-handle]");
+        var top = opened.View.Locator(".mussel-diagram-overlay [data-handle='n']");
+        await opened.View.Locator("g.mussel-diagram-node[data-id='agent'] > .mussel-diagram-shape").ClickAsync(new() { Position = new() { X = 120, Y = 30 } });
+        await opened.Page.Locator("[data-action='run']").ClickAsync();
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='reply']")).ToHaveClassAsync(new Regex("mussel-diagram-state-done"), new() { Timeout = 15000 });
+        await Expect(handles).ToHaveCountAsync(7);
+        var before = await SamplePage.BoxOfAsync(top);
+
+        await opened.Page.EvaluateAsync(
+            """
+            () => {
+                const proto = CanvasRenderingContext2D.prototype;
+                const measure = proto.measureText;
+                proto.measureText = function (text) { return { width: measure.call(this, text).width + (text === '1' ? 90 : 0) }; };
+                document.fonts.dispatchEvent(new Event('loadingdone'));
+            }
+            """);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        var after = await SamplePage.BoxOfAsync(top);
+        Assert.True(after.X < before.X - 5);
+
+        await opened.View.Locator(".mussel-diagram-badge-set[data-for='agent'] .mussel-diagram-badge[data-clickable]").EvaluateAsync("badge => badge.removeAttribute('data-clickable')");
+        await Expect(handles).ToHaveCountAsync(8);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheHandlesLeaveThePortsAndThePressedBadgesFree(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var handles = opened.View.Locator(".mussel-diagram-overlay [data-handle]");
+        var agent = opened.View.Locator("g.mussel-diagram-node[data-id='agent']");
+        await agent.Locator(":scope > .mussel-diagram-shape").ClickAsync(new() { Position = new() { X = 120, Y = 30 } });
+        await Expect(handles).ToHaveCountAsync(8);
+
+        await opened.Page.Locator("[data-action='run']").ClickAsync();
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='reply']")).ToHaveClassAsync(new Regex("mussel-diagram-state-done"), new() { Timeout = 15000 });
+        await Expect(handles).ToHaveCountAsync(7);
+        await Expect(opened.View.Locator(".mussel-diagram-overlay [data-handle='ne']")).ToHaveCountAsync(0);
+
+        var port = await agent.Locator("> circle.mussel-diagram-port[data-port='out']").BoundingBoxAsync() ?? throw new InvalidOperationException("The port is not shown.");
+        await opened.Page.Mouse.MoveAsync(port.X + (port.Width / 2), port.Y + (port.Height / 2));
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(port.X + 60, port.Y + 60, new() { Steps = 5 });
+        await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(1);
+        await opened.Page.Keyboard.PressAsync("Escape");
+        await opened.Page.Mouse.UpAsync();
+    }
+
     private async Task DeleteAsync(string id)
     {
         var node = opened!.View.Locator($"g.mussel-diagram-node[data-id='{id}']");

@@ -37,8 +37,15 @@ public sealed partial class MusselDiagramView
 
     private async Task PasteAsync(bool inPlace, DiagramPoint? at)
     {
+        var diagram = Diagram;
         if (!inPlace && !await TakePasteAsync(at).ConfigureAwait(true))
         {
+            return;
+        }
+
+        if (!ReferenceEquals(diagram, Diagram))
+        {
+            await RunCommandAsync(DiagramOperation.Paste, static () => Reason(DiagramReasonKind.Changed), null, static () => { }, null).ConfigureAwait(true);
             return;
         }
 

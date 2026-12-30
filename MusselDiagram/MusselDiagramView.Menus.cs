@@ -67,17 +67,9 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    internal async Task OnContextMenuAsync(string? id, IEnumerable<string>? selection, DiagramPoint position, DiagramAnchor anchor, DiagramInput input)
+    internal async Task OnContextMenuAsync(string? id, IReadOnlyList<string>? selection, DiagramPoint position, DiagramAnchor anchor, DiagramInput input)
     {
-        if (selection is not null)
-        {
-            scriptSelection = [.. selection];
-        }
-
-        if (scriptSelection is not null)
-        {
-            await SetSelectionAsync([.. scriptSelection.Where(IsSelectable)]).ConfigureAwait(true);
-        }
+        await TakeSelectionAsync(selection).ConfigureAwait(true);
 
         Commands.Refresh();
         var elementId = (id is not null) && IsSelectable(id) ? id : null;

@@ -135,6 +135,21 @@ public sealed class MusselDiagramViewTests : BunitContext
     }
 
     [Fact]
+    public async Task AHiddenViewKeepsTheElementsItDrew()
+    {
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, 0, 0, 200, 200));
+        var drawn = Drawn();
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(2, -5000, 0, 0, 0));
+
+        Assert.NotEmpty(drawn);
+        Assert.Equal(drawn, Drawn());
+
+        string?[] Drawn() => [.. cut.FindAll("g[data-id]").Select(static x => x.GetAttribute("data-id"))];
+    }
+
+    [Fact]
     public async Task ElementsFarOutsideTheViewAreNotDrawn()
     {
         DiagramViewport? reported = null;
@@ -790,7 +805,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         await cut.InvokeAsync(() => bridge.OnSelectionChangedAsync(["a"], 4));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]));
         var afterSelection = controller.Invocations["select"][^1].Arguments[1];
-        await cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Copy, null, 7, null, null));
+        await cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Copy, cut.Instance.ScriptVersion, null, 7, null, null));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a"]));
 
         Assert.Equal(4, afterSelection);
@@ -807,7 +822,7 @@ public sealed class MusselDiagramViewTests : BunitContext
             .Add(p => p.SelectionChanged, ids => ids is ["b"] ? release.Task : Task.CompletedTask));
         var bridge = new DiagramScriptBridge(cut.Instance);
 
-        var deleting = cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Delete, ["b"], 1, null, null));
+        var deleting = cut.InvokeAsync(() => bridge.ExecuteCommandAsync(DiagramCommands.Delete, cut.Instance.ScriptVersion, ["b"], 1, null, null));
         await cut.InvokeAsync(() => bridge.OnSelectionChangedAsync(["vpc"], 2));
         release.SetResult();
         await deleting.ConfigureAwait(true);
@@ -1326,7 +1341,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         var bridge = new DiagramScriptBridge(cut.Instance);
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => cut.InvokeAsync(() => place
-            ? bridge.CommitPlaceAsync("broken", 0, 0, 80, 40, null, "a", null, "flow", 0, [], 1)
+            ? bridge.CommitPlaceAsync("broken", 0, 0, 80, 40, null, "a", null, "flow", default, 0, [], 1)
             : bridge.CommitDropAsync("broken", 0, 0, 80, 40, null, null, null, default, 0, [], 1, null, 0)));
         var ended = await Task.WhenAny(Renderer.UnhandledException, Task.Delay(500, Xunit.TestContext.Current.CancellationToken)).ConfigureAwait(true);
 

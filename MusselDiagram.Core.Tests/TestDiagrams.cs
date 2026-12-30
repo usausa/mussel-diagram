@@ -45,6 +45,12 @@ internal static class TestDiagrams
     public static DiagramLink Link(string id, string source, string target, string? sourcePort = null, string? targetPort = null, string type = "arrow") =>
         new() { Id = id, Type = type, Source = new DiagramLinkEnd(source, sourcePort), Target = new DiagramLinkEnd(target, targetPort) };
 
+    public static void SetRoute(Diagram diagram, string id, ImmutableArray<DiagramPoint> route, DiagramRouteState state = DiagramRouteState.Routed)
+    {
+        var link = (DiagramLink)diagram.Find(id)!;
+        diagram.Write(null, DiagramChangeOrigin.Api, editor => editor.ApplyRoutes([(link, link with { Route = route, RouteState = state }, diagram.Snapshot)]));
+    }
+
     public static DiagramRect Rect(string text)
     {
         var values = text.Split(',').Select(static x => Double.Parse(x, CultureInfo.InvariantCulture)).ToArray();

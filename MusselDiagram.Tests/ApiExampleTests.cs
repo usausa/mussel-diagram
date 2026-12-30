@@ -88,7 +88,7 @@ public sealed class ApiExampleTests : BunitContext
         Assert.False(diagram.CanUndo);
 
         var moved = await cut.InvokeAsync(() => cut.Instance.CommitMoveAsync(["a"], new DiagramPoint(0, 90), false, null, null, cut.Instance.ScriptVersion, 0));
-        await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("b"), new DiagramLinkEnd("c"), "arrow", moved.Rejections));
+        await cut.InvokeAsync(() => cut.Instance.CommitConnectAsync(new DiagramLinkEnd("b"), new DiagramLinkEnd("c"), "arrow", cut.Instance.ScriptVersion, moved.Rejections));
         Device[] changed = [new("b", "B", 200, 0, "a"), new("a", "A", 0, 90, null), new("c", "C", 400, 0, "b")];
         Assert.Equal(changed, devices);
 
@@ -149,7 +149,7 @@ public sealed class ApiExampleTests : BunitContext
             .Add(p => p.Connected, e => connected.Add($"{e.Source.ElementId} -> {e.Target.ElementId}")));
         var palette = Render<MusselDiagramPalette>(parameters => parameters.Add(p => p.View, view.Instance));
 
-        var result = await view.InvokeAsync(() => view.Instance.CommitConnectAsync(new DiagramLinkEnd("web", "out"), new DiagramLinkEnd("db", "in"), "arrow", 0));
+        var result = await view.InvokeAsync(() => view.Instance.CommitConnectAsync(new DiagramLinkEnd("web", "out"), new DiagramLinkEnd("db", "in"), "arrow", view.Instance.ScriptVersion, 0));
 
         Assert.True(result.Accepted);
         Assert.Equal(["web -> db"], connected);

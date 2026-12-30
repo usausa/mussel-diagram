@@ -62,6 +62,7 @@ internal static class DiagramValidator
 
     private static void CheckNesting(DiagramSnapshot snapshot, SchemaIndex index, MusselDiagramOptions options, ImmutableArray<DiagramIssue>.Builder issues)
     {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var box in snapshot.Groups.Cast<DiagramBox>().Concat(snapshot.Nodes))
         {
             if (box is DiagramGroup { Kind: DiagramGroupKind.Overlay })
@@ -69,7 +70,7 @@ internal static class DiagramValidator
                 continue;
             }
 
-            var reason = DiagramRules.CheckNesting(snapshot, index, box.Id, box.Type, box.ParentId);
+            var reason = DiagramRules.CheckNesting(snapshot, index, box.Id, box.Type, box.ParentId) ?? CheckRoom(box.ParentId);
             if ((reason is null) && (box is DiagramNode { Attachment: not null }))
             {
                 reason = DiagramRules.CheckAttachment(snapshot, index, box.Type, box.ParentId);
@@ -79,6 +80,18 @@ internal static class DiagramValidator
             {
                 issues.Add(Issue(DiagramIssueSeverity.Error, DiagramIssueKind.NestingRule, [box.Id], [options.Localize(reason).Message ?? string.Empty]));
             }
+        }
+
+        DiagramReason? CheckRoom(string? parentId)
+        {
+            if ((parentId is null) || (snapshot.Find(parentId) is not DiagramGroup parent) || (index.FindBoxType(parent) is not DiagramGroupType { MaxChildren: { } max }))
+            {
+                return null;
+            }
+
+            var count = counts.GetValueOrDefault(parentId) + 1;
+            counts[parentId] = count;
+            return count > max ? new DiagramReason(DiagramReasonKind.Nesting) : null;
         }
     }
 

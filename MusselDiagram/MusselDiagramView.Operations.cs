@@ -74,7 +74,7 @@ public sealed partial class MusselDiagramView
     [Parameter]
     public EventCallback<DiagramReconnectedEventArgs> Reconnected { get; set; }
 
-    internal Task<ScriptCommitResult> CommitMoveAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null, DiagramAttachment? attachment = null, string? targetId = null)
+    internal Task<ScriptCommitResult> CommitMoveAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, string? splitLinkId, long startVersion, int rejectionsSeen, DiagramAttachment? attachment = null, string? targetId = null)
     {
         Splice? split = null;
         DiagramNode? placed = null;
@@ -83,7 +83,6 @@ public sealed partial class MusselDiagramView
             DiagramOperation.Move,
             rejectionsSeen,
             startVersion,
-            selection,
             () =>
             {
                 var reason = CheckMove(ids, offset, startVersion) ?? (reparent ? CheckParent(ids, parentId) : null) ??
@@ -151,11 +150,10 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    internal Task<ScriptCommitResult> CommitDuplicateAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null) =>
+    internal Task<ScriptCommitResult> CommitDuplicateAsync(string[] ids, DiagramPoint offset, bool reparent, string? parentId, long startVersion, int rejectionsSeen) =>
         CommitCopyAsync(
             rejectionsSeen,
             startVersion,
-            selection,
             true,
             idMap =>
             {
@@ -169,14 +167,13 @@ public sealed partial class MusselDiagramView
                     : (null, Reason(DiagramReasonKind.Changed));
             });
 
-    private async Task<ScriptCommitResult> CommitCopyAsync(int rejectionsSeen, long startVersion, IReadOnlyList<string>? selection, bool isDuplicate, Func<IReadOnlyDictionary<string, string>?, (PasteResult? Result, DiagramReason? Reason)> paste)
+    private async Task<ScriptCommitResult> CommitCopyAsync(int rejectionsSeen, long startVersion, bool isDuplicate, Func<IReadOnlyDictionary<string, string>?, (PasteResult? Result, DiagramReason? Reason)> paste)
     {
         PasteResult? pasted = null;
         var result = await CommitAsync(
             DiagramOperation.Paste,
             rejectionsSeen,
             startVersion,
-            selection,
             () =>
             {
                 (pasted, var reason) = paste(pasted?.IdMap);
@@ -198,20 +195,19 @@ public sealed partial class MusselDiagramView
             snapshot => Pasted.InvokeAsync(new DiagramPastedEventArgs(pasted!.Elements, pasted.IdMap, isDuplicate, snapshot))).ConfigureAwait(true);
         if (result.Accepted)
         {
-            await SelectAsync(pasted!.Selection).ConfigureAwait(true);
+            await SelectResultAsync(pasted!.Selection).ConfigureAwait(true);
         }
 
         return result;
     }
 
-    internal Task<ScriptCommitResult> CommitResizeAsync(string id, DiagramThickness edges, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal Task<ScriptCommitResult> CommitResizeAsync(string id, DiagramThickness edges, long startVersion, int rejectionsSeen)
     {
         var bounds = default(DiagramRect);
         return CommitAsync(
             DiagramOperation.Resize,
             rejectionsSeen,
             startVersion,
-            selection,
             () =>
             {
                 bounds = Snapshot.Find(id) is DiagramBox { Bounds: var current }
@@ -229,15 +225,14 @@ public sealed partial class MusselDiagramView
             snapshot => Resized.InvokeAsync(new DiagramResizedEventArgs(id, bounds, snapshot)));
     }
 
-    internal Task<ScriptCommitResult> CommitConnectAsync(DiagramLinkEnd source, DiagramLinkEnd target, string linkType, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal Task<ScriptCommitResult> CommitConnectAsync(DiagramLinkEnd source, DiagramLinkEnd target, string linkType, long startVersion, int rejectionsSeen)
     {
         var linkId = DiagramIds.Create();
         return CommitAsync(
             DiagramOperation.Connect,
             rejectionsSeen,
             null,
-            selection,
-            () => CheckConnect(source, target, linkType),
+            () => startVersion < stamps.Floor ? Reason(DiagramReasonKind.Changed) : CheckConnect(source, target, linkType),
             async () =>
             {
                 var args = new DiagramConnectingEventArgs(source, target, linkType, null);
@@ -248,14 +243,13 @@ public sealed partial class MusselDiagramView
             snapshot => Connected.InvokeAsync(new DiagramConnectedEventArgs(linkId, source, target, linkType, null, snapshot)));
     }
 
-    internal Task<ScriptCommitResult> CommitReconnectAsync(string linkId, DiagramLinkEndSide side, DiagramLinkEnd end, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal Task<ScriptCommitResult> CommitReconnectAsync(string linkId, DiagramLinkEndSide side, DiagramLinkEnd end, long startVersion, int rejectionsSeen)
     {
         DiagramLink? link = null;
         return CommitAsync(
             DiagramOperation.Reconnect,
             rejectionsSeen,
             startVersion,
-            selection,
             () => CheckReconnect(linkId, side, end, startVersion, out link),
             async () =>
             {
@@ -267,12 +261,11 @@ public sealed partial class MusselDiagramView
             snapshot => Reconnected.InvokeAsync(new DiagramReconnectedEventArgs(linkId, side, end, EndOf(link!, side, end, DiagramLinkEndSide.Source), EndOf(link!, side, end, DiagramLinkEndSide.Target), link!.Type, snapshot)));
     }
 
-    internal Task<ScriptCommitResult> CommitLabelMoveAsync(string linkId, string[] slots, DiagramLinkLabelPosition position, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null) =>
+    internal Task<ScriptCommitResult> CommitLabelMoveAsync(string linkId, string[] slots, DiagramLinkLabelPosition position, long startVersion, int rejectionsSeen) =>
         CommitAsync(
             DiagramOperation.LabelMove,
             rejectionsSeen,
             startVersion,
-            selection,
             () => CheckLabelMove(linkId, slots, position, startVersion),
             static () => Task.FromResult<DiagramReason?>(null),
             () =>
@@ -284,12 +277,11 @@ public sealed partial class MusselDiagramView
             },
             static _ => Task.CompletedTask);
 
-    internal Task<ScriptCommitResult> CommitRouteAsync(string linkId, ImmutableArray<DiagramPoint> route, long startVersion, int rejectionsSeen, IReadOnlyList<string>? selection = null) =>
+    internal Task<ScriptCommitResult> CommitRouteAsync(string linkId, ImmutableArray<DiagramPoint> route, long startVersion, int rejectionsSeen) =>
         CommitAsync(
             DiagramOperation.RouteEdit,
             rejectionsSeen,
             startVersion,
-            selection,
             () => CheckRoute(linkId, route, startVersion),
             static () => Task.FromResult<DiagramReason?>(null),
             () =>
@@ -301,7 +293,7 @@ public sealed partial class MusselDiagramView
             },
             static _ => Task.CompletedTask);
 
-    internal async Task<ScriptCommitResult> CommitPlaceAsync(string type, DiagramRect bounds, string? parentId, DiagramLinkEnd from, string linkType, int rejectionsSeen, IReadOnlyList<string>? selection = null)
+    internal async Task<ScriptCommitResult> CommitPlaceAsync(string type, DiagramRect bounds, string? parentId, DiagramLinkEnd from, string linkType, long startVersion, int rejectionsSeen)
     {
         var element = NewBox(type, bounds, parentId);
         var linkId = DiagramIds.Create();
@@ -310,8 +302,15 @@ public sealed partial class MusselDiagramView
             DiagramOperation.Connect,
             rejectionsSeen,
             null,
-            selection,
-            () => CheckPlace(element, from, linkType, linkId, out link),
+            () =>
+            {
+                if (startVersion < stamps.Floor)
+                {
+                    return Reason(DiagramReasonKind.Changed);
+                }
+
+                return CheckPlace(element, from, linkType, linkId, out link);
+            },
             async () =>
             {
                 var args = new DiagramConnectingEventArgs(link!.Source, link.Target, link.Type, element);
@@ -343,23 +342,13 @@ public sealed partial class MusselDiagramView
         DiagramOperation operation,
         int rejectionsSeen,
         long? startVersion,
-        IReadOnlyList<string>? selection,
         Func<DiagramReason?> check,
         Func<Task<DiagramReason?>> before,
         Action write,
         Func<DiagramSnapshot, Task> after,
         string? elementId = null)
     {
-        if (selection is not null)
-        {
-            scriptSelection = selection;
-        }
-
-        if (scriptSelection is not null)
-        {
-            await SetSelectionAsync([.. scriptSelection.Where(IsSelectable)]).ConfigureAwait(true);
-        }
-
+        var diagram = Diagram;
         var turn = await EnterGateAsync().ConfigureAwait(true);
         turn?.Begin();
         try
@@ -379,7 +368,7 @@ public sealed partial class MusselDiagramView
             {
                 var snapshot = Snapshot;
                 reason = await HandleAsync(turn, before).ConfigureAwait(true);
-                if ((reason is null) && !ReferenceEquals(snapshot, Snapshot))
+                if ((reason is null) && (!ReferenceEquals(diagram, Diagram) || !ReferenceEquals(snapshot, Snapshot)))
                 {
                     reason = Check();
                 }
@@ -413,7 +402,10 @@ public sealed partial class MusselDiagramView
             turn?.End();
         }
 
-        DiagramReason? Check() => (rejectionsSeen == Int32.MaxValue) && (startVersion < changedVersion) ? Reason(DiagramReasonKind.Changed) : check();
+        DiagramReason? Check() =>
+            (startVersion < stamps.Floor) || ((rejectionsSeen == Int32.MaxValue) && (startVersion < changedVersion))
+                ? Reason(DiagramReasonKind.Changed)
+                : check();
     }
 
     private DiagramLink NewLink(string id, DiagramLinkEnd source, DiagramLinkEnd target, string linkType) =>
@@ -510,6 +502,7 @@ public sealed partial class MusselDiagramView
         }
 
         var lineage = (parentId is null) ? [] : current.GetAncestors(parentId).Select(static x => x.Id).Append(parentId).ToHashSet(StringComparer.Ordinal);
+        var entering = 0;
         foreach (var id in ids)
         {
             if (current.Find(id) is not DiagramBox box)
@@ -521,6 +514,8 @@ public sealed partial class MusselDiagramView
             {
                 continue;
             }
+
+            entering++;
 
             if ((box is DiagramGroup { Kind: DiagramGroupKind.Overlay }) ||
                 (index.FindBoxType(box) is not { StayInParent: false }) ||
@@ -535,7 +530,7 @@ public sealed partial class MusselDiagramView
             }
         }
 
-        return null;
+        return entering > 0 ? DiagramRules.CheckRoom(current, index, parentId, entering) : null;
     }
 
     private DiagramReason? CheckResize(string id, DiagramRect bounds, long startVersion)
@@ -680,7 +675,7 @@ public sealed partial class MusselDiagramView
             return Reason(DiagramReasonKind.Nesting);
         }
 
-        if (DiagramRules.CheckNesting(current, index, null, element.Type, element.ParentId) is { } nesting)
+        if ((DiagramRules.CheckNesting(current, index, null, element.Type, element.ParentId) ?? DiagramRules.CheckRoom(current, index, element.ParentId, 1)) is { } nesting)
         {
             return nesting;
         }

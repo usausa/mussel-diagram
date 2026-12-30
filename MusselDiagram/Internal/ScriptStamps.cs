@@ -6,12 +6,12 @@ internal sealed class ScriptStamps
 {
     private readonly Dictionary<string, Stamp> stamps = new(StringComparer.Ordinal);
 
-    private long floor;
+    public long Floor { get; private set; }
 
     public void Reset(long version)
     {
         stamps.Clear();
-        floor = version;
+        Floor = version;
     }
 
     public void Record(DiagramChangedEventArgs change, long version)
@@ -51,22 +51,22 @@ internal sealed class ScriptStamps
     }
 
     public bool BoxChanged(string id, long since) =>
-        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(Math.Max(stamp.Created, stamp.Bounds), Math.Max(Math.Max(stamp.Parent, stamp.Children), stamp.Members)) > since));
+        (since < Floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(Math.Max(stamp.Created, stamp.Bounds), Math.Max(Math.Max(stamp.Parent, stamp.Children), stamp.Members)) > since));
 
     public bool BoundsChanged(string id, long since) =>
-        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Bounds) > since));
+        (since < Floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Bounds) > since));
 
     public bool EndsChanged(string id, long since) =>
-        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Ends) > since));
+        (since < Floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Ends) > since));
 
     public bool LabelPositionsChanged(string id, long since) =>
-        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Positions) > since));
+        (since < Floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Positions) > since));
 
     public bool ManualRouteChanged(string id, long since) =>
-        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Route) > since));
+        (since < Floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, stamp.Route) > since));
 
     public bool TextChanged(string id, string? slot, long since) =>
-        (since < floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, slot is null ? stamp.Label : stamp.Texts?.GetValueOrDefault(slot) ?? 0) > since));
+        (since < Floor) || (stamps.TryGetValue(id, out var stamp) && (Math.Max(stamp.Created, slot is null ? stamp.Label : stamp.Texts?.GetValueOrDefault(slot) ?? 0) > since));
 
     private static IEnumerable<DiagramElement> Elements(DiagramSnapshot snapshot)
     {

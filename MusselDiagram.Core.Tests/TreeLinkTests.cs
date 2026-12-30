@@ -121,7 +121,7 @@ public sealed class TreeLinkTests
         Assert.Equal(1, Arrangement.Arrangeable(snapshot, index, ["root", "left"]));
         Assert.Equal([("left", default), ("right", new DiagramPoint(-60, 0))], Arrangement.Align(snapshot, index, ["leaf", "left", "right"], AlignEdge.Left));
         Assert.Empty(Arrangement.Distribute(snapshot, index, ["root", "left", "right"], true));
-        Assert.Equal([("y", default), ("z", new DiagramPoint(0, -50))], Arrangement.Align(snapshot, index, ["y", "x", "z"], AlignEdge.Top));
+        Assert.Equal([("x", default), ("z", new DiagramPoint(0, -100))], Arrangement.Align(snapshot, index, ["y", "x", "z"], AlignEdge.Top));
         Assert.Equal([("x", default), ("z", new DiagramPoint(0, -100))], Arrangement.Align(snapshot, index, ["x", "y", "z"], AlignEdge.Top));
     }
 

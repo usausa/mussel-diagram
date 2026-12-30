@@ -62,6 +62,7 @@ internal sealed class PaletteContent
             bounds.Width,
             bounds.Height,
             [.. boxes.Where(static x => x.ParentId is null).Select(static x => x.Type).Distinct(StringComparer.Ordinal)],
+            boxes.Count(static x => x.ParentId is null),
             boxes.Where(x => content.Index.FindBoxType(x) is { MaxCount: not null }).CountBy(static x => x.Type, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal));
     }
 }

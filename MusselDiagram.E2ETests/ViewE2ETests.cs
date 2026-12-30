@@ -548,6 +548,66 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(item).ToHaveCSSAsync("background-color", system["Highlight"]);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AFitAskedForWhileTheViewIsHiddenIsDoneWhenItShows(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var fit = page.Locator("[data-action='zoom-fit']");
+        await fit.ClickAsync();
+        await Expect(viewport).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        var fitted = await viewport.GetAttributeAsync("transform");
+
+        await opened.View.EvaluateAsync("async view => { view.style.display = 'none'; await new Promise(resolve => setTimeout(resolve, 200)); }");
+        await fit.ClickAsync();
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        await opened.View.EvaluateAsync("view => { view.style.display = ''; }");
+
+        await Expect(viewport).ToHaveAttributeAsync("transform", new Regex(Regex.Escape($"scale({Scale(fitted).ToString(CultureInfo.InvariantCulture)})") + "$"));
+        Assert.InRange(TranslateY(await viewport.GetAttributeAsync("transform")) - TranslateY(fitted), -1, 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AFitAskedForWhileTheViewIsHiddenCoversWhatChangedInTheMeantime(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        var node = opened.View.Locator("g.mussel-diagram-node[data-id='reply']");
+        var fit = page.Locator("[data-action='zoom-fit']");
+        for (var i = 0; i < 4; i++)
+        {
+            await page.Locator("[data-action='zoom-out']").ClickAsync();
+        }
+
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        var start = await node.GetAttributeAsync("transform") ?? string.Empty;
+        var box = await node.Locator(":scope > .mussel-diagram-shape").BoundingBoxAsync() ?? throw new InvalidOperationException("The node is not shown.");
+        await page.Mouse.MoveAsync(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(box.X + (box.Width / 2) + 250, box.Y + (box.Height / 2), new() { Steps = 8 });
+        await page.Mouse.UpAsync();
+        await Expect(node).Not.ToHaveAttributeAsync("transform", start);
+        await fit.ClickAsync();
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        var scale = Scale(await viewport.GetAttributeAsync("transform"));
+        await page.Locator("[data-action='undo']").ClickAsync();
+        await Expect(node).ToHaveAttributeAsync("transform", start);
+
+        await opened.View.EvaluateAsync("async view => { view.style.display = 'none'; await new Promise(resolve => setTimeout(resolve, 200)); }");
+        await fit.ClickAsync();
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        await page.Locator("[data-action='redo']").ClickAsync();
+        await Expect(node).Not.ToHaveAttributeAsync("transform", start);
+        await opened.View.EvaluateAsync("view => { view.style.display = ''; }");
+
+        await Expect(viewport).ToHaveAttributeAsync("transform", new Regex(Regex.Escape($"scale({scale.ToString(CultureInfo.InvariantCulture)})") + "$"));
+    }
+
     private static double Scale(string? transform)
     {
         var text = transform!;
@@ -564,7 +624,7 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     {
         var page = opened!.Page;
         var view = await opened.View.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The view is not shown.");
-        var box = await handle.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");
+        var box = await SamplePage.BoxOfAsync(handle).ConfigureAwait(true);
         var x = box.X + (box.Width / 2);
         var y = box.Y + (box.Height / 2);
         var dx = edge switch
@@ -577,13 +637,13 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await page.Mouse.MoveAsync(view.X + (view.Width / 2), view.Y + (view.Height / 2)).ConfigureAwait(true);
         await page.Mouse.WheelAsync(dx, dy).ConfigureAwait(true);
         await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)").ConfigureAwait(true);
-        var moved = await handle.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");
+        var moved = await SamplePage.BoxOfAsync(handle).ConfigureAwait(true);
         return (moved.X + (moved.Width / 2), moved.Y + (moved.Height / 2));
     }
 
     private static async Task DragAsync(IPage page, ILocator handle, float dx, float dy)
     {
-        var box = await handle.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The element is not shown.");
+        var box = await SamplePage.BoxOfAsync(handle).ConfigureAwait(true);
         var x = box.X + (box.Width / 2);
         var y = box.Y + (box.Height / 2);
         await page.Mouse.MoveAsync(x, y).ConfigureAwait(true);

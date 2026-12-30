@@ -248,7 +248,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             _ = InvokeAsync(RefreshCommandsAsync);
         }
 
-        if ((area is { } drawn) && (previous is { } last) && last.Zoom.Equals(zoom) && Covers(drawn, visible))
+        if ((area is { } drawn) && (previous is { } last) && ((width <= 0) || (height <= 0) || (last.Zoom.Equals(zoom) && Covers(drawn, visible))))
         {
             _ = NotifyAsync(ViewportChanged, Viewport);
             return;

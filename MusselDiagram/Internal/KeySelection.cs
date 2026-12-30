@@ -109,7 +109,7 @@ internal static class KeySelection
     {
         foreach (var link in snapshot.GetLinks(box.Id, DiagramLinkDirection.In))
         {
-            if (IsTree(link, index) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source) && !snapshot.TreesOf(index).IsHidden(source.Id))
+            if (snapshot.TreesOf(index).IsTreeLink(link) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source) && !snapshot.TreesOf(index).IsHidden(source.Id))
             {
                 return (source, true);
             }
@@ -126,12 +126,10 @@ internal static class KeySelection
 
     private static IEnumerable<DiagramBox> TreeChildren(DiagramSnapshot snapshot, SchemaIndex index, DiagramBox box) =>
         snapshot.GetLinks(box.Id, DiagramLinkDirection.Out)
-            .Where(x => IsTree(x, index) && !String.Equals(x.Target.ElementId, box.Id, StringComparison.Ordinal))
+            .Where(x => snapshot.TreesOf(index).IsTreeLink(x) && !String.Equals(x.Target.ElementId, box.Id, StringComparison.Ordinal))
             .Select(x => snapshot.Find(x.Target.ElementId))
             .OfType<DiagramBox>()
             .DistinctBy(static x => x.Id, StringComparer.Ordinal);
-
-    private static bool IsTree(DiagramLink link, SchemaIndex index) => index.FindLinkType(link.Type) is { Tree: true };
 
     private static bool Selectable(DiagramSnapshot snapshot, DiagramBox box, SchemaIndex index) =>
         ((ScriptTables.PermissionsOf(box, index) & DiagramPermissions.Select) != 0) && !snapshot.TreesOf(index).IsHidden(box.Id);

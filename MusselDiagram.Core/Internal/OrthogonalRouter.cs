@@ -16,18 +16,63 @@ internal static class OrthogonalRouter
     [ThreadStatic]
     private static Scratch? scratch;
 
-    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double spread = 0)
+    public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid)
     {
-        var simple = LinkRouting.Orthogonal(start, end, stub + spread, grid);
-        var endMargin = Math.Min(margin, stub / 2);
-        if (spread > 0)
+        var simple = LinkRouting.Orthogonal(start, end, stub, grid);
+        return Find(Leaving(simple, start, end, 0), start, end, stub, margin, Math.Min(margin, stub / 2), obstacles, sourceId, targetId, grid) ?? simple;
+    }
+
+    public static ImmutableArray<DiagramPoint>? Wide(LaneRoute lane, ObstacleIndex obstacles)
+    {
+        var stub = lane.Stub + lane.Spread;
+        return Find(Leaving(LinkRouting.Orthogonal(lane.From, lane.To, stub, lane.Grid), lane.From, lane.To, stub), lane.From, lane.To, stub, lane.Margin + lane.Spread, stub, obstacles, lane.FromId, lane.ToId, lane.Grid, lane.Spread);
+    }
+
+    public static ImmutableArray<DiagramPoint> Narrow(LaneRoute lane, ObstacleIndex obstacles) =>
+        Find(Leaving(LinkRouting.Orthogonal(lane.From, lane.To, lane.Stub, lane.Grid), lane.From, lane.To, 0), lane.From, lane.To, lane.Stub, lane.Margin, Math.Min(lane.Margin, lane.Stub / 2), obstacles, lane.FromId, lane.ToId, lane.Grid, 0, lane.Spread) ??
+        LinkRouting.Orthogonal(lane.From, lane.To, lane.Stub + lane.Spread, lane.Grid);
+
+    public static ImmutableArray<DiagramPoint>? Around(LaneRoute lane, ObstacleIndex obstacles)
+    {
+        var (from, to) = (StubWithin(lane, lane.From, lane.To, obstacles), StubWithin(lane, lane.To, lane.From, obstacles));
+        return Detour(lane.From, lane.To, from, to, lane.Margin + lane.Spread, from, to, obstacles, lane.FromId, lane.ToId, lane.Grid, lane.Spread, 0, [], true);
+    }
+
+    private static double StubWithin(LaneRoute lane, LinkAnchor anchor, LinkAnchor other, ObstacleIndex obstacles)
+    {
+        var full = lane.Stub + lane.Spread;
+        var reach = full + lane.Margin + lane.Spread;
+        var (near, far) = (LinkRouting.Step(anchor.Outer, LinkRouting.Turn(anchor.Side, 1), lane.Spread), LinkRouting.Step(LinkRouting.Step(anchor.Outer, LinkRouting.Turn(anchor.Side, -1), lane.Spread), anchor.Side, reach));
+        var area = Region(near, far, 0);
+        var found = new List<DiagramRect>();
+        obstacles.Query(area, lane.FromId, lane.ToId, found);
+        var stub = full;
+        foreach (var obstacle in found)
         {
-            return Find(Leaving(simple, start, end, stub + spread), start, end, stub + spread, margin + spread, stub + spread, obstacles, sourceId, targetId, grid, spread) ??
-                Find(Leaving(LinkRouting.Orthogonal(start, end, stub, grid), start, end, 0), start, end, stub, margin, endMargin, obstacles, sourceId, targetId, grid, 0, spread) ??
-                simple;
+            if (RoomTo(obstacle) is { } room)
+            {
+                stub = Math.Min(stub, room >= lane.Stub + lane.Margin ? (room + lane.Stub - lane.Margin) / 2 : room / 2);
+            }
         }
 
-        return Find(Leaving(simple, start, end, 0), start, end, stub, margin, endMargin, obstacles, sourceId, targetId, grid) ?? simple;
+        return RoomTo(other.Box) is { } between ? Math.Min(stub, between / 2) : stub;
+
+        double? RoomTo(DiagramRect rect)
+        {
+            if ((rect.Right <= area.X) || (rect.X >= area.Right) || (rect.Bottom <= area.Y) || (rect.Y >= area.Bottom))
+            {
+                return null;
+            }
+
+            var room = anchor.Side switch
+            {
+                DiagramSide.Top => anchor.Outer.Y - rect.Bottom,
+                DiagramSide.Right => rect.X - anchor.Outer.X,
+                DiagramSide.Bottom => rect.Y - anchor.Outer.Y,
+                _ => anchor.Outer.X - rect.Right
+            };
+            return room > 0 ? room : null;
+        }
     }
 
     public static ImmutableArray<DiagramPoint>? Leaving(ImmutableArray<DiagramPoint>? route, LinkAnchor start, LinkAnchor end, double least)
@@ -46,16 +91,16 @@ internal static class OrthogonalRouter
         var found = new List<DiagramRect>();
         return (simple is { } route) && IsClear(route, obstacles, sourceId, targetId, margin, start.Box, end.Box, found)
             ? route
-            : Detour(start, end, stub, margin, endMargin, obstacles, sourceId, targetId, grid, spread, laneRoom, found);
+            : Detour(start, end, stub, stub, margin, endMargin, endMargin, obstacles, sourceId, targetId, grid, spread, laneRoom, found, false);
     }
 
-    private static ImmutableArray<DiagramPoint>? Detour(LinkAnchor start, LinkAnchor end, double stub, double margin, double endMargin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double spread, double laneRoom, List<DiagramRect> found)
+    private static ImmutableArray<DiagramPoint>? Detour(LinkAnchor start, LinkAnchor end, double startStub, double endStub, double margin, double sourceMargin, double targetMargin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, double spread, double laneRoom, List<DiagramRect> found, bool trims)
     {
         var source = start.Box;
         var target = end.Box;
         var blockers = new List<DiagramRect>();
-        var startOut = LinkRouting.Step(start.Outer, start.Side, stub);
-        var endOut = LinkRouting.Step(end.Outer, end.Side, stub);
+        var startOut = LinkRouting.Step(start.Outer, start.Side, startStub);
+        var endOut = LinkRouting.Step(end.Outer, end.Side, endStub);
         if ((startOut != endOut) && (Trapped(startOut) || Trapped(endOut) || Enclosed(startOut, endOut) || Enclosed(endOut, startOut)))
         {
             return null;
@@ -76,12 +121,12 @@ internal static class OrthogonalRouter
         var all = Region(startOut, endOut, margin);
         for (var i = 0; i < blockers.Count; i++)
         {
-            blockers[i] = Inflate(blockers[i], margin);
+            blockers[i] = Widen(blockers[i]);
             all = Union(all, blockers[i]);
         }
 
-        blockers.Add(Inflate(source, endMargin));
-        blockers.Add(Inflate(target, endMargin));
+        blockers.Add(Inflate(source, sourceMargin));
+        blockers.Add(Inflate(target, targetMargin));
         all = Union(Union(all, blockers[^1]), blockers[^2]);
         return Search(start, end, startOut, endOut, blockers, Inflate(all, 40), grid) is { } far ? Push(far) : null;
 
@@ -136,16 +181,22 @@ internal static class OrthogonalRouter
             obstacles.Query(Inflate(region, margin), sourceId, targetId, blockers);
             for (var i = 0; i < blockers.Count; i++)
             {
-                blockers[i] = Inflate(blockers[i], margin);
+                blockers[i] = Widen(blockers[i]);
             }
 
-            blockers.Add(Inflate(source, endMargin));
-            blockers.Add(Inflate(target, endMargin));
+            blockers.Add(Inflate(source, sourceMargin));
+            blockers.Add(Inflate(target, targetMargin));
+        }
+
+        DiagramRect Widen(DiagramRect rect)
+        {
+            var wide = Inflate(rect, margin);
+            return trims ? Trim(Trim(wide, rect, startOut), rect, endOut) : wide;
         }
 
         bool Trapped(DiagramPoint point)
         {
-            if (Inside(point, Inflate(source, endMargin)) || Inside(point, Inflate(target, endMargin)))
+            if (Inside(point, Inflate(source, sourceMargin)) || Inside(point, Inflate(target, targetMargin)))
             {
                 return true;
             }
@@ -154,7 +205,7 @@ internal static class OrthogonalRouter
             obstacles.Query(new DiagramRect(point.X - margin, point.Y - margin, margin * 2, margin * 2), sourceId, targetId, found);
             foreach (var obstacle in found)
             {
-                if (Inside(point, Inflate(obstacle, margin)))
+                if (Inside(point, Widen(obstacle)))
                 {
                     return true;
                 }
@@ -342,6 +393,33 @@ internal static class OrthogonalRouter
 
     private static DiagramRect Inflate(DiagramRect rect, double amount) =>
         new(rect.X - amount, rect.Y - amount, rect.Width + (amount * 2), rect.Height + (amount * 2));
+
+    private static DiagramRect Trim(DiagramRect wide, DiagramRect rect, DiagramPoint point)
+    {
+        if (!Inside(point, wide))
+        {
+            return wide;
+        }
+
+        var (above, below, before, after) = (rect.Y - point.Y, point.Y - rect.Bottom, rect.X - point.X, point.X - rect.Right);
+        var most = Math.Max(Math.Max(above, below), Math.Max(before, after));
+        if (most < 0)
+        {
+            return wide;
+        }
+
+        if (most.Equals(above))
+        {
+            return wide with { Y = point.Y, Height = wide.Bottom - point.Y };
+        }
+
+        if (most.Equals(below))
+        {
+            return wide with { Height = point.Y - wide.Y };
+        }
+
+        return most.Equals(before) ? wide with { X = point.X, Width = wide.Right - point.X } : wide with { Width = point.X - wide.X };
+    }
 
     private static DiagramRect Union(DiagramRect a, DiagramRect b)
     {

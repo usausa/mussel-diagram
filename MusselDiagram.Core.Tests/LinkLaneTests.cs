@@ -188,15 +188,18 @@ public sealed class LinkLaneTests
     {
         var diagram = Boxes();
         var obstacles = diagram.Snapshot.ObstaclesFor(diagram.Index);
-        var (start, end) = LinkEnds.Anchors(diagram.Index.EndOf((DiagramNode)diagram.Find("a")!, null), diagram.Index.EndOf((DiagramNode)diagram.Find("b")!, null), DiagramLineForm.Orthogonal, 10);
-        var route = new LaneRoute(start, end, 20, 10, 5, 10, "a", "b");
+        var lane = new LinkLane(0, new LaneSet([default, default], 0, 0), false);
+        var shift = new LaneShift(lane, diagram.Index.EndOf((DiagramNode)diagram.Find("a")!, null), diagram.Index.EndOf((DiagramNode)diagram.Find("b")!, null), null, DiagramLineForm.Orthogonal, 10, null);
+        var route = new LaneRoute(shift.From, shift.To, 20, 10, 5, 10, "a", "b");
         var routes = new LaneRoutes();
 
-        var points = routes.Find(route, obstacles);
+        var points = Find(route, obstacles);
 
-        Assert.True(points == routes.Find(route, obstacles));
-        Assert.False(points == routes.Find(route with { Spread = 10 }, obstacles));
-        Assert.False(points == routes.Find(route, new ObstacleIndex([], diagram.Index)));
+        Assert.True(points == Find(route, obstacles));
+        Assert.False(points == Find(route with { Spread = 10 }, obstacles));
+        Assert.False(points == Find(route, new ObstacleIndex([], diagram.Index)));
+
+        ImmutableArray<DiagramPoint> Find(LaneRoute wanted, ObstacleIndex among) => routes.Find(wanted, default, shift, among).Points;
     }
 
     private static ImmutableArray<DiagramPortDefinition> PortsOf(DiagramBox box) =>

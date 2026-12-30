@@ -57,7 +57,7 @@
         </div>
         @if (preview is { } shown)
         {
-            <div class="mussel-diagram-palette-preview" popover="manual" aria-hidden="true" @key="shown.Sequence">
+            <div class="mussel-diagram-palette-preview" popover="manual" aria-hidden="true" inert @key="shown.Sequence">
                 <div class="@view.RootClass" data-attached>
                     <svg class="mussel-diagram-canvas">
                         @PreviewOf(view, shown.Snapshot)
