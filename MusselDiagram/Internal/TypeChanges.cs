@@ -37,15 +37,16 @@ internal static class TypeChanges
             return (null, new DiagramReason(DiagramReasonKind.Nesting));
         }
 
-        var trial = Try(snapshot, index, changed, []);
-        if (CheckPlace(snapshot, trial, index, changed) is { } misplaced)
+        var retyped = Try(snapshot, index, changed, []);
+        if (CheckPlace(snapshot, retyped, index, changed) is { } misplaced)
         {
             return (null, misplaced);
         }
 
         var links = snapshot.GetLinks(box.Id);
-        var loose = links.Where(x => CheckLink(snapshot, trial, index, x, x.Source, x.Target, y => !IsSame(y, x)) is not null).ToList();
+        var loose = links.Where(x => CheckLink(snapshot, retyped, index, x, x.Source, x.Target, y => !IsSame(y, x)) is not null).ToList();
         var moved = new List<DiagramLink>(loose.Count);
+        var trial = retyped;
         while (loose.Count > 0)
         {
             var link = loose[0];

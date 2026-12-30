@@ -253,13 +253,12 @@ public sealed class SelectionCommandTests : BunitContext
         diagram.Add(Box("a", 0));
         diagram.Add(Box("b", 300));
         var rejected = new List<DiagramCommitRejectedEventArgs>();
-        var change = false;
         var cut = Render<MusselDiagramView>(parameters => parameters
             .Add(static p => p.Diagram, diagram)
             .Add(p => p.CommitRejected, rejected.Add)
             .Add(p => p.Connecting, args =>
             {
-                if (change)
+                if (rejected.Count > 0)
                 {
                     diagram.Delete(["b"]);
                 }
@@ -270,7 +269,6 @@ public sealed class SelectionCommandTests : BunitContext
             }));
 
         await RunAsync(cut, DiagramCommands.ConnectSelected, "a", "b");
-        change = true;
         await RunAsync(cut, DiagramCommands.ConnectSelected, "b", "a");
 
         Assert.Empty(diagram.Snapshot.Links);

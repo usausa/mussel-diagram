@@ -72,7 +72,7 @@ public sealed partial class DiagramMenuItems
     private List<Submenu> Submenus =>
         [.. ((Submenu[])[new("select", "選択", FindAll(SelectCommands)), new("arrange", "整列", FindAll(SelectedIds.Count == 0 ? [] : ArrangeCommands))]).Where(static x => x.Entries.Count > 0)];
 
-    private List<Entry> FindAll(string[] names) => [.. names.Select(Find).OfType<Entry>()];
+    private List<Entry> FindAll(IEnumerable<string> names) => [.. names.Select(Find).OfType<Entry>()];
 
     private Entry? Find(string name)
     {

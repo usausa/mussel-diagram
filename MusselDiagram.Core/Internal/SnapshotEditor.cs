@@ -567,7 +567,7 @@ internal sealed partial class SnapshotEditor
         ReplaceBox((DiagramBox)elements[box.Id], box, relinked);
     }
 
-    private void ReplaceBox(DiagramBox before, DiagramBox box, IReadOnlyList<DiagramLink> relinked)
+    private void ReplaceBox(DiagramBox before, DiagramBox box, IEnumerable<DiagramLink> relinked)
     {
         ValidateBox(box);
         if ((box is DiagramGroup) && !String.Equals(before.ParentId, box.ParentId, StringComparison.Ordinal))

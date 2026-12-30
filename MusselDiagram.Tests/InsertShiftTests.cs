@@ -1,7 +1,5 @@
 namespace MusselDiagram;
 
-using MusselDiagram.Internal;
-
 public sealed class InsertShiftTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()
@@ -83,7 +81,7 @@ public sealed class InsertShiftTests : BunitContext
         diagram.Add(Node("b", 0) with { Bounds = new DiagramRect(x, y, 100, 50) });
         Link(diagram, "a", "b");
 
-        var placed = await DropAsync(RenderView(diagram), new DiagramRect(dropX, dropY, 100, 50), "ab");
+        var placed = await DropAsync(RenderView(diagram), new DiagramRect(dropX, dropY, 100, 50));
 
         Assert.Equal((new DiagramPoint(placedX, placedY), new DiagramPoint(shiftedX, shiftedY)), (new DiagramPoint(placed.Bounds.X, placed.Bounds.Y), new DiagramPoint(Box(diagram, "b").Bounds.X, Box(diagram, "b").Bounds.Y)));
     }

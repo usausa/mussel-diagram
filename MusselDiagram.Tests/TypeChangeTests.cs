@@ -94,8 +94,8 @@ public sealed class TypeChangeTests : BunitContext
         await ChangeAsync(cut, "branch", "a");
         await ChangeAsync(cut, "branch", "b");
 
-        Assert.Equal(new TaskData("mine"), diagram.Snapshot.Find("a")!.Data);
-        Assert.Equal(new TaskData("made"), diagram.Snapshot.Find("b")!.Data);
+        Assert.Equal("mine", Assert.IsType<TaskData>(diagram.Snapshot.Find("a")!.Data).Value);
+        Assert.Equal("made", Assert.IsType<TaskData>(diagram.Snapshot.Find("b")!.Data).Value);
         Assert.Null(((DiagramNode)diagram.Snapshot.Find("b")!).Label);
 
         await ChangeAsync(cut, "round", "a");
