@@ -537,6 +537,7 @@ class BadgeWriter {
 }
 
 const SETTLE_DELAY = 180;
+const GLIDE_WAIT = 100;
 const WHEEL_ZOOM_RATE = 0.0015;
 const MOUSE_THRESHOLD = 4;
 const TOUCH_THRESHOLD = 8;
@@ -625,6 +626,9 @@ const ZOOM_STEP = 1.2;
 const MIN_GRID_ZOOM = 0.05;
 const MINIMAP_MARGIN = 4;
 const MINIMAP_FRAME = 2;
+const SCROLL_BAR_MARGIN = 2;
+const SCROLL_BAR_CORNER = 12;
+const SCROLL_BAR_MINIMUM = 24;
 const ASCII_TEXT = /^[\x00-\x7F]*$/;
 const WHITE_SPACE = /[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
 const controllers = new WeakMap();
@@ -722,6 +726,12 @@ export function composeView(view, gesture) {
     return gesture ? { zoom: view.zoom * gesture.k, x: (view.x * gesture.k) + gesture.x, y: (view.y * gesture.k) + gesture.y } : view;
 }
 
+export function glideView(from, to, progress) {
+    const eased = 1 - ((1 - progress) ** 3);
+    const between = (start, end) => start + ((end - start) * eased);
+    return { zoom: between(from.zoom, to.zoom), x: between(from.x, to.x), y: between(from.y, to.y) };
+}
+
 export function limitFactor(zoom, factor, minZoom, maxZoom) {
     const target = Math.min(maxZoom, Math.max(minZoom, zoom * factor));
     return target / zoom;
@@ -769,6 +779,16 @@ export function minimapBounds(extent, area) {
     const x = Math.min(extent.left, area.x);
     const y = Math.min(extent.top, area.y);
     return { x, y, w: Math.max(extent.right, area.x + area.w) - x, h: Math.max(extent.bottom, area.y + area.h) - y };
+}
+
+export function scrollBarSpan(start, length, from, size, track, zoom) {
+    const hidden = length - size;
+    if (!(hidden * zoom >= 0.5) || !(track > SCROLL_BAR_MINIMUM)) {
+        return null;
+    }
+    const span = Math.max(SCROLL_BAR_MINIMUM, (track * size) / length);
+    const scale = hidden / (track - span);
+    return { offset: (from - start) / scale, length: span, scale };
 }
 
 export function fitMinimap(bounds, width, height) {
@@ -2681,20 +2701,26 @@ export function resizeEdges(box, handle, dx, dy) {
     };
 }
 
+function sizeLimits(type) {
+    return { minW: type?.minW ?? MIN_SIZE, minH: type?.minH ?? MIN_SIZE, maxW: type?.maxW, maxH: type?.maxH };
+}
+
 export function limitResize(edges, handle, limits) {
     let { left, top, right, bottom } = edges;
     const inner = limits.inner;
+    const maxW = limits.maxW ?? Number.POSITIVE_INFINITY;
+    const maxH = limits.maxH ?? Number.POSITIVE_INFINITY;
     if (handle.includes('w')) {
-        left = Math.min(left, right - limits.minW, inner ? inner.left : Number.POSITIVE_INFINITY);
+        left = Math.min(Math.max(left, right - maxW), right - limits.minW, inner ? inner.left : Number.POSITIVE_INFINITY);
     }
     if (handle.includes('e')) {
-        right = Math.max(right, left + limits.minW, inner ? inner.right : Number.NEGATIVE_INFINITY);
+        right = Math.max(Math.min(right, left + maxW), left + limits.minW, inner ? inner.right : Number.NEGATIVE_INFINITY);
     }
     if (handle.includes('n')) {
-        top = Math.min(top, bottom - limits.minH, inner ? inner.top : Number.POSITIVE_INFINITY);
+        top = Math.min(Math.max(top, bottom - maxH), bottom - limits.minH, inner ? inner.top : Number.POSITIVE_INFINITY);
     }
     if (handle.includes('s')) {
-        bottom = Math.max(bottom, top + limits.minH, inner ? inner.bottom : Number.NEGATIVE_INFINITY);
+        bottom = Math.max(Math.min(bottom, top + maxH), top + limits.minH, inner ? inner.bottom : Number.NEGATIVE_INFINITY);
     }
     return { x: left, y: top, w: right - left, h: bottom - top };
 }
@@ -2739,7 +2765,8 @@ export function aspectResize(box, handle, edges, limits, axis) {
     const needW = inner ? (fromRight ? ax - inner.left : inner.right - ax) : 0;
     const needH = inner ? (fromBottom ? ay - inner.top : inner.bottom - ay) : 0;
     const driven = axis === 'x' ? (edges.right - edges.left) / box.w : (edges.bottom - edges.top) / box.h;
-    const scale = Math.max(driven, limits.minW / box.w, limits.minH / box.h, needW / box.w, needH / box.h);
+    const most = Math.min((limits.maxW ?? Number.POSITIVE_INFINITY) / box.w, (limits.maxH ?? Number.POSITIVE_INFINITY) / box.h);
+    const scale = Math.max(Math.min(driven, most), limits.minW / box.w, limits.minH / box.h, needW / box.w, needH / box.h);
     const w = box.w * scale;
     const h = box.h * scale;
     return { x: fromRight ? ax - w : ax, y: fromBottom ? ay - h : ay, w, h };
@@ -3003,6 +3030,30 @@ export class DiagramTable {
             depth += 1;
         }
         return memo.get(id);
+    }
+
+    holderFirst(id, selection, types, descends) {
+        const element = this.boxes.get(id) ?? this.links.get(id);
+        const above = this.boxes.has(id) ? this.ancestors(id) : this.sharedAncestors(element);
+        const holders = above.filter((holder) => types.get(this.boxes.get(holder)?.type)?.selectsFirst && this.boxes.get(holder).selectable).reverse();
+        let last = null;
+        for (const holder of holders) {
+            const chosen = selection.has(holder);
+            if (chosen ? !(descends && (selection.size === 1)) : ![...selection].some((other) => this.isWithin(other, holder))) {
+                return holder;
+            }
+            last = holder;
+        }
+        return element?.selectable ? id : (last ?? id);
+    }
+
+    sharedAncestors(link) {
+        const above = new Set(this.ancestors(link?.source));
+        return this.ancestors(link?.target).filter((id) => above.has(id));
+    }
+
+    isWithin(id, holder) {
+        return (this.boxes.has(id) ? this.ancestors(id) : this.sharedAncestors(this.links.get(id))).includes(holder);
     }
 
     outermost(ids, selected) {
@@ -4420,6 +4471,8 @@ export class DiagramController {
         root.append(this.cover);
         this.view = { x: 0, y: 0, zoom: Math.min(options.maxZoom, Math.max(options.minZoom, 1)) };
         this.gesture = null;
+        this.glide = null;
+        this.scrollBars = null;
         this.pan = null;
         this.press = null;
         this.drag = null;
@@ -4455,7 +4508,11 @@ export class DiagramController {
         this.drawnZoom = null;
         this.gridKey = '';
         this.size = { width: root.clientWidth, height: root.clientHeight };
-        this.unfitted = null;
+        this.fitWhenShown(() => {
+            this.view = { ...this.view, x: 0, y: 0 };
+            this.applyView();
+            this.notifyViewport();
+        });
         this.labels = new LabelWriter(this.canvas);
         this.labels.tooltips = options.tooltipEnabled !== false;
         this.badgeLayer = root.querySelector('.mussel-diagram-badges');
@@ -4574,6 +4631,7 @@ export class DiagramController {
         this.resizeObserver = new ResizeObserver(() => this.onResize());
         this.resizeObserver.observe(root);
         this.connectBar();
+        this.syncScrollBars();
         this.applyView();
         this.applyTool();
         this.notifyViewport();
@@ -4666,10 +4724,20 @@ export class DiagramController {
         this.applyTool();
         this.refreshDrag();
         this.applyOptionClasses();
+        this.syncScrollBars();
         this.gridKey = '';
         this.updateGrid();
         this.updatePages();
         this.drawSelection();
+    }
+
+    syncScrollBars() {
+        const visible = Boolean(this.options.scrollBarsVisible);
+        if (Boolean(this.scrollBars) !== visible) {
+            this.scrollBars?.dispose();
+            this.scrollBars = visible ? new ScrollBars(this) : null;
+        }
+        this.scrollBars?.refresh();
     }
 
     applyOptionClasses() {
@@ -4833,7 +4901,7 @@ export class DiagramController {
         placing.attach = null;
         placing.snappedX = (from.x.line !== null) || (toX.line !== null);
         placing.snappedY = (from.y.line !== null) || (toY.line !== null);
-        placing.bounds = limitResize(edges, handle, { minW: type.minW ?? MIN_SIZE, minH: type.minH ?? MIN_SIZE, inner: null });
+        placing.bounds = limitResize(edges, handle, { ...sizeLimits(type), inner: null });
         this.showPlacement(placing, startWorld, false);
     }
 
@@ -4885,7 +4953,7 @@ export class DiagramController {
             this.applyTool();
         }
         this.refreshDrag();
-        this.refreshMinimaps();
+        this.refreshOverviews();
         this.labels?.checkAll();
     }
 
@@ -5021,7 +5089,7 @@ export class DiagramController {
             this.selectWhenAdded = null;
             this.selectNew(placed.id, placed.sends);
         }
-        this.refreshMinimaps();
+        this.refreshOverviews();
     }
 
     reasonText(kind) {
@@ -5042,11 +5110,27 @@ export class DiagramController {
         return { x: -x / zoom, y: -y / zoom, w: this.size.width / zoom, h: this.size.height / zoom };
     }
 
+    coveredArea() {
+        const area = this.visibleArea();
+        if (!this.glide) {
+            return area;
+        }
+        const from = this.visibleArea(this.glide.from);
+        const x = Math.min(area.x, from.x);
+        const y = Math.min(area.y, from.y);
+        return { x, y, w: Math.max(area.x + area.w, from.x + from.w) - x, h: Math.max(area.y + area.h, from.y + from.h) - y };
+    }
+
     shownArea() {
         return this.visibleArea(composeView(this.view, this.gesture));
     }
 
-    refreshMinimaps() {
+    strokeZoom() {
+        return Math.max(this.view.zoom, this.glide?.from.zoom ?? 0);
+    }
+
+    refreshOverviews() {
+        this.scrollBars?.refresh();
         for (const minimap of minimaps.get(this.root) ?? []) {
             minimap.requestFrame();
         }
@@ -5071,7 +5155,7 @@ export class DiagramController {
         }
         this.placeEditor();
         this.placeSelectionBar();
-        this.refreshMinimaps();
+        this.refreshOverviews();
         if (this.drag || this.linking) {
             this.requestFrame();
         }
@@ -5095,11 +5179,12 @@ export class DiagramController {
             spacing *= 2;
         }
         const { gridStyle, gridMajorInterval, gridMajorLineWidth } = this.options;
-        const key = `${gridStyle}:${spacing}:${zoom}:${gridMajorInterval}:${gridMajorLineWidth}`;
+        const strokeZoom = this.strokeZoom();
+        const key = `${gridStyle}:${spacing}:${strokeZoom}:${gridMajorInterval}:${gridMajorLineWidth}`;
         if (key !== this.gridKey) {
             this.gridKey = key;
             const id = `mussel-diagram-${this.uid}-grid`;
-            const tile = gridTile(gridStyle, spacing, zoom, gridMajorInterval, gridMajorLineWidth);
+            const tile = gridTile(gridStyle, spacing, strokeZoom, gridMajorInterval, gridMajorLineWidth);
             const pattern = svg('pattern', { id, x: tile.offset, y: tile.offset, width: tile.size, height: tile.size, patternUnits: 'userSpaceOnUse' });
             for (const { tag, ...attributes } of tile.shapes) {
                 pattern.append(svg(tag, attributes));
@@ -5107,7 +5192,7 @@ export class DiagramController {
             this.gridRect = svg('rect', { class: 'mussel-diagram-grid-fill', fill: `url(#${id})` });
             this.gridLayer.replaceChildren(pattern, this.gridRect);
         }
-        const area = this.visibleArea();
+        const area = this.coveredArea();
         this.gridRect.setAttribute('x', String(area.x));
         this.gridRect.setAttribute('y', String(area.y));
         this.gridRect.setAttribute('width', String(area.w));
@@ -5144,7 +5229,7 @@ export class DiagramController {
             layer.append(path);
         }
         const period = dashPeriod(getComputedStyle(path).strokeDasharray);
-        path.setAttribute('d', pagePath(this.pageExtent, page, this.visibleArea(), this.view.zoom, period));
+        path.setAttribute('d', pagePath(this.pageExtent, page, this.coveredArea(), this.view.zoom, period));
     }
 
     tellGrasp(released) {
@@ -5170,13 +5255,106 @@ export class DiagramController {
         this.dotnet?.invokeMethodAsync('OnViewportChanged', zoom, x, y, this.size.width, this.size.height).catch(() => { });
     }
 
+    leaveView() {
+        const glide = this.glide;
+        if (!glide) {
+            this.foldGesture();
+            return { view: this.view, running: false };
+        }
+        const view = composeView(this.view, this.gesture);
+        this.clearGlide();
+        return { view, running: glide.running };
+    }
+
+    clearGlide() {
+        cancelAnimationFrame(this.glide.frame);
+        clearTimeout(this.glide.timer);
+        this.glide = null;
+        this.gesture = null;
+        this.stage.style.transform = '';
+    }
+
+    enterView(left) {
+        if (!left || !this.canGlide(left.view)) {
+            this.applyView();
+            this.notifyViewport();
+            return;
+        }
+        clearTimeout(this.settleTimer);
+        this.settleTimer = 0;
+        this.view = limitView(this.view, this.size.width, this.size.height, this.options.panBounds);
+        const glide = { from: left.view, start: null, running: false, frame: 0, timer: 0 };
+        this.glide = glide;
+        this.showGlide(0);
+        this.applyView();
+        const { x, y, zoom } = this.view;
+        const { x: fromX, y: fromY, w, h } = this.visibleArea(left.view);
+        const run = () => {
+            clearTimeout(glide.timer);
+            if ((this.glide === glide) && !glide.running) {
+                glide.running = true;
+                glide.frame = requestAnimationFrame((now) => this.stepGlide(glide, now));
+            }
+        };
+        this.tellGrasp();
+        const told = this.dotnet?.invokeMethodAsync('OnViewportGlided', zoom, x, y, this.size.width, this.size.height, fromX, fromY, w, h).catch(() => { }) ?? Promise.resolve();
+        if (left.running) {
+            glide.start = performance.now();
+            run();
+        } else {
+            glide.timer = setTimeout(run, GLIDE_WAIT);
+            told.then(run);
+        }
+    }
+
+    canGlide(from) {
+        const { x, y, zoom } = this.view;
+        const still = (Math.abs(from.zoom - zoom) < 1e-6) && (Math.abs(from.x - x) < 0.5) && (Math.abs(from.y - y) < 0.5);
+        return !still && (this.options.animationDuration > 0) && ('attached' in this.root.dataset) && (this.size.width > 0) && (this.size.height > 0) &&
+            !this.drag && !this.press && !this.pan && !this.pinch && !this.editor && !this.external && !this.linking && !this.placing &&
+            !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+
+    showGlide(progress) {
+        const shown = glideView(this.glide.from, this.view, progress);
+        const k = shown.zoom / this.view.zoom;
+        this.gesture = { k, x: shown.x - (this.view.x * k), y: shown.y - (this.view.y * k), point: this.centerPoint() };
+        this.stage.style.transform = `matrix(${this.gesture.k},0,0,${this.gesture.k},${this.gesture.x},${this.gesture.y})`;
+    }
+
+    stepGlide(glide, now) {
+        glide.start ??= now;
+        const progress = Math.max(0, (now - glide.start) / this.options.animationDuration);
+        if (!(progress < 1)) {
+            this.endGlide();
+            return;
+        }
+        this.showGlide(progress);
+        this.placeSelectionBar();
+        this.refreshOverviews();
+        glide.frame = requestAnimationFrame((time) => this.stepGlide(glide, time));
+    }
+
+    endGlide() {
+        this.clearGlide();
+        this.applyView();
+        this.dotnet?.invokeMethodAsync('OnGlideEnded').catch(() => { });
+    }
+
+    arrive() {
+        if (this.glide) {
+            this.endGlide();
+        } else {
+            this.foldGesture();
+        }
+    }
+
     setView(zoom, centerX, centerY) {
         this.unfitted = null;
-        this.foldGesture();
+        this.leaveView();
         const limited = Math.min(this.options.maxZoom, Math.max(this.options.minZoom, zoom));
         this.view = { zoom: limited, x: (this.size.width / 2) - (centerX * limited), y: (this.size.height / 2) - (centerY * limited) };
-        this.applyView();
-        this.notifyViewport();
+        this.enterView(null);
     }
 
     fit(bounds, margin) {
@@ -5189,10 +5367,9 @@ export class DiagramController {
     }
 
     fitTo(bounds, margin) {
-        this.foldGesture();
+        const left = this.leaveView();
         this.view = fitView(bounds, this.size.width, this.size.height, margin, this.options.minZoom, this.options.maxZoom);
-        this.applyView();
-        this.notifyViewport();
+        this.enterView(left);
     }
 
     drawnBounds(bounds) {
@@ -5218,7 +5395,7 @@ export class DiagramController {
             return;
         }
         const action = wheelAction(event, this.options);
-        if (!action) {
+        if (!action || !this.takesWheel()) {
             return;
         }
         event.preventDefault();
@@ -5238,7 +5415,14 @@ export class DiagramController {
         this.scheduleSettle();
     }
 
+    takesWheel() {
+        return !this.options.wheelRequiresFocus || Boolean(this.external) || this.root.contains(document.activeElement);
+    }
+
     zoomBy(factor, point) {
+        if (this.glide) {
+            this.foldGesture(false);
+        }
         const gesture = this.gesture ?? { k: 1, x: 0, y: 0 };
         const allowed = limitFactor(this.view.zoom * gesture.k, factor, this.options.minZoom, this.options.maxZoom);
         this.gesture = this.limitGesture({
@@ -5249,7 +5433,7 @@ export class DiagramController {
         });
         this.stage.style.transform =`matrix(${this.gesture.k},0,0,${this.gesture.k},${this.gesture.x},${this.gesture.y})`;
         this.placeSelectionBar();
-        this.refreshMinimaps();
+        this.refreshOverviews();
     }
 
     limitGesture(gesture) {
@@ -5269,6 +5453,10 @@ export class DiagramController {
         }
         const { point } = this.gesture;
         const view = composeView(this.view, this.gesture);
+        if (this.glide) {
+            this.clearGlide();
+            this.scheduleSettle();
+        }
         this.gesture = null;
         this.view = round ? roundZoom(view, point, this.options.minZoom, this.options.maxZoom) : view;
         this.unrounded = round ? null : point;
@@ -5282,9 +5470,9 @@ export class DiagramController {
     }
 
     settle(released) {
+        this.foldGesture();
         clearTimeout(this.settleTimer);
         this.settleTimer = 0;
-        this.foldGesture();
         this.notifyViewport(released);
     }
 
@@ -5622,17 +5810,29 @@ export class DiagramController {
         if ((hit.kind !== 'element') || !this.options.selectionEnabled) {
             return;
         }
-        const selectable = hit.box ? this.table.boxes.get(hit.id)?.selectable : this.table.links.get(hit.id)?.selectable;
-        if (!selectable) {
+        const id = this.selectionTarget(hit.id);
+        if (!this.isSelectable(id)) {
             return;
         }
         press.consumed = true;
         this.focusPressed(press);
+        this.toggleSelection(id);
+    }
+
+    selectionTarget(id, descends = false) {
+        return this.options.selectionEnabled ? this.table.holderFirst(id, this.selection, this.schema.types, descends) : id;
+    }
+
+    isSelectable(id) {
+        return Boolean((this.table.boxes.get(id) ?? this.table.links.get(id))?.selectable);
+    }
+
+    toggleSelection(id) {
         const next = new Set(this.selection);
-        if (next.has(hit.id)) {
-            next.delete(hit.id);
+        if (next.has(id)) {
+            next.delete(id);
         } else {
-            next.add(hit.id);
+            next.add(id);
         }
         this.setSelection([...next]);
     }
@@ -5678,7 +5878,7 @@ export class DiagramController {
         this.gesture = this.limitGesture({ k, x: to.x - (pinch.mid.x * k), y: to.y - (pinch.mid.y * k), point: to });
         this.stage.style.transform = `matrix(${k},0,0,${k},${this.gesture.x},${this.gesture.y})`;
         this.placeSelectionBar();
-        this.refreshMinimaps();
+        this.refreshOverviews();
     }
 
     endPinch() {
@@ -5711,11 +5911,11 @@ export class DiagramController {
         const hit = this.pressTarget(event);
         const id = hit.kind === 'background' ? null : hit.id;
         if (this.options.selectionEnabled) {
-            const selectable = (id !== null) && (this.table.boxes.get(id) ?? this.table.links.get(id))?.selectable;
-            if (!selectable) {
+            const target = id === null ? null : this.selectionTarget(id);
+            if ((target === null) || !this.isSelectable(target)) {
                 this.setSelection([]);
-            } else if (!this.selection.has(id)) {
-                this.setSelection([id]);
+            } else if (!this.selection.has(target)) {
+                this.setSelection([target]);
             }
         }
         this.requestMenu(id, { x: event.clientX, y: event.clientY }, event.pointerType === 'pen' ? 'pen' : 'mouse');
@@ -5749,7 +5949,7 @@ export class DiagramController {
     }
 
     requestKeyMenu() {
-        this.foldGesture();
+        this.arrive();
         const origin = this.root.getBoundingClientRect();
         const bounds = this.selection.size > 0 ? this.selectionBounds() : null;
         if (bounds) {
@@ -5918,25 +6118,19 @@ export class DiagramController {
         if ((hit.kind === 'handle') || (hit.kind === 'end') || !this.options.selectionEnabled) {
             return;
         }
-        const selectable = (hit.kind === 'element') && (hit.box ? this.table.boxes.get(hit.id)?.selectable : this.table.links.get(hit.id)?.selectable);
-        if (!selectable) {
+        const id = hit.kind === 'element' ? this.selectionTarget(hit.id, !press.toggle) : null;
+        if (!this.isSelectable(id)) {
             if (!press.toggle) {
                 this.setSelection([]);
             }
             return;
         }
         if (press.toggle) {
-            const next = new Set(this.selection);
-            if (next.has(hit.id)) {
-                next.delete(hit.id);
-            } else {
-                next.add(hit.id);
-            }
-            this.setSelection([...next]);
+            this.toggleSelection(id);
         } else {
-            this.setSelection([hit.id]);
+            this.setSelection([id]);
             if (press.touch) {
-                this.showTouchArrows(hit.id);
+                this.showTouchArrows(id);
             }
         }
     }
@@ -6071,7 +6265,7 @@ export class DiagramController {
         this.drawArrows();
         this.barBounds = undefined;
         this.placeSelectionBar();
-        this.refreshMinimaps();
+        this.refreshOverviews();
     }
 
     drawHandles() {
@@ -6417,8 +6611,10 @@ export class DiagramController {
             case 'element':
                 if (hit.box && this.connectTool()) {
                     started = this.startConnectFrom(press);
+                } else if (hit.box || (!hit.route && (this.selectionTarget(hit.id) !== hit.id))) {
+                    started = this.startMove(press);
                 } else {
-                    started = hit.box ? this.startMove(press) : (hit.route ? this.startRoute(press) : (Boolean(hit.label) && this.startLabelMove(press)));
+                    started = hit.route ? this.startRoute(press) : (Boolean(hit.label) && this.startLabelMove(press));
                 }
                 break;
             case 'handle':
@@ -6693,12 +6889,13 @@ export class DiagramController {
         if (!this.options.moveEnabled) {
             return false;
         }
+        const pressed = this.selectionTarget(press.hit.id);
         let ids = [...this.selection];
-        if (!this.selection.has(press.hit.id)) {
-            if (this.options.selectionEnabled && this.table.boxes.get(press.hit.id)?.selectable) {
-                this.setSelection([press.hit.id]);
+        if (!this.selection.has(pressed)) {
+            if (this.options.selectionEnabled && this.table.boxes.get(pressed)?.selectable) {
+                this.setSelection([pressed]);
             }
-            ids = [press.hit.id];
+            ids = [pressed];
         }
         const movable = ids.filter((id) => this.table.boxes.get(id)?.movable);
         const outermost = this.table.outermost(movable, new Set(movable));
@@ -6710,7 +6907,7 @@ export class DiagramController {
         const moving = this.table.movingSet(roots);
         const live = !copy && (moving.size <= this.options.livePreviewLimit);
         const links = this.table.linksOf(moving);
-        const basis = this.moveBasis(roots, moving, press.hit.id);
+        const basis = this.moveBasis(roots, moving, pressed);
         if (!basis) {
             return false;
         }
@@ -6722,7 +6919,7 @@ export class DiagramController {
             live,
             moved: live ? roots : [],
             links,
-            pressed: press.hit.id,
+            pressed,
             ...basis,
             startWorld: press.world,
             dx: 0,
@@ -7357,7 +7554,7 @@ export class DiagramController {
             }
         }
         this.showNudge(nudge);
-        this.foldGesture();
+        this.arrive();
         this.shiftView(followShift(this.view, this.size.width, this.size.height, before, { ...nudge.shown, x: nudge.shown.x + nudge.dx, y: nudge.shown.y + nudge.dy }, REVEAL_MARGIN));
         nudge.timer = setTimeout(() => this.flushNudge(), KEY_MOVE_DELAY);
     }
@@ -7465,8 +7662,7 @@ export class DiagramController {
         return {
             box,
             limits: {
-                minW: type?.minW ?? MIN_SIZE,
-                minH: type?.minH ?? MIN_SIZE,
+                ...sizeLimits(type),
                 inner: box.kind === 'group' ? this.table.innerBounds(box.id, type?.padding) : null,
             },
             lines: this.snapLines(excluded),
@@ -8326,6 +8522,21 @@ export class DiagramController {
                 items.push({ type, bounds, parent, link });
             }
         }
+        return this.inPickerOrder(items);
+    }
+
+    changeTypes({ box, names }) {
+        const center = centerOf(box);
+        const items = names.map((name) => this.schema.types.get(name)).filter(Boolean).map((type) => ({
+            type,
+            bounds: type.group ? { x: box.x, y: box.y, w: box.w, h: box.h } : { x: center.x - (type.w / 2), y: center.y - (type.h / 2), w: type.w, h: type.h },
+            parent: null,
+            link: null,
+        }));
+        return this.inPickerOrder(items);
+    }
+
+    inPickerOrder(items) {
         const rank = (item) => this.schema.order.get(item.type.name) ?? Number.MAX_SAFE_INTEGER;
         return items.sort((a, b) => rank(a) - rank(b));
     }
@@ -8372,8 +8583,8 @@ export class DiagramController {
     openPicker(from, placement, screenPoint) {
         this.closePicker();
         const linkType = from ? this.linkTypeFor(from) : null;
-        const items = this.pickerTypes(from, placement, linkType);
-        if (items.length === 0) {
+        const items = placement.kind === 'change' ? this.changeTypes(placement) : this.pickerTypes(from, placement, linkType);
+        if ((items.length === 0) && (placement.kind !== 'change')) {
             return;
         }
         this.endLinking();
@@ -8573,12 +8784,18 @@ export class DiagramController {
         if (!item || this.waiting) {
             return;
         }
-        const from = picker.from;
+        const { from, placement } = picker;
         this.closePicker();
         const frame = shapeElement(item.type, item.bounds, { class: 'mussel-diagram-place-frame' });
         this.layers.pending.append(frame);
         const center = centerOf(item.bounds);
         const operation = { point: { x: (center.x * this.view.zoom) + this.view.x, y: (center.y * this.view.zoom) + this.view.y } };
+        if (placement.kind === 'change') {
+            this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame] }, (number) => this.dotnet.invokeMethodAsync(
+                'CommitTypeAsync', placement.box.id, item.type.name, this.table.version, this.rejections, this.selectionArgument(), number));
+            this.focusRoot();
+            return;
+        }
         if (!from) {
             this.commit(operation, { saved: new Map(), previous: new Map(), overlays: [frame], selectNew: true }, (number) => this.dotnet.invokeMethodAsync(
                 'CommitDropAsync', item.type.name, item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h, item.parent, null, null, this.table.version, this.rejections, this.selectionArgument(), number, null, 0));
@@ -8967,10 +9184,15 @@ export class DiagramController {
         if ((width === this.size.width) && (height === this.size.height)) {
             return;
         }
+        if (this.glide) {
+            this.clearGlide();
+        }
         this.view = { ...this.view, x: this.view.x + ((width - this.size.width) / 2), y: this.view.y + ((height - this.size.height) / 2) };
         this.size = { width, height };
-        if (this.unfitted && (width > 0) && (height > 0)) {
-            this.unfitted();
+        const fit = (width > 0) && (height > 0) ? this.unfitted : null;
+        if (fit) {
+            this.unfitted = null;
+            fit();
             return;
         }
         this.applyView();
@@ -9230,21 +9452,19 @@ export class DiagramController {
         if (!this.options.zoomEnabled) {
             return;
         }
-        this.foldGesture();
+        const left = this.leaveView();
         const zoom = nextZoom(this.view.zoom, direction, this.options.minZoom, this.options.maxZoom);
         this.view = zoomAround(this.view, zoom / this.view.zoom, this.centerPoint());
-        this.applyView();
-        this.notifyViewport();
+        this.enterView(left);
     }
 
     resetZoom() {
         if (!this.options.zoomEnabled) {
             return;
         }
-        this.foldGesture();
+        const left = this.leaveView();
         this.view = zoomAround(this.view, limitFactor(this.view.zoom, 1 / this.view.zoom, this.options.minZoom, this.options.maxZoom), this.centerPoint());
-        this.applyView();
-        this.notifyViewport();
+        this.enterView(left);
     }
 
     boundsOf(ids) {
@@ -9268,14 +9488,20 @@ export class DiagramController {
 
     revealSelection() {
         const bounds = this.boundsOf([...this.selection]);
-        if (bounds) {
-            this.foldGesture();
-            this.shiftView(revealShift(this.view, this.size.width, this.size.height, bounds, REVEAL_MARGIN, true));
+        if (!bounds) {
+            return;
+        }
+        const left = this.leaveView();
+        const shift = revealShift(this.view, this.size.width, this.size.height, bounds, REVEAL_MARGIN, true);
+        if ((left.view !== this.view) || (shift.x !== 0) || (shift.y !== 0)) {
+            this.unfitted = null;
+            this.view = { ...this.view, x: this.view.x + shift.x, y: this.view.y + shift.y };
+            this.enterView(left);
         }
     }
 
     revealEditing(id, input, label) {
-        this.foldGesture();
+        this.arrive();
         const bounds = this.boundsOf([id]);
         if (!bounds) {
             return;
@@ -9303,6 +9529,7 @@ export class DiagramController {
         if ((shift.x === 0) && (shift.y === 0)) {
             return;
         }
+        this.unfitted = null;
         this.view = { ...this.view, x: this.view.x + shift.x, y: this.view.y + shift.y };
         this.applyView();
         this.notifyViewport();
@@ -9313,15 +9540,29 @@ export class DiagramController {
         if (!bounds) {
             return;
         }
-        this.centerAt(bounds.x + (bounds.width / 2), bounds.y + (bounds.height / 2));
-        this.notifyViewport();
+        const left = this.leaveView();
+        this.setCenter(bounds.x + (bounds.width / 2), bounds.y + (bounds.height / 2));
+        this.enterView(left);
     }
 
     centerAt(x, y) {
         this.foldGesture();
+        this.setCenter(x, y);
+        this.applyView();
+    }
+
+    scrollTo(x, y) {
+        this.foldGesture();
+        this.unfitted = null;
+        const zoom = this.view.zoom;
+        this.view = { zoom, x: x === null ? this.view.x : -x * zoom, y: y === null ? this.view.y : -y * zoom };
+        this.applyView();
+    }
+
+    setCenter(x, y) {
+        this.unfitted = null;
         const zoom = this.view.zoom;
         this.view = { zoom, x: (this.size.width / 2) - (x * zoom), y: (this.size.height / 2) - (y * zoom) };
-        this.applyView();
     }
 
     focus() {
@@ -9477,11 +9718,21 @@ export class DiagramController {
         }
     }
 
+    pickType(id, names) {
+        const box = this.table.boxes.get(id);
+        if (!box || this.waiting || this.drag || this.external) {
+            return;
+        }
+        this.arrive();
+        const { right, top } = screenRect(box, this.view, null);
+        this.openPicker(null, { kind: 'change', box, names }, { x: right, y: top });
+    }
+
     quickAdd(x, y) {
         if (!this.options.dropEnabled || this.waiting || this.drag || this.external) {
             return;
         }
-        this.foldGesture();
+        this.arrive();
         let screen;
         if ((x === undefined) || (x === null)) {
             screen = this.pointerInView() ?? this.centerPoint();
@@ -9516,6 +9767,9 @@ export class DiagramController {
         if ((hit.kind === 'element') && !this.panTool()) {
             const slot = this.slotAt(hit.id, event);
             if (slot) {
+                if (this.selectionTarget(hit.id) !== hit.id) {
+                    this.setSelection([hit.id]);
+                }
                 this.editText(hit.id, slot);
                 return;
             }
@@ -10054,7 +10308,11 @@ export class DiagramController {
         if (!this.dotnet || ((files.length === 0) && !text && !url)) {
             return;
         }
-        this.foldGesture();
+        if (paste) {
+            this.arrive();
+        } else {
+            this.foldGesture();
+        }
         const world = this.toWorld(point);
         const group = this.boxAt(world, (box) => (box.kind === 'group') && !box.locked && !box.folded);
         const number = ++this.receivedNumber;
@@ -10412,6 +10670,9 @@ export class DiagramController {
         this.settleTimer = 0;
         clearTimeout(this.nudge?.timer);
         cancelAnimationFrame(this.frameRequest);
+        if (this.glide) {
+            this.clearGlide();
+        }
         this.endPlacing();
         this.clearHover();
         this.closePicker();
@@ -10433,7 +10694,9 @@ export class DiagramController {
         this.stage.style.transform = '';
         this.cover.remove();
         delete this.root.dataset.attached;
-        this.refreshMinimaps();
+        this.scrollBars?.dispose();
+        this.scrollBars = null;
+        this.refreshOverviews();
     }
 }
 
@@ -10791,6 +11054,110 @@ class PaintReader {
     }
 }
 
+class ScrollBars {
+    constructor(view) {
+        this.view = view;
+        this.drag = null;
+        this.bars = ['x', 'y'].map((axis) => this.create(axis));
+        view.root.append(...this.bars.map((bar) => bar.element));
+    }
+
+    create(axis) {
+        const element = document.createElement('div');
+        element.className = 'mussel-diagram-scroll-bar';
+        element.dataset.axis = axis;
+        element.hidden = true;
+        const bar = { element, axis, span: null, style: '' };
+        element.addEventListener('pointerdown', (e) => this.down(bar, e));
+        element.addEventListener('pointermove', (e) => this.move(bar, e));
+        element.addEventListener('lostpointercapture', () => this.end(bar));
+        element.addEventListener('mousedown', (e) => e.preventDefault());
+        element.addEventListener('dblclick', (e) => e.stopPropagation());
+        return bar;
+    }
+
+    range(area) {
+        const bounds = this.view.options.panBounds;
+        return bounds ? { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height } : minimapBounds(this.view.pageExtent, area);
+    }
+
+    refresh() {
+        const { size, options } = this.view;
+        const area = this.view.shownArea();
+        const range = this.range(area);
+        const zoom = size.width / area.w;
+        const across = area.w < range.w;
+        const down = area.h < range.h;
+        for (const bar of this.bars) {
+            const horizontal = bar.axis === 'x';
+            const track = (horizontal ? size.width : size.height) - (SCROLL_BAR_MARGIN * 2) - (across && down ? SCROLL_BAR_CORNER : 0);
+            const held = this.drag?.bar === bar ? this.drag.range : range;
+            bar.span = horizontal ? scrollBarSpan(held.x, held.w, area.x, area.w, track, zoom) : scrollBarSpan(held.y, held.h, area.y, area.h, track, zoom);
+            const { offset, length } = bar.span ?? { offset: 0, length: 0 };
+            const style = bar.span ? `${horizontal ? 'left' : 'top'}:${SCROLL_BAR_MARGIN + offset}px;${horizontal ? 'width' : 'height'}:${length}px` : '';
+            if (bar.style !== style) {
+                bar.style = style;
+                bar.element.style.cssText = style;
+                bar.element.hidden = !style;
+            }
+            bar.element.toggleAttribute('data-pannable', Boolean(options.panEnabled));
+        }
+    }
+
+    down(bar, event) {
+        if ((event.button !== 0) || !bar.span || this.drag) {
+            return;
+        }
+        event.stopPropagation();
+        bar.element.setPointerCapture(event.pointerId);
+        bar.element.setAttribute('data-dragging', '');
+        this.hold(bar, event);
+    }
+
+    hold(bar, event) {
+        const area = this.view.shownArea();
+        this.drag = { bar, pointerId: event.pointerId, x: event.clientX, y: event.clientY, area, range: this.range(area), moved: this.drag?.moved ?? false };
+    }
+
+    move(bar, event) {
+        const drag = this.drag;
+        if ((drag?.bar !== bar) || (event.pointerId !== drag.pointerId)) {
+            return;
+        }
+        event.stopPropagation();
+        const area = this.view.shownArea();
+        if (!bar.span || (Math.abs(area.w - drag.area.w) > (area.w * 1e-6))) {
+            this.hold(bar, event);
+            return;
+        }
+        const within = (value, start, length) => Math.min(Math.max(value, start), start + length);
+        drag.moved = true;
+        if (bar.axis === 'x') {
+            this.view.scrollTo(within(drag.area.x + ((event.clientX - drag.x) * bar.span.scale), drag.range.x, drag.range.w - area.w), null);
+        } else {
+            this.view.scrollTo(null, within(drag.area.y + ((event.clientY - drag.y) * bar.span.scale), drag.range.y, drag.range.h - area.h));
+        }
+        this.view.scheduleSettle();
+    }
+
+    end(bar) {
+        const moved = this.drag?.moved;
+        this.drag = null;
+        bar.element.removeAttribute('data-dragging');
+        if (moved) {
+            this.view.settle();
+        }
+        this.refresh();
+    }
+
+    dispose() {
+        this.drag = null;
+        for (const bar of this.bars) {
+            bar.element.remove();
+        }
+    }
+}
+
 class Minimap {
     constructor(element, viewRoot) {
         this.element = element;
@@ -11001,7 +11368,7 @@ class Minimap {
 
     wheel(event) {
         const view = controllers.get(this.viewRoot);
-        if (!view?.options.zoomEnabled) {
+        if (!view?.options.zoomEnabled || !view.takesWheel()) {
             return;
         }
         event.preventDefault();

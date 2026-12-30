@@ -150,6 +150,21 @@ public sealed class MusselDiagramViewTests : BunitContext
     }
 
     [Fact]
+    public async Task AViewAttachedWhileHiddenKeepsTheElementsUntilItIsShown()
+    {
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        var drawn = cut.FindAll("g[data-id]").Count;
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -5000, 0, 1280, 0));
+
+        Assert.Equal(drawn, cut.FindAll("g[data-id]").Count);
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -5000, 0, 1280, 200));
+
+        Assert.Empty(cut.FindAll("g[data-id]"));
+    }
+
+    [Fact]
     public async Task ElementsFarOutsideTheViewAreNotDrawn()
     {
         DiagramViewport? reported = null;
@@ -188,6 +203,87 @@ public sealed class MusselDiagramViewTests : BunitContext
         await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -500, 0, 200, 200));
 
         Assert.True(cut.RenderCount > renders);
+    }
+
+    [Fact]
+    public async Task AMoveOfTheViewDrawsWhatItLeavesAndPassesUntilItEnds()
+    {
+        var diagram = CreateDiagram();
+        diagram.Add(new DiagramNode { Id = "between", Type = "service", Bounds = new DiagramRect(900, 60, 80, 40) });
+        diagram.Add(new DiagramNode { Id = "there", Type = "service", Bounds = new DiagramRect(1700, 60, 80, 40) });
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, 0, 0, 600, 200));
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -1600, 0, 600, 200, new DiagramRect(0, 0, 600, 200)));
+
+        Assert.Equal(["a", "b", "between", "there"], NodesOf(cut));
+        Assert.Equal(new DiagramPoint(1900, 100), cut.Instance.Center);
+
+        await cut.InvokeAsync(cut.Instance.OnGlideEnded);
+        var renders = cut.RenderCount;
+
+        Assert.Equal(["there"], NodesOf(cut));
+
+        await cut.InvokeAsync(cut.Instance.OnGlideEnded);
+
+        Assert.Equal(renders, cut.RenderCount);
+    }
+
+    [Fact]
+    public async Task ALongMoveOfTheViewDrawsOnlyItsTwoEnds()
+    {
+        var diagram = CreateDiagram();
+        diagram.Add(new DiagramNode { Id = "between", Type = "service", Bounds = new DiagramRect(3000, 60, 80, 40) });
+        diagram.Add(new DiagramNode { Id = "there", Type = "service", Bounds = new DiagramRect(6000, 60, 80, 40) });
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -5900, 0, 600, 200, new DiagramRect(0, 0, 600, 200)));
+
+        Assert.Equal(["a", "b", "there"], NodesOf(cut));
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -5900, 0, 600, 200));
+
+        Assert.Equal(["there"], NodesOf(cut));
+    }
+
+    [Fact]
+    public async Task AMoveInsideTheDrawnAreaDoesNotDrawAgain()
+    {
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, CreateDiagram()));
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, 0, 0, 200, 200));
+        var renders = cut.RenderCount;
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, -50, -50, 200, 200, new DiagramRect(0, 0, 200, 200)));
+        await cut.InvokeAsync(cut.Instance.OnGlideEnded);
+
+        Assert.Equal(renders, cut.RenderCount);
+
+        await cut.InvokeAsync(() => cut.Instance.OnViewportChanged(1, 0, 0, 200, 200, new DiagramRect(400, 0, 200, 200)));
+
+        Assert.NotEqual(renders, cut.RenderCount);
+    }
+
+    [Theory]
+    [InlineData(null, 200)]
+    [InlineData(0, 0)]
+    [InlineData(-10, 0)]
+    [InlineData(350, 350)]
+    public async Task TheScriptLearnsTheDurationOfTheMoves(int? milliseconds, double expected)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var cut = Render<MusselDiagramView>(parameters =>
+        {
+            parameters.Add(static p => p.Diagram, CreateDiagram());
+            if (milliseconds is { } value)
+            {
+                parameters.Add(static p => p.ViewportAnimationDuration, TimeSpan.FromMilliseconds(value));
+            }
+        });
+
+        cut.Render(static parameters => parameters.Add(static p => p.ReadOnly, true));
+
+        await cut.WaitForAssertionAsync(() => Assert.NotEmpty(controller.Invocations["setOptions"]));
+        Assert.Equal(expected, ((JsonElement)controller.Invocations["setOptions"][^1].Arguments[0]!).GetProperty("animationDuration").GetDouble());
     }
 
     [Fact]
@@ -1399,6 +1495,8 @@ public sealed class MusselDiagramViewTests : BunitContext
         diagram.Add(new DiagramGroup { Id = "zone", Type = "team", Kind = DiagramGroupKind.Overlay, MemberIds = ["vpc"] });
         return diagram;
     }
+
+    private static string?[] NodesOf(IRenderedComponent<MusselDiagramView> cut) => [.. cut.FindAll("g.mussel-diagram-node").Select(static x => x.GetAttribute("data-id"))];
 
     private static Diagram CreateDiagram()
     {

@@ -143,6 +143,22 @@ public static class DiagramCommands
     public const string SelectPreviousSibling = nameof(SelectPreviousSibling);
 
     public const string SelectNextSibling = nameof(SelectNextSibling);
+
+    public const string InvertSelection = nameof(InvertSelection);
+
+    public const string SelectNodes = nameof(SelectNodes);
+
+    public const string SelectLinks = nameof(SelectLinks);
+
+    public const string SelectUpstream = nameof(SelectUpstream);
+
+    public const string SelectDownstream = nameof(SelectDownstream);
+
+    public const string SelectConnected = nameof(SelectConnected);
+
+    public const string ConnectSelected = nameof(ConnectSelected);
+
+    public const string ChangeType = nameof(ChangeType);
 }
 
 public sealed class DiagramCommandContext

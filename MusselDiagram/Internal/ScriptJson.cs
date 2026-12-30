@@ -17,6 +17,12 @@ internal sealed record ScriptOptions
 
     public required string WheelMode { get; init; }
 
+    public required bool WheelRequiresFocus { get; init; }
+
+    public required bool ScrollBarsVisible { get; init; }
+
+    public required double AnimationDuration { get; init; }
+
     public required string BackgroundDrag { get; init; }
 
     public required string Tool { get; init; }
@@ -320,6 +326,8 @@ internal sealed record ScriptType
 
     public bool Arranged { get; init; }
 
+    public bool SelectsFirst { get; init; }
+
     public IReadOnlyList<double>? Padding { get; init; }
 
     public required double W { get; init; }
@@ -329,6 +337,10 @@ internal sealed record ScriptType
     public double? MinW { get; init; }
 
     public double? MinH { get; init; }
+
+    public double? MaxW { get; init; }
+
+    public double? MaxH { get; init; }
 
     public string? Icon { get; init; }
 

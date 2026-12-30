@@ -13,6 +13,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     private const double FitMargin = 20;
     private const double DefaultMinZoom = 0.05;
     private const double DefaultMaxZoom = 8;
+    private const double PassingLimit = 4;
 
     private readonly string viewId = DiagramIds.Create()[..8];
 
@@ -33,6 +34,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     private bool renderedTooltips;
 
     private DiagramRect? area;
+
+    private DiagramRect? passing;
 
     private bool parametersSet;
 
@@ -64,6 +67,15 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
     [Parameter]
     public DiagramWheelMode WheelMode { get; set; }
+
+    [Parameter]
+    public bool WheelRequiresFocus { get; set; }
+
+    [Parameter]
+    public bool ScrollBarsVisible { get; set; }
+
+    [Parameter]
+    public TimeSpan ViewportAnimationDuration { get; set; } = TimeSpan.FromMilliseconds(200);
 
     [Parameter]
     public DiagramBackgroundDragMode BackgroundDragMode { get; set; }
@@ -238,7 +250,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         }
     }
 
-    internal void OnViewportChanged(double zoom, double x, double y, double width, double height)
+    internal void OnViewportChanged(double zoom, double x, double y, double width, double height, DiagramRect? from = null)
     {
         var visible = new DiagramRect(-x / zoom, -y / zoom, width / zoom, height / zoom);
         var previous = Viewport;
@@ -248,17 +260,29 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             _ = InvokeAsync(RefreshCommandsAsync);
         }
 
-        if ((area is { } drawn) && (previous is { } last) && ((width <= 0) || (height <= 0) || (last.Zoom.Equals(zoom) && Covers(drawn, visible))))
+        var passed = passing;
+        passing = null;
+        if ((width <= 0) || (height <= 0) || ((passed is null) && (area is { } drawn) && (previous is { } last) && last.Zoom.Equals(zoom) && Covers(drawn, visible) && ((from is not { } left) || Covers(drawn, left))))
         {
             _ = NotifyAsync(ViewportChanged, Viewport);
             return;
         }
 
         area = new DiagramRect(visible.X - (visible.Width / 2), visible.Y - (visible.Height / 2), visible.Width * 2, visible.Height * 2);
+        passing = from is { } start ? Passing(start, visible) : null;
         parametersSet = false;
         _ = NotifyAsync(ViewportChanged, Viewport);
         if (!parametersSet)
         {
+            StateHasChanged();
+        }
+    }
+
+    internal void OnGlideEnded()
+    {
+        if (passing is not null)
+        {
+            passing = null;
             StateHasChanged();
         }
     }
@@ -417,6 +441,14 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     private static bool Covers(DiagramRect outer, DiagramRect inner) =>
         (inner.X >= outer.X) && (inner.Y >= outer.Y) && (inner.Right <= outer.Right) && (inner.Bottom <= outer.Bottom);
 
+    private static DiagramRect Passing(DiagramRect from, DiagramRect to)
+    {
+        var left = Math.Min(from.X, to.X);
+        var top = Math.Min(from.Y, to.Y);
+        var all = new DiagramRect(left, top, Math.Max(from.Right, to.Right) - left, Math.Max(from.Bottom, to.Bottom) - top);
+        return (all.Width <= Math.Max(from.Width, to.Width) * PassingLimit) && (all.Height <= Math.Max(from.Height, to.Height) * PassingLimit) ? all : from;
+    }
+
     private static DiagramRect RouteBounds(DiagramLink link)
     {
         if (link.Route.IsDefaultOrEmpty)
@@ -440,10 +472,10 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     }
 
     private bool IsShown(DiagramBox box) =>
-        !IsHidden(box.Id) && ((exporting > 0) || (area is not { } visible) || Diagram.Index.ShownBounds(box).Intersects(visible) || AlwaysShown().Contains(box.Id));
+        !IsHidden(box.Id) && ((exporting > 0) || (area is not { } visible) || Diagram.Index.ShownBounds(box).Intersects(visible) || ((passing is { } passed) && Diagram.Index.ShownBounds(box).Intersects(passed)) || AlwaysShown().Contains(box.Id));
 
     private bool IsShown(DiagramLink link) =>
-        !IsHidden(link.Id) && ((exporting > 0) || (area is not { } visible) || RouteBounds(link).Intersects(visible) || AlwaysShown().Contains(link.Id));
+        !IsHidden(link.Id) && ((exporting > 0) || (area is not { } visible) || RouteBounds(link).Intersects(visible) || ((passing is { } passed) && RouteBounds(link).Intersects(passed)) || AlwaysShown().Contains(link.Id));
 
     private bool IsHidden(string id) => Snapshot.TreesOf(Diagram.Index).IsHidden(id);
 
@@ -680,6 +712,9 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         PanBounds = BoundsOf(PanBounds),
         PageSize = SizeOf(PageSize),
         WheelMode = WheelMode == DiagramWheelMode.Zoom ? "zoom" : "pan",
+        WheelRequiresFocus = WheelRequiresFocus,
+        ScrollBarsVisible = ScrollBarsVisible,
+        AnimationDuration = Math.Max(ViewportAnimationDuration.TotalMilliseconds, 0),
         BackgroundDrag = BackgroundDragMode switch
         {
             DiagramBackgroundDragMode.Pan => "pan",

@@ -18,6 +18,8 @@
     --mussel-diagram-grid-color: var(--mussel-grid-line, #d0d7de);
     --mussel-diagram-grid-major-color: #afb8c1;
     --mussel-diagram-page-color: #8c959f;
+    --mussel-diagram-scroll-bar-color: rgba(87, 96, 106, 0.4);
+    --mussel-diagram-scroll-bar-hover-color: rgba(87, 96, 106, 0.7);
     --mussel-diagram-pending-opacity: 0.6;
     --mussel-diagram-error-color: var(--mussel-critical, #cf222e);
     --mussel-diagram-warning-color: #bf8700;
@@ -56,6 +58,8 @@
     --mussel-diagram-drop-target-color: #56d364;
     --mussel-diagram-grid-major-color: #4d4b45;
     --mussel-diagram-page-color: #6e6c66;
+    --mussel-diagram-scroll-bar-color: rgba(168, 166, 159, 0.4);
+    --mussel-diagram-scroll-bar-hover-color: rgba(168, 166, 159, 0.7);
     --mussel-diagram-warning-color: #d29922;
     --mussel-diagram-badge-default: #8b949e;
     --mussel-diagram-badge-info: #4493f8;
@@ -723,6 +727,34 @@
     opacity: calc(var(--mussel-diagram-pending-opacity) * var(--mussel-diagram-override-opacity, 1));
 }
 
+.mussel-diagram-scroll-bar {
+    position: absolute;
+    box-sizing: border-box;
+    padding: 2px;
+    background-color: var(--mussel-diagram-scroll-bar-color);
+    background-clip: content-box;
+    pointer-events: none;
+}
+
+.mussel-diagram-scroll-bar[data-axis="x"] {
+    bottom: 0;
+    height: 10px;
+}
+
+.mussel-diagram-scroll-bar[data-axis="y"] {
+    right: 0;
+    width: 10px;
+}
+
+.mussel-diagram-scroll-bar[data-pannable] {
+    pointer-events: auto;
+}
+
+.mussel-diagram-scroll-bar[data-pannable]:hover,
+.mussel-diagram-scroll-bar[data-dragging] {
+    background-color: var(--mussel-diagram-scroll-bar-hover-color);
+}
+
 .mussel-diagram-reason {
     position: absolute;
     z-index: 1;
@@ -1075,6 +1107,8 @@
         --mussel-diagram-grid-color: GrayText !important;
         --mussel-diagram-grid-major-color: GrayText !important;
         --mussel-diagram-page-color: GrayText !important;
+        --mussel-diagram-scroll-bar-color: CanvasText !important;
+        --mussel-diagram-scroll-bar-hover-color: Highlight !important;
         --mussel-diagram-error-color: CanvasText !important;
         --mussel-diagram-warning-color: CanvasText !important;
         --mussel-diagram-badge-default: CanvasText !important;

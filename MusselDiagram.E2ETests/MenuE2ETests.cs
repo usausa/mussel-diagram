@@ -1,5 +1,6 @@
 namespace MusselDiagram.E2ETests;
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 using static Microsoft.Playwright.Assertions;
@@ -155,6 +156,105 @@ public sealed class MenuE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(view.Locator("g.mussel-diagram-node[data-id='check']")).ToHaveAttributeAsync("style", new Regex("--mussel-diagram-override-opacity: 0.45;"));
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheMenuChangesTheTypeInPlaceAndOneUndoTakesItBack(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var view = opened.View;
+        var node = view.Locator("g.mussel-diagram-node[data-id='fetch']");
+        var before = await CenterAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape");
+        var icon = await node.Locator("use").First.GetAttributeAsync("href");
+        await OpenMenuAsync("fetch");
+
+        await Menu.Locator("[data-command='ChangeType']").ClickAsync();
+
+        var items = view.Locator(".mussel-diagram-picker .mussel-diagram-picker-item");
+        await Expect(items).ToHaveCountAsync(2);
+        Assert.Equal("agent,branch", String.Join(',', (await items.EvaluateAllAsync<string[]>("items => items.map((x) => x.getAttribute('data-type'))")).Order(StringComparer.Ordinal)));
+        await view.Locator(".mussel-diagram-picker-item[data-type='branch']").ClickAsync();
+
+        await Expect(view.Locator(".mussel-diagram-picker")).ToHaveCountAsync(0);
+        await Expect(node.Locator("use").First).Not.ToHaveAttributeAsync("href", icon!);
+        await Expect(node).ToContainTextAsync("受注取得");
+        await Expect(view.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='fetch'][data-selected]")).ToHaveCountAsync(1);
+        Assert.Equal(before, await CenterAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape"));
+
+        await opened.Page.Keyboard.PressAsync("Control+Z");
+        await Expect(node.Locator("use").First).ToHaveAttributeAsync("href", icon!);
+        await Expect(view.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheMenuSelectsAlongTheLinksAndConnectsTheSelection(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var view = opened.View;
+        var nodes = view.Locator("g.mussel-diagram-node[data-selected]");
+        var links = view.Locator("g.mussel-diagram-link");
+        await OpenMenuAsync("check");
+        await Expect(Menu.Locator("[data-command='ConnectSelected']")).ToHaveCountAsync(0);
+
+        await ChooseSelectionAsync("SelectDownstream");
+        await Expect(nodes).ToHaveCountAsync(6);
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='fetch'][data-selected]")).ToHaveCountAsync(0);
+
+        await OpenMenuAsync("agent");
+        await ChooseSelectionAsync("InvertSelection");
+        await Expect(nodes).ToHaveCountAsync(2);
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='start'][data-selected]")).ToHaveCountAsync(1);
+
+        await opened.Page.Keyboard.PressAsync("Escape");
+        await ClickAsync("g.mussel-diagram-node[data-id='start'] > .mussel-diagram-shape");
+        await OpenMenuAsync("start");
+        await ChooseSelectionAsync("SelectLinks");
+        await Expect(nodes).ToHaveCountAsync(0);
+        await Expect(view.Locator("g.mussel-diagram-link[data-selected]")).ToHaveCountAsync(7);
+        await opened.Page.Keyboard.PressAsync("Delete");
+        await Expect(links).ToHaveCountAsync(0);
+
+        await ClickAsync("g.mussel-diagram-node[data-id='start'] > .mussel-diagram-shape");
+        await opened.Page.Keyboard.DownAsync("Control");
+        await ClickAsync("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape");
+        await opened.Page.Keyboard.UpAsync("Control");
+        await Expect(nodes).ToHaveCountAsync(2);
+        await OpenMenuAsync("fetch");
+        await Menu.Locator("[data-command='ConnectSelected']").ClickAsync();
+        await Expect(links).ToHaveCountAsync(1);
+        await Expect(nodes).ToHaveCountAsync(2);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ADropOnANarrowLinkMakesRoomAhead(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var page = opened.Page;
+        var view = opened.View;
+        var before = await LeftsAsync();
+        var start = await SamplePage.BoxOfAsync(view.Locator("g.mussel-diagram-node[data-id='start'] > .mussel-diagram-shape"));
+        var fetch = await SamplePage.BoxOfAsync(view.Locator("g.mussel-diagram-node[data-id='fetch'] > .mussel-diagram-shape"));
+        var source = await SamplePage.BoxOfAsync(page.Locator(".mussel-diagram-palette-item[data-mussel-type='http']"));
+
+        await page.Mouse.MoveAsync(source.X + (source.Width / 2), source.Y + (source.Height / 2));
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((start.X + start.Width + fetch.X) / 2, fetch.Y + (fetch.Height / 2), new() { Steps = 12 });
+        await Expect(view.Locator("g.mussel-diagram-link[data-split-target]")).ToHaveCountAsync(1);
+        await page.Mouse.UpAsync();
+
+        await Expect(view.Locator("g.mussel-diagram-link")).ToHaveCountAsync(8);
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='fetch']")).Not.ToHaveAttributeAsync("transform", new Regex(@"^translate\(200,"));
+        var after = await LeftsAsync();
+        Assert.Equal(before["start"], after["start"]);
+        Assert.All(before.Where(static x => !String.Equals(x.Key, "start", StringComparison.Ordinal)), x => Assert.Equal(120, after[x.Key] - x.Value));
+
+        await page.Keyboard.PressAsync("Control+Z");
+        await Expect(view.Locator("g.mussel-diagram-link")).ToHaveCountAsync(7);
+        Assert.Equal(before, await LeftsAsync());
+    }
+
     private static async Task AssertAboveAsync(ILocator bar, ILocator shape)
     {
         var above = await bar.BoundingBoxAsync().ConfigureAwait(true) ?? throw new InvalidOperationException("The buttons are not shown.");
@@ -167,6 +267,24 @@ public sealed class MenuE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     {
         var box = await SamplePage.BoxOfAsync(opened!.View.Locator(selector).First).ConfigureAwait(true);
         return (box.X + (box.Width / 2), box.Y + (box.Height / 2));
+    }
+
+    private async Task<Dictionary<string, double>> LeftsAsync() =>
+        (await opened!.View.Locator("g.mussel-diagram-node").EvaluateAllAsync<string[]>("nodes => nodes.map((x) => x.dataset.id + ' ' + x.getAttribute('transform').slice(10).split(',')[0])").ConfigureAwait(true))
+            .Select(static x => x.Split(' ')).ToDictionary(static x => x[0], static x => Double.Parse(x[1], CultureInfo.InvariantCulture), StringComparer.Ordinal);
+
+    private async Task OpenMenuAsync(string id)
+    {
+        var (x, y) = await CenterAsync($"g.mussel-diagram-node[data-id='{id}'] > .mussel-diagram-shape").ConfigureAwait(true);
+        await opened!.Page.Mouse.ClickAsync(x, y, new() { Button = MouseButton.Right }).ConfigureAwait(true);
+        await Expect(Menu.Locator("[role='menuitem']").First).ToBeFocusedAsync().ConfigureAwait(true);
+    }
+
+    private async Task ChooseSelectionAsync(string command)
+    {
+        await Menu.Locator("[data-command='select']").ClickAsync().ConfigureAwait(true);
+        await opened!.Page.Locator($".mud-popover-open [data-command='{command}']").ClickAsync().ConfigureAwait(true);
+        await Expect(Menu).ToHaveCountAsync(0).ConfigureAwait(true);
     }
 
     private async Task ClickAsync(string selector)

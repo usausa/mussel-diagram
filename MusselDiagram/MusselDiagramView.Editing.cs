@@ -354,7 +354,8 @@ public sealed partial class MusselDiagramView
         var current = Snapshot;
         var index = Diagram.Index;
         var type = index.FindBoxType(element)!;
-        if ((new DiagramSize(element.Bounds.Width, element.Bounds.Height) != type.Size) && (!ResizeEnabled || !CanTakeSize(element, element.Bounds)))
+        if ((new DiagramSize(element.Bounds.Width, element.Bounds.Height) != type.Size) &&
+            (!ResizeEnabled || !ScriptTables.CanResize(element, index) || !SizeLimits.Allows(current, index, element, element.Bounds with { Width = type.Size.Width, Height = type.Size.Height }, element.Bounds)))
         {
             return Reason(DiagramReasonKind.Permission);
         }
@@ -404,23 +405,23 @@ public sealed partial class MusselDiagramView
             return null;
         }
 
-        var candidates = index.PortsOf(node).Select(x => new DiagramLinkEnd(node.Id, x.Id)).ToList();
-        if ((index.FindBoxType(node) is { ConnectsAsWhole: true }) || (candidates.Count == 0))
-        {
-            candidates.Add(new DiagramLinkEnd(node.Id));
-        }
+        var candidates = DiagramRules.EndsOf(index, node);
 
         bool Others(DiagramLink x) => !String.Equals(x.Id, link.Id, StringComparison.Ordinal);
         var incoming = candidates.Where(x => DiagramRules.CheckConnection(trial, index, link.Source, x, link.Type, Others, link.Id, true) is null).Select(static x => (DiagramLinkEnd?)x).FirstOrDefault();
         var outgoing = candidates.Where(x => DiagramRules.CheckConnection(trial, index, x, link.Target, link.Type, Others, null, true) is null).Select(static x => (DiagramLinkEnd?)x).FirstOrDefault();
-        return (incoming is { } into) && (outgoing is { } outOf) ? new Splice(link, into, outOf, DiagramIds.Create()) : null;
+        return (incoming is { } into) && (outgoing is { } outOf) ? new Splice(link, into, outOf, DiagramIds.Create(), ShiftsOf(trial, node, link)) : null;
     }
+
+    private List<(string Id, DiagramPoint Offset)> ShiftsOf(DiagramSnapshot trial, DiagramNode node, DiagramLink link) =>
+        InsertShiftEnabled && MoveEnabled ? InsertShift.Find(trial, Diagram.Index, node, link, Math.Max(FiniteOr(QuickAddSpacing, DefaultQuickAddSpacing), 0), SnapToGrid ? Diagram.Schema.GridSize : 0) : [];
 
     private void ApplySplice(SnapshotEditor editor, Splice? splice)
     {
         if (splice is not null)
         {
             editor.Split(splice.Link.Id, splice.In, NewLink(splice.NewLinkId, splice.Out, splice.Link.Target, splice.Link.Type));
+            editor.MoveEach(splice.Shifts);
         }
     }
 
@@ -556,5 +557,5 @@ public sealed partial class MusselDiagramView
         return accepted;
     }
 
-    private sealed record Splice(DiagramLink Link, DiagramLinkEnd In, DiagramLinkEnd Out, string NewLinkId);
+    private sealed record Splice(DiagramLink Link, DiagramLinkEnd In, DiagramLinkEnd Out, string NewLinkId, List<(string Id, DiagramPoint Offset)> Shifts);
 }

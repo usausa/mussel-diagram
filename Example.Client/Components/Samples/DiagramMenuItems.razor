@@ -12,13 +12,16 @@
         </MudMenuItem>
     }
 }
-@if (Arrange is { Count: > 0 } arrange)
+@if (Submenus is { Count: > 0 } submenus)
 {
     <MudDivider />
-    <MudMenu Label="整列" Dense="true" data-command="arrange">
-        @foreach (var entry in arrange)
-        {
-            <MudMenuItem data-command="@entry.Command" OnClick="@(() => RunAsync(entry))">@entry.Label</MudMenuItem>
-        }
-    </MudMenu>
+    @foreach (var submenu in submenus)
+    {
+        <MudMenu Label="@submenu.Label" Dense="true" data-command="@submenu.Name">
+            @foreach (var entry in submenu.Entries)
+            {
+                <MudMenuItem data-command="@entry.Command" OnClick="@(() => RunAsync(entry))">@entry.Label</MudMenuItem>
+            }
+        </MudMenu>
+    }
 }

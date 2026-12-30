@@ -547,25 +547,7 @@ internal sealed partial class SnapshotEditor
         switch (element)
         {
             case DiagramBox box:
-                ValidateBox(box);
-                var before = (DiagramBox)current;
-                if ((box is DiagramGroup) && !String.Equals(before.ParentId, box.ParentId, StringComparison.Ordinal))
-                {
-                    CheckCycle(box);
-                }
-
-                Put(box);
-                BoxReplaced(before, box);
-                if (IsRetyped(before, box))
-                {
-                    touched.UnionWith(ChildrenMap().GetValueOrDefault(box.Id, []));
-                }
-
-                if (LostPorts(before, box) is { } lost)
-                {
-                    RemoveLinksTo(new Dictionary<string, HashSet<string>>(StringComparer.Ordinal) { [box.Id] = lost });
-                }
-
+                ReplaceBox((DiagramBox)current, box, []);
                 break;
             case DiagramLink link:
                 ValidateLink(link);
@@ -575,6 +557,41 @@ internal sealed partial class SnapshotEditor
                 Put(item);
                 Changes.MarkUpdated(item.Id, SharedItemParts((DiagramSharedItem)current, item));
                 break;
+        }
+    }
+
+    public void Retype(DiagramBox box, IReadOnlyList<DiagramLink> relinked)
+    {
+        Changes.Targets.Add(box.Id);
+        ValidateData(box);
+        ReplaceBox((DiagramBox)elements[box.Id], box, relinked);
+    }
+
+    private void ReplaceBox(DiagramBox before, DiagramBox box, IReadOnlyList<DiagramLink> relinked)
+    {
+        ValidateBox(box);
+        if ((box is DiagramGroup) && !String.Equals(before.ParentId, box.ParentId, StringComparison.Ordinal))
+        {
+            CheckCycle(box);
+        }
+
+        Put(box);
+        BoxReplaced(before, box);
+        if (IsRetyped(before, box))
+        {
+            touched.UnionWith(ChildrenMap().GetValueOrDefault(box.Id, []));
+        }
+
+        foreach (var link in relinked)
+        {
+            Changes.Targets.Add(link.Id);
+            ValidateLink(link);
+            ReplaceLink((DiagramLink)elements[link.Id], link);
+        }
+
+        if (LostPorts(before, box) is { } lost)
+        {
+            RemoveLinksTo(new Dictionary<string, HashSet<string>>(StringComparer.Ordinal) { [box.Id] = lost });
         }
     }
 

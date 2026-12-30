@@ -608,6 +608,45 @@ public sealed class ViewE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(viewport).ToHaveAttributeAsync("transform", new Regex(Regex.Escape($"scale({scale.ToString(CultureInfo.InvariantCulture)})") + "$"));
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AViewOpenedWhileHiddenKeepsItsElementsAndIsShownLikeAVisibleOne(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        var page = opened.Page;
+        var viewport = opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
+        await page.AddInitScriptAsync(
+            """
+            new MutationObserver((_, observer) => {
+                if (document.head) {
+                    observer.disconnect();
+                    document.head.insertAdjacentHTML('beforeend', '<style id="hide">.mussel-diagram { display: none !important; }</style>');
+                }
+            }).observe(document, { childList: true, subtree: true });
+            """);
+        var shown = await viewport.GetAttributeAsync("transform");
+
+        await ReloadHiddenAsync(7);
+        await ShowAsync();
+        await Expect(viewport).ToHaveAttributeAsync("transform", new Regex(Regex.Escape($"scale({Scale(shown).ToString(CultureInfo.InvariantCulture)})") + "$"));
+        Assert.InRange(TranslateY(await viewport.GetAttributeAsync("transform")) - TranslateY(shown), -1, 1);
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/").ToString());
+        await ReloadHiddenAsync(9);
+        await ShowAsync();
+        await Expect(viewport).ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+
+        async Task ReloadHiddenAsync(int links)
+        {
+            await page.ReloadAsync().ConfigureAwait(true);
+            await opened.WaitForDiagramAsync().ConfigureAwait(true);
+            await Task.Delay(500, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await Expect(opened.View.Locator("g.mussel-diagram-link")).ToHaveCountAsync(links).ConfigureAwait(true);
+        }
+
+        Task ShowAsync() => page.EvaluateAsync("() => document.getElementById('hide').remove()");
+    }
+
     private static double Scale(string? transform)
     {
         var text = transform!;

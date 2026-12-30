@@ -6,7 +6,7 @@ import {
     keyName, nextZoom, stackOffsets, restore, restoreTexts, applyEntry, writeAttribute, changedSelection, scrollToShow, keepWritten, settleWritten, revertSaved, markWritten, restoreUnchanged, firstById, commandKey,
     canDrawAt, embedImages, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
-    parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, minimapBounds, fitMinimap, minimapPaint, nextLoop,
+    parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, glideView, scrollBarSpan, minimapBounds, fitMinimap, minimapPaint, nextLoop,
     fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, cornersOf, handlePlace, resizePlaces, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, isFull, previewSize, previewPosition, editedText, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
@@ -911,6 +911,256 @@ test('resizing keeps the minimum size and the children inside', () => {
     assert.deepEqual(limitResize(edges, 'nw', { minW: 20, minH: 20, inner: null }), { x: 80, y: 80, w: 20, h: 20 });
     const inner = { left: 10, top: 10, right: 70, bottom: 70 };
     assert.deepEqual(limitResize(resizeEdges({ x: 0, y: 0, w: 100, h: 100 }, 'e', -60, 0), 'e', { minW: 10, minH: 10, inner }), { x: 0, y: 0, w: 70, h: 100 });
+});
+
+test('the largest size of the type stops a resize and gives way to the smallest size and to the content', () => {
+    const box = { x: 0, y: 0, w: 100, h: 50 };
+    const resize = (handle, dx, dy, limits) => limitResize(resizeEdges(box, handle, dx, dy), handle, { minW: 10, minH: 10, inner: null, ...limits });
+    const most = { maxW: 160, maxH: 80 };
+    assert.deepEqual(resize('se', 300, 200, most), { x: 0, y: 0, w: 160, h: 80 });
+    assert.deepEqual(resize('nw', -300, -200, most), { x: -60, y: -30, w: 160, h: 80 });
+    assert.deepEqual(resize('e', 300, 0, { maxW: 160 }), { x: 0, y: 0, w: 160, h: 50 });
+    assert.deepEqual(resize('s', 0, 300, { maxW: 60 }), { x: 0, y: 0, w: 100, h: 350 });
+    assert.deepEqual(resize('e', 1, 0, { maxW: 60 }), { x: 0, y: 0, w: 60, h: 50 });
+    assert.deepEqual(resize('e', 300, 0, { minW: 200, maxW: 160 }), { x: 0, y: 0, w: 200, h: 50 });
+    const inner = { left: -40, top: 10, right: 180, bottom: 40 };
+    assert.deepEqual(resize('e', 300, 0, { ...most, inner }), { x: 0, y: 0, w: 180, h: 50 });
+    assert.deepEqual(resize('w', -300, 0, { maxW: 110, inner }), { x: -40, y: 0, w: 140, h: 50 });
+    const keep = (handle, dx, dy, limits, axis) => aspectResize(box, handle, resizeEdges(box, handle, dx, dy), { minW: 10, minH: 10, inner: null, ...limits }, axis);
+    assert.deepEqual(keep('se', 300, 0, most, 'x'), { x: 0, y: 0, w: 160, h: 80 });
+    assert.deepEqual(keep('se', 300, 0, { maxH: 60 }, 'x'), { x: 0, y: 0, w: 120, h: 60 });
+    assert.deepEqual(keep('se', 300, 0, { maxW: 120 }, 'x'), { x: 0, y: 0, w: 120, h: 60 });
+    assert.deepEqual(keep('se', 300, 0, { ...most, inner }, 'x'), { x: 0, y: 0, w: 180, h: 90 });
+});
+
+test('a group of a type that is selected first is chosen before what is in it', () => {
+    const box = (id, parent, type = 'node', extra = {}) => ({ id, kind: type === 'node' ? 'node' : 'group', type, parent, x: 0, y: 0, w: 10, h: 10, selectable: true, ...extra });
+    const link = (id, source, target) => ({ id, source, target, selectable: true });
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [box('frame', null, 'frame'), box('part', 'frame', 'part'), box('inner', 'part', 'part'), box('a', 'part'), box('b', 'part'), box('deep', 'inner'), box('fixed', 'part', 'node', { selectable: false }), box('bare', 'part', 'part', { selectable: false }), box('leaf', 'bare'), box('out', 'frame')],
+        links: [link('ab', 'a', 'b'), link('ad', 'a', 'deep'), link('ao', 'a', 'out')],
+    });
+    const types = new Map([['part', { selectsFirst: true }], ['frame', {}], ['node', {}]]);
+    const aim = (id, selection, descends = false) => table.holderFirst(id, new Set(selection), types, descends);
+    assert.deepEqual(['a', 'deep', 'inner', 'ab', 'ad', 'fixed', 'leaf', 'part', 'out', 'ao', 'frame'].map((id) => aim(id, [])), ['part', 'part', 'part', 'part', 'part', 'part', 'part', 'part', 'out', 'ao', 'frame']);
+    assert.deepEqual(['a', 'deep', 'ab', 'ad', 'fixed', 'leaf'].map((id) => aim(id, ['part'], true)), ['a', 'inner', 'ab', 'ad', 'part', 'leaf']);
+    assert.deepEqual(['a', 'deep'].map((id) => aim(id, ['part'])), ['part', 'part']);
+    assert.deepEqual(['a', 'deep'].map((id) => aim(id, ['part', 'out'], true)), ['part', 'part']);
+    assert.deepEqual(['b', 'deep', 'ab', 'part'].map((id) => aim(id, ['a'])), ['b', 'inner', 'ab', 'part']);
+    assert.deepEqual(['b', 'deep'].map((id) => aim(id, ['ab'])), ['b', 'inner']);
+    assert.equal(aim('deep', ['inner'], true), 'deep');
+    assert.equal(aim('a', ['ao']), 'part');
+    assert.equal(aim('a', ['frame']), 'part');
+    assert.equal(aim('gone', []), 'gone');
+});
+
+test('the wheel is left to the page without focus only when the view asks for it', (t) => {
+    const controller = Object.create(DiagramController.prototype);
+    let active = 'outside';
+    withGlobals(t, { document: { get activeElement() { return active; } } });
+    Object.assign(controller, { options: {}, root: { contains: (element) => element === 'inside' }, external: null });
+    assert.ok(controller.takesWheel());
+    controller.options.wheelRequiresFocus = true;
+    assert.ok(!controller.takesWheel());
+    active = 'inside';
+    assert.ok(controller.takesWheel());
+    active = 'outside';
+    controller.external = {};
+    assert.ok(controller.takesWheel());
+});
+
+function glidingController(t, { reduced = false, hidden = false } = {}) {
+    const frames = [];
+    const calls = [];
+    const controller = Object.create(DiagramController.prototype);
+    withGlobals(t, {
+        document: { hidden },
+        matchMedia: () => ({ matches: reduced }),
+        requestAnimationFrame: (callback) => frames.push(callback),
+        cancelAnimationFrame(id) { frames.fill(null, Math.max(id - 1, 0), id); },
+    });
+    Object.assign(controller, {
+        options: { animationDuration: 200, minZoom: 0.1, maxZoom: 4, panBounds: null },
+        root: { dataset: { attached: '' } },
+        size: { width: 1000, height: 600 },
+        view: { zoom: 1, x: 0, y: 0 },
+        stage: { style: { transform: '' } },
+        gesture: null,
+        glide: null,
+        unrounded: null,
+        applyView() { },
+        placeSelectionBar() { },
+        refreshOverviews() { },
+        tellGrasp() { },
+        scheduleSettle() { calls.push('settle'); },
+        dotnet: { invokeMethodAsync(name, ...args) { calls.push([name, ...args]); return Promise.resolve(); } },
+    });
+    const go = (view) => {
+        const left = controller.leaveView();
+        controller.view = view;
+        controller.enterView(left);
+    };
+    const tick = (now) => frames.splice(0).forEach((frame) => frame?.(now));
+    return { controller, calls, frames, go, tick, shown: () => composeView(controller.view, controller.gesture) };
+}
+
+const near = (actual, expected) => ['zoom', 'x', 'y'].forEach((key) => assert.ok(Math.abs(actual[key] - expected[key]) < 1e-6, `${key}: ${actual[key]} is not ${expected[key]}`));
+
+test('a move of the view starts fast and ends on its target', () => {
+    const from = { zoom: 1, x: 0, y: 100 };
+    const to = { zoom: 2, x: -400, y: 0 };
+    near(glideView(from, to, 0), from);
+    near(glideView(from, to, 0.5), { zoom: 1.875, x: -350, y: 12.5 });
+    near(glideView(from, to, 1), to);
+});
+
+test('the view is told its target first and then moves to it', async (t) => {
+    const { controller, calls, go, tick, shown } = glidingController(t);
+    go({ zoom: 2, x: -1000, y: -600 });
+    assert.deepEqual(calls, [['OnViewportGlided', 2, -1000, -600, 1000, 600, -0, -0, 1000, 600]]);
+    near(shown(), { zoom: 1, x: 0, y: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    tick(1000);
+    near(shown(), { zoom: 1, x: 0, y: 0 });
+    tick(1100);
+    near(shown(), { zoom: 1.875, x: -875, y: -525 });
+    const covered = controller.coveredArea();
+    assert.deepEqual([covered.x + 0, covered.y + 0, covered.w, covered.h], [0, 0, 1000, 600]);
+    tick(1200);
+    assert.equal(controller.glide, null);
+    assert.equal(controller.stage.style.transform, '');
+    near(shown(), { zoom: 2, x: -1000, y: -600 });
+    assert.deepEqual(calls.slice(1), [['OnGlideEnded']]);
+});
+
+test('another move goes on from the place the view has reached', async (t) => {
+    const { controller, calls, go, tick, shown } = glidingController(t);
+    go({ zoom: 1, x: -800, y: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    tick(1000);
+    tick(1100);
+    assert.deepEqual(controller.leaveView(), { view: { zoom: 1, x: -700, y: 0 }, running: true });
+    near(controller.view, { zoom: 1, x: -800, y: 0 });
+    controller.glide = null;
+    controller.view = { zoom: 1, x: -700, y: 0 };
+    go({ zoom: 1, x: -900, y: 0 });
+    near(shown(), { zoom: 1, x: -700, y: 0 });
+    assert.deepEqual(calls.at(-1), ['OnViewportGlided', 1, -900, 0, 1000, 600, 700, -0, 1000, 600]);
+    controller.leaveView();
+});
+
+test('the pointer stops a move of the view where it is and a key finishes it', async (t) => {
+    const { controller, calls, go, tick } = glidingController(t);
+    go({ zoom: 1, x: -800, y: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    tick(1000);
+    tick(1100);
+    controller.foldGesture();
+    assert.equal(controller.glide, null);
+    near(controller.view, { zoom: 1, x: -700, y: 0 });
+    assert.equal(calls.at(-1), 'settle');
+    go({ zoom: 1, x: 0, y: 0 });
+    controller.arrive();
+    assert.equal(controller.glide, null);
+    near(controller.view, { zoom: 1, x: 0, y: 0 });
+    assert.deepEqual(calls.at(-1), ['OnGlideEnded']);
+});
+
+test('the grid is never thicker than a line while the view zooms out', (t) => {
+    const { controller, go } = glidingController(t);
+    assert.equal(controller.strokeZoom(), 1);
+    go({ zoom: 0.2, x: 0, y: 0 });
+    assert.equal(controller.strokeZoom(), 1);
+    controller.endGlide();
+    assert.equal(controller.strokeZoom(), 0.2);
+    go({ zoom: 2, x: 0, y: 0 });
+    assert.equal(controller.strokeZoom(), 2);
+    controller.leaveView();
+});
+
+test('a move that was stopped does not start again when the view answers late', async (t) => {
+    const { controller, frames, go } = glidingController(t);
+    go({ zoom: 1, x: -800, y: 0 });
+    controller.foldGesture();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(frames.length, 0);
+    go({ zoom: 1, x: -800, y: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.foldGesture();
+    assert.deepEqual(frames, [null]);
+});
+
+test('a move of the view does not wait long for the answer and starts once', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { controller, frames, go } = glidingController(t);
+    let answer;
+    controller.dotnet = { invokeMethodAsync: () => new Promise((resolve) => { answer = resolve; }) };
+    go({ zoom: 1, x: -800, y: 0 });
+    t.mock.timers.tick(99);
+    assert.equal(frames.length, 0);
+    t.mock.timers.tick(1);
+    assert.equal(frames.length, 1);
+    answer();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(frames.length, 1);
+    controller.leaveView();
+});
+
+test('a move that follows a running move starts without waiting', (t) => {
+    const { controller, frames, go, tick } = glidingController(t);
+    controller.enterView({ view: { zoom: 1, x: 500, y: 0 }, running: true });
+    assert.equal(frames.length, 1);
+    const start = controller.glide.start;
+    assert.ok(start > 0);
+    tick(start + 201);
+    assert.equal(controller.glide, null);
+    go({ zoom: 1, x: 0.2, y: 0 });
+    assert.equal(controller.glide, null);
+});
+
+test('a move of the view stays inside the bounds of the view', (t) => {
+    const { controller, go } = glidingController(t);
+    controller.options.panBounds = { x: 0, y: 0, width: 1500, height: 600 };
+    go({ zoom: 1, x: -800, y: 0 });
+    near(controller.view, { zoom: 1, x: -500, y: 0 });
+    controller.leaveView();
+});
+
+test('the view moves at once with reduced motion, without a duration, hidden or during a gesture', (t) => {
+    const jumps = (setup, change = () => { }) => {
+        const { controller, calls, go } = glidingController(t, setup);
+        change(controller);
+        go({ zoom: 1, x: -800, y: 0 });
+        assert.equal(controller.gesture, null);
+        assert.deepEqual(calls, [['OnViewportChanged', 1, -800, 0, 1000, 600]]);
+        return !controller.glide;
+    };
+    assert.ok(jumps({ reduced: true }));
+    assert.ok(jumps({ hidden: true }));
+    assert.ok(jumps({}, (controller) => { controller.options.animationDuration = 0; }));
+    assert.ok(jumps({}, (controller) => { controller.root.dataset = {}; }));
+    for (const name of ['drag', 'press', 'pan', 'pinch', 'editor', 'external', 'linking', 'placing']) {
+        assert.ok(jumps({}, (controller) => { controller[name] = {}; }), name);
+    }
+});
+
+test('a scroll bar tells which part of the diagram is shown', () => {
+    assert.equal(scrollBarSpan(0, 1000, 0, 1000, 400, 1), null);
+    assert.equal(scrollBarSpan(0, 1000.2, 0, 1000, 400, 1), null);
+    assert.equal(scrollBarSpan(0, 1000, 0, 500, 20, 1), null);
+    assert.equal(scrollBarSpan(0, 1000, 0, NaN, 400, 1), null);
+    assert.deepEqual(scrollBarSpan(-500, 2000, 0, 1000, 400, 1), { offset: 100, length: 200, scale: 5 });
+    assert.deepEqual(scrollBarSpan(0, 2000, 1000, 1000, 400, 1), { offset: 200, length: 200, scale: 5 });
+    const small = scrollBarSpan(0, 100000, 99000, 1000, 400, 1);
+    assert.equal(small.length, 24);
+    assert.ok(Math.abs(small.offset + small.length - 400) < 1e-9);
 });
 
 test('shift keeps a move on the axis it moves most along unless the type fixes one', () => {

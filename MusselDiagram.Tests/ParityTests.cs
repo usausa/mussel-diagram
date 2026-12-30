@@ -259,6 +259,92 @@ public sealed class ParityTests
         }
     }
 
+    [Fact]
+    public async Task TheSizesTheScriptOffersAreTaken()
+    {
+        string[] handles = ["n", "e", "s", "w", "ne", "nw", "se", "sw"];
+        DiagramSize?[] limits = [null, new DiagramSize(60, 40), new DiagramSize(150, 90), new DiagramSize(220, 160), new DiagramSize(120, Double.PositiveInfinity)];
+        var random = new RandomNumbers();
+        var cases = new JsonArray();
+        var diagrams = new List<(Diagram Diagram, DiagramBox Box)>();
+        for (var i = 0; i < 3000; i++)
+        {
+            var least = random.Pick<DiagramSize?>([null, new DiagramSize(40, 30), new DiagramSize(130, 100)]);
+            var most = random.Pick(limits);
+            var isGroup = random.Next(3) > 0;
+            var diagram = new Diagram(new DiagramSchema
+            {
+                NodeTypes = [new DiagramNodeType { Name = "box", MinSize = least, MaxSize = most }, new DiagramNodeType { Name = "child" }],
+                GroupTypes = [new DiagramGroupType { Name = "area", MinSize = least, MaxSize = most, Padding = new DiagramThickness(10, 20, 5, 15) }]
+            });
+            var bounds = new DiagramRect(random.Next(50), random.Next(50), 20 + random.Next(200), 20 + random.Next(150));
+            diagram.Add(isGroup ? new DiagramGroup { Id = "a", Type = "area", Bounds = bounds } : new DiagramNode { Id = "a", Type = "box", Bounds = bounds });
+            for (var j = random.Next(3); isGroup && (j > 0); j--)
+            {
+                diagram.Add(new DiagramNode { Id = $"c{j}", Type = "child", ParentId = "a", Bounds = new DiagramRect(bounds.X + 10 + random.Next(80), bounds.Y + 20 + random.Next(60), 30, 20) });
+            }
+
+            var box = (DiagramBox)diagram.Snapshot.Find("a")!;
+            diagrams.Add((diagram, box));
+            var type = ScriptTables.Schema(new RenderContext(diagram.Index, "sizes", true), MusselDiagramOptions.Default).Types.Single(x => String.Equals(x.Name, box.Type, StringComparison.Ordinal));
+            var children = diagram.Snapshot.GetChildren("a");
+            cases.Add(new JsonObject
+            {
+                ["box"] = new JsonObject { ["x"] = box.Bounds.X, ["y"] = box.Bounds.Y, ["w"] = box.Bounds.Width, ["h"] = box.Bounds.Height },
+                ["handle"] = random.Pick(handles),
+                ["dx"] = random.Next(500) - 250,
+                ["dy"] = random.Next(500) - 250,
+                ["shift"] = random.Next(2) == 0,
+                ["limits"] = new JsonObject
+                {
+                    ["minW"] = type.MinW ?? 10,
+                    ["minH"] = type.MinH ?? 10,
+                    ["maxW"] = type.MaxW,
+                    ["maxH"] = type.MaxH,
+                    ["inner"] = children.IsEmpty
+                        ? null
+                        : new JsonObject { ["left"] = children.Min(static x => x.Bounds.X) - 10, ["top"] = children.Min(static x => x.Bounds.Y) - 20, ["right"] = children.Max(static x => x.Bounds.Right) + 5, ["bottom"] = children.Max(static x => x.Bounds.Bottom) + 15 }
+                }
+            });
+        }
+
+        var data = new JsonObject { ["table"] = JsonNode.Parse("""{ "version": 1, "boxes": [], "links": [] }"""), ["schema"] = JsonNode.Parse("""{ "types": [], "linkTypes": [] }"""), ["routes"] = new JsonArray(), ["rules"] = new JsonArray(), ["numbers"] = new JsonArray(), ["sizes"] = cases };
+        var file = Path.Combine(Path.GetTempPath(), $"mussel-diagram-parity-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(file, data.ToJsonString(), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+        try
+        {
+            var (exitCode, log) = await RunNodeAsync(file).ConfigureAwait(true);
+            if (exitCode is null)
+            {
+                Assert.Skip("node was not found, so the parity tests are skipped.");
+                return;
+            }
+
+            Assert.True(exitCode == 0, log);
+            var sizes = JsonNode.Parse(log)!["sizes"]!.AsArray();
+            Assert.Equal(cases.Count, sizes.Count);
+            var (stopped, held) = (0, 0);
+            for (var i = 0; i < sizes.Count; i++)
+            {
+                var (diagram, box) = diagrams[i];
+                double[] at = [.. sizes[i]!.AsArray().Select(static x => x!.GetValue<double>())];
+                var after = new DiagramRect(at[0], at[1], at[2], at[3]);
+                Assert.True(SizeLimits.Allows(diagram.Snapshot, diagram.Index, box, box.Bounds, after), $"{cases[i]!.ToJsonString()} {after}");
+                var most = diagram.Index.FindBoxType(box)!.MaxSize;
+                var changed = Math.Abs(after.Width - box.Bounds.Width) > 1;
+                stopped += changed && (most is { } limit) && (Math.Abs(after.Width - limit.Width) < 0.01) ? 1 : 0;
+                held += changed && (most is { } passed) && (after.Width > passed.Width + 1) ? 1 : 0;
+            }
+
+            Assert.InRange(stopped, 100, sizes.Count);
+            Assert.InRange(held, 50, sizes.Count);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     private static (JsonArray Ends, JsonArray Lanes, JsonArray Handmade) Ends()
     {
         string?[] portIds = [null, null, null, null, "in", "out", "sql", "top", "far"];

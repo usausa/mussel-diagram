@@ -118,7 +118,15 @@ public static class JapaneseTexts
             ["SelectParent"] = "親を選択",
             ["SelectFirstChild"] = "最初の子を選択",
             ["SelectPreviousSibling"] = "前の兄弟を選択",
-            ["SelectNextSibling"] = "次の兄弟を選択"
+            ["SelectNextSibling"] = "次の兄弟を選択",
+            ["InvertSelection"] = "選択を反転",
+            ["SelectNodes"] = "ノードとグループを選択",
+            ["SelectLinks"] = "線を選択",
+            ["SelectUpstream"] = "上流を選択",
+            ["SelectDownstream"] = "下流を選択",
+            ["SelectConnected"] = "つながった要素を選択",
+            ["ConnectSelected"] = "選択した要素を接続",
+            ["ChangeType"] = "種類を変更"
         },
         SearchPlaceholder = "検索",
         NoMatches = "見つかりません",

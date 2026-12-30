@@ -148,6 +148,7 @@ public sealed partial class MusselDiagramView
         RegisterSelect(DiagramCommands.SelectFirstChild, "Ctrl+Shift+ArrowDown", c => KeySelectionOf(c.SelectedIds).Child);
         RegisterSelect(DiagramCommands.SelectPreviousSibling, "Ctrl+Shift+ArrowLeft", c => KeySelectionOf(c.SelectedIds).Previous);
         RegisterSelect(DiagramCommands.SelectNextSibling, "Ctrl+Shift+ArrowRight", c => KeySelectionOf(c.SelectedIds).Next);
+        RegisterSelections();
         RegisterTrees();
         commands.Edited += (_, _) => OnCommandsEdited();
         commands.Refresh();

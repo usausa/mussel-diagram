@@ -21,6 +21,17 @@ internal static class DiagramRules
         return index.FindPort(box, end.PortId) is { } port ? new ConnectionPoint(box, type, port) : null;
     }
 
+    public static List<DiagramLinkEnd> EndsOf(SchemaIndex index, DiagramBox box)
+    {
+        var ends = index.PortsOf(box).Select(x => new DiagramLinkEnd(box.Id, x.Id)).ToList();
+        if ((ends.Count == 0) || (index.FindBoxType(box) is { ConnectsAsWhole: true }))
+        {
+            ends.Add(new DiagramLinkEnd(box.Id));
+        }
+
+        return ends;
+    }
+
     public static DiagramReason? CheckConnection(
         DiagramSnapshot snapshot,
         SchemaIndex index,

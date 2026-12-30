@@ -38,28 +38,8 @@ public sealed class OverlayE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(badge).ToHaveAttributeAsync("transform", "translate(152,0)");
 
         await view.FocusAsync();
-        var first = view.Locator("g.mussel-diagram-node[data-id='agent'][data-selected]");
-        for (var attempt = 0; ; attempt++)
-        {
-            await opened.Page.Keyboard.PressAsync("F8");
-            var shown = true;
-            try
-            {
-                await Expect(first).ToHaveCountAsync(1, new() { Timeout = 2000 });
-            }
-            catch (PlaywrightException) when (attempt < 2)
-            {
-                shown = false;
-            }
-
-            if (shown)
-            {
-                break;
-            }
-
-            await Expect(view.Locator("[data-selected]")).ToHaveCountAsync(0);
-        }
-
+        await opened.Page.Keyboard.PressAsync("F8");
+        await Expect(view.Locator("g.mussel-diagram-node[data-id='agent'][data-selected]")).ToHaveCountAsync(1);
         await opened.Page.Keyboard.PressAsync("F8");
         await Expect(view.Locator("g.mussel-diagram-node[data-id='reply'][data-selected]")).ToHaveCountAsync(1);
         await opened.Page.Keyboard.PressAsync("Shift+F8");

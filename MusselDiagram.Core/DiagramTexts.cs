@@ -120,7 +120,15 @@ public sealed record DiagramTexts
             ["SelectParent"] = "Select parent",
             ["SelectFirstChild"] = "Select first child",
             ["SelectPreviousSibling"] = "Select previous sibling",
-            ["SelectNextSibling"] = "Select next sibling"
+            ["SelectNextSibling"] = "Select next sibling",
+            ["InvertSelection"] = "Invert selection",
+            ["SelectNodes"] = "Select nodes and groups",
+            ["SelectLinks"] = "Select links",
+            ["SelectUpstream"] = "Select upstream",
+            ["SelectDownstream"] = "Select downstream",
+            ["SelectConnected"] = "Select connected",
+            ["ConnectSelected"] = "Connect selected",
+            ["ChangeType"] = "Change type"
         },
         SearchPlaceholder = "Search",
         NoMatches = "No matches",

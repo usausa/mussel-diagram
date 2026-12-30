@@ -57,6 +57,9 @@ public sealed partial class MusselDiagramView
     public double QuickAddSpacing { get; set; } = DefaultQuickAddSpacing;
 
     [Parameter]
+    public bool InsertShiftEnabled { get; set; }
+
+    [Parameter]
     public EventCallback<DiagramResizingEventArgs> Resizing { get; set; }
 
     [Parameter]
@@ -545,17 +548,13 @@ public sealed partial class MusselDiagramView
             return Reason(DiagramReasonKind.Changed);
         }
 
-        if (!CanTakeSize(box, bounds))
+        if (!ScriptTables.CanResize(box, Diagram.Index) || !SizeLimits.Allows(Snapshot, Diagram.Index, box, box.Bounds, bounds))
         {
             return Reason(DiagramReasonKind.Permission);
         }
 
         return SnapshotEditor.IsInside(bounds) ? null : Reason(DiagramReasonKind.Nesting);
     }
-
-    private bool CanTakeSize(DiagramBox box, DiagramRect bounds) =>
-        ScriptTables.CanResize(box, Diagram.Index) &&
-        ((Diagram.Index.FindBoxType(box)?.MinSize is not { } minimum) || ((bounds.Width >= minimum.Width - 0.001) && (bounds.Height >= minimum.Height - 0.001)));
 
     private DiagramReason? CheckLabelMove(string linkId, string[] slots, DiagramLinkLabelPosition position, long startVersion)
     {
@@ -694,11 +693,7 @@ public sealed partial class MusselDiagramView
         }
 
         var placed = (DiagramBox)trial.Find(element.Id)!;
-        var candidates = index.PortsOf(placed).Select(x => new DiagramLinkEnd(placed.Id, x.Id)).ToList();
-        if (type.ConnectsAsWhole || (candidates.Count == 0))
-        {
-            candidates.Add(new DiagramLinkEnd(placed.Id));
-        }
+        var candidates = DiagramRules.EndsOf(index, placed);
 
         var reversed = DiagramRules.Resolve(trial, index, from)?.Port?.Definition.Direction == DiagramPortDirection.In;
         DiagramReason? first = null;

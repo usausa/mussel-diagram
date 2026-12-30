@@ -16,6 +16,24 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     }
 
     [JSInvokable]
+    public void OnViewportGlided(double zoom, double x, double y, double width, double height, double fromX, double fromY, double fromWidth, double fromHeight)
+    {
+        if (!view.IsDisposed)
+        {
+            view.OnViewportChanged(zoom, x, y, width, height, new DiagramRect(fromX, fromY, fromWidth, fromHeight));
+        }
+    }
+
+    [JSInvokable]
+    public void OnGlideEnded()
+    {
+        if (!view.IsDisposed)
+        {
+            view.OnGlideEnded();
+        }
+    }
+
+    [JSInvokable]
     public void OnGraspChanged(string[] moved, string[] held)
     {
         if (!view.IsDisposed)
@@ -115,6 +133,10 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     [JSInvokable]
     public async Task<JsonElement> CommitPlaceAsync(string type, double x, double y, double width, double height, string? parentId, string fromElement, string? fromPort, string linkType, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
         ScriptJson.ToElement(await RunAsync(selectionNumber, selection, () => view.CommitPlaceAsync(type, new DiagramRect(x, y, width, height), parentId, new DiagramLinkEnd(fromElement, fromPort), linkType, startVersion, rejectionsSeen)).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitTypeAsync(string id, string type, long startVersion, int rejectionsSeen, string[]? selection, int selectionNumber) =>
+        ScriptJson.ToElement(await RunAsync(selectionNumber, selection, () => view.CommitTypeAsync(id, type, startVersion, rejectionsSeen)).ConfigureAwait(true));
 
     private Task RunAsync(Func<Task> operation) => view.IsDisposed ? Task.CompletedTask : view.ReportAsync(StartAsync(operation));
 

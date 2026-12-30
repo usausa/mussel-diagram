@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { routeLink, fitRoute, segmentsOfRoute, moveSegment, moveBend, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, linePoints, pointAlong, previewBox, previewRadius, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
+import { routeLink, fitRoute, segmentsOfRoute, moveSegment, moveBend, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, resizeEdges, limitResize, aspectAxis, aspectResize, linePoints, pointAlong, previewBox, previewRadius, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const table = new DiagramTable(data.table);
@@ -117,5 +117,10 @@ if (data.selects) {
         }
     }
 }
-console.log(JSON.stringify({ routes: data.routes.length, selects: (data.selects?.cases ?? []).length, readings: (data.selects?.readings ?? []).length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, ends: (data.ends ?? []).length, lanes: (data.lanes ?? []).length, handmade: (data.handmade ?? []).length, edits, drawn: (data.drawn?.links ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
+const sizes = (data.sizes ?? []).map(({ box, handle, dx, dy, shift, limits }) => {
+    const edges = resizeEdges(box, handle, dx, dy);
+    const { x, y, w, h } = shift ? aspectResize(box, handle, edges, limits, aspectAxis(box, handle, edges)) : limitResize(edges, handle, limits);
+    return [x, y, w, h];
+});
+console.log(JSON.stringify({ sizes, routes: data.routes.length, selects: (data.selects?.cases ?? []).length, readings: (data.selects?.readings ?? []).length, rules: data.rules.length, numbers: data.numbers.length, searches: (data.searches ?? []).length, previews: (data.previews ?? []).length, ends: (data.ends ?? []).length, lanes: (data.lanes ?? []).length, handmade: (data.handmade ?? []).length, edits, drawn: (data.drawn?.links ?? []).length, moves: (data.moves?.cases ?? []).length, mismatches: mismatches.slice(0, 20) }));
 process.exit(mismatches.length === 0 ? 0 : 1);

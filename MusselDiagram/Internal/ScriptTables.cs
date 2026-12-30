@@ -277,11 +277,14 @@ internal static class ScriptTables
             Overlay = group?.Kind == DiagramGroupKind.Overlay,
             Content = group?.Sizing == DiagramSizing.Content,
             Arranged = group?.Arrangement is not null,
+            SelectsFirst = group is { SelectsFirst: true },
             Padding = group is null ? null : [group.Padding.Left, group.Padding.Top, group.Padding.Right, group.Padding.Bottom],
             W = type.Size.Width,
             H = type.Size.Height,
             MinW = type.MinSize?.Width,
             MinH = type.MinSize?.Height,
+            MaxW = FiniteOrNull(type.MaxSize?.Width),
+            MaxH = FiniteOrNull(type.MaxSize?.Height),
             Icon = look.Icon is { } icon ? context.FindIconId(icon) : null,
             HeaderForm = group is null
                 ? null
@@ -321,6 +324,8 @@ internal static class ScriptTables
             Ports = ports.IsEmpty ? null : [.. ports.Select(Port)]
         };
     }
+
+    private static double? FiniteOrNull(double? value) => (value is { } number) && Double.IsFinite(number) ? number : null;
 
     private static ScriptLinkType LinkType(DiagramLinkType type, RenderContext context)
     {

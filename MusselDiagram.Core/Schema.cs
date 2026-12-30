@@ -63,6 +63,8 @@ public abstract record DiagramBoxType : DiagramType
 
     public DiagramSize? MinSize { get; init; }
 
+    public DiagramSize? MaxSize { get; init; }
+
     public DiagramSizing Sizing { get; init; }
 
     public ImmutableArray<DiagramLabelSlot> Slots { get; init; } = [];
@@ -149,6 +151,8 @@ public sealed record DiagramGroupType : DiagramBoxType
     public DiagramGroupHeader? Header { get; init; }
 
     public bool FillHitTest { get; init; }
+
+    public bool SelectsFirst { get; init; }
 
     public bool Collapsible { get; init; }
 

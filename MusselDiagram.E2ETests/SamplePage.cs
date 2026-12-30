@@ -21,11 +21,16 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
         page.FrameNavigated += (_, f) => events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} navigated: {f.Url}");
     }
 
-    public Task WaitForDiagramAsync() =>
-        page.WaitForFunctionAsync(
+    public async Task WaitForDiagramAsync()
+    {
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce }).ConfigureAwait(true);
+        await page.WaitForFunctionAsync(
             "() => { const roots = document.querySelectorAll('.mussel-diagram, .mussel-diagram-palette, .mussel-diagram-drag-source'); return (roots.length > 0) && [...roots].every((root) => root.hasAttribute('data-attached')); }",
             null,
-            new() { Timeout = 30_000 });
+            new() { Timeout = 30_000 }).ConfigureAwait(true);
+    }
+
+    public Task AllowMotionAsync() => page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
 
     public async Task<(float X, float Y)> PointAsync(double x, double y)
     {

@@ -7,7 +7,7 @@ public sealed partial class DiagramMenuItems
     private static readonly string[][] SelectionGroups =
     [
         [DiagramCommands.Cut, DiagramCommands.Copy, DiagramCommands.CopyImage, DiagramCommands.Duplicate, DiagramCommands.Delete, DiagramCommands.DeleteAndReconnect],
-        [DiagramCommands.EditText],
+        [DiagramCommands.EditText, DiagramCommands.ChangeType, DiagramCommands.ConnectSelected],
         [DiagramCommands.ToggleCollapse, DiagramCommands.ExpandAll, DiagramCommands.CollapseAll],
         [DiagramCommands.Group, DiagramCommands.Ungroup, DiagramCommands.CreateOverlayGroup, DiagramCommands.AddMembers, DiagramCommands.RemoveMembers],
         [DiagramCommands.BringToFront, DiagramCommands.BringForward, DiagramCommands.SendBackward, DiagramCommands.SendToBack],
@@ -35,6 +35,16 @@ public sealed partial class DiagramMenuItems
         DiagramCommands.DistributeVertically
     ];
 
+    private static readonly string[] SelectCommands =
+    [
+        DiagramCommands.InvertSelection,
+        DiagramCommands.SelectNodes,
+        DiagramCommands.SelectLinks,
+        DiagramCommands.SelectUpstream,
+        DiagramCommands.SelectDownstream,
+        DiagramCommands.SelectConnected
+    ];
+
     [Parameter]
     [EditorRequired]
     public MusselDiagramView View { get; set; } = default!;
@@ -59,7 +69,10 @@ public sealed partial class DiagramMenuItems
             .Select(x => (IReadOnlyList<Entry>)[.. x.Select(Find).OfType<Entry>()])
             .Where(static x => x.Count > 0);
 
-    private List<Entry>? Arrange => SelectedIds.Count == 0 ? null : [.. ArrangeCommands.Select(Find).OfType<Entry>()];
+    private List<Submenu> Submenus =>
+        [.. ((Submenu[])[new("select", "選択", FindAll(SelectCommands)), new("arrange", "整列", FindAll(SelectedIds.Count == 0 ? [] : ArrangeCommands))]).Where(static x => x.Entries.Count > 0)];
+
+    private List<Entry> FindAll(string[] names) => [.. names.Select(Find).OfType<Entry>()];
 
     private Entry? Find(string name)
     {
@@ -81,4 +94,6 @@ public sealed partial class DiagramMenuItems
     }
 
     private sealed record Entry(string Command, string Label, string? Key, object? Argument);
+
+    private sealed record Submenu(string Name, string Label, List<Entry> Entries);
 }
