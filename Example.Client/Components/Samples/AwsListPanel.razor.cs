@@ -48,7 +48,7 @@ public sealed partial class AwsListPanel
 
         if (AwsInventory.Read(text) is not { Count: > 0 } list)
         {
-            message = "一覧を読めませんでした。資源を並べた JSON の配列にしてください。長い一覧はファイルから読めます。";
+            message = "一覧を読めませんでした。リソースの JSON 配列にしてください。長い一覧はファイルから読めます。";
             return;
         }
 
