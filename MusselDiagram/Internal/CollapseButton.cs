@@ -8,15 +8,16 @@ internal readonly record struct CollapseButton(DiagramSide? Side, DiagramPoint C
 
     public const double HeaderSpace = (LabelLayout.Padding * 2) + (Radius * 2);
 
-    public static CollapseButton? Of(DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, DiagramBox box)
+    public static CollapseButton? Of(DiagramSnapshot snapshot, TreeIndex trees, DiagramBox box)
     {
+        var index = trees.Schema;
         var (width, height) = (box.Bounds.Width, box.Bounds.Height);
         if (index.CollapsibleTypeOf(box) is { } type)
         {
             return At(null, new DiagramPoint(width - LabelLayout.Padding - Radius, SchemaIndex.BandHeight(type, height) / 2));
         }
 
-        if (!trees.HasChildren(box.Id) || (SideOf(snapshot, index, trees, box) is not { } side))
+        if (!trees.HasChildren(box.Id) || trees.ChildrenOf(box.Id).All(trees.IsLeftOut) || (SideOf(snapshot, index, trees, box) is not { } side))
         {
             return null;
         }

@@ -77,6 +77,16 @@ internal sealed class DiagramScriptBridge(MusselDiagramView view)
     public Task OnBadgeClickedAsync(string id, int index) => RunAsync(() => view.OnBadgeClickedAsync(id, index));
 
     [JSInvokable]
+    public Task OnElementButtonClickedAsync(string id, string name) => RunAsync(() => view.OnElementButtonClickedAsync(id, name));
+
+    [JSInvokable]
+    public Task OnPickedAsync(string? id, int number) => RunAsync(() =>
+    {
+        view.OnPicked(id, number);
+        return Task.CompletedTask;
+    });
+
+    [JSInvokable]
     public Task OnToolChangedAsync(bool placing, string? placingType, string? placingItem, int number) => RunAsync(() => view.OnToolChangedAsync(placing, placingType, placingItem, number));
 
     [JSInvokable]

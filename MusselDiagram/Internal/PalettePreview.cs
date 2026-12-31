@@ -42,6 +42,7 @@ internal sealed class PalettePreview : ComponentBase
             builder.AddComponentParameter(2, nameof(DiagramLinkView.Link), link);
             builder.AddComponentParameter(3, nameof(DiagramLinkView.Context), View.RenderContext);
             builder.AddComponentParameter(4, nameof(DiagramLinkView.JumpPath), View.Diagram.JumpPathOf(Snapshot, link));
+            builder.AddComponentParameter(10, nameof(DiagramLinkView.Kind), trees.Schema.KindOf(Snapshot, link));
             builder.CloseComponent();
         }
 
@@ -65,7 +66,7 @@ internal sealed class PalettePreview : ComponentBase
         builder.AddComponentParameter(6, nameof(DiagramBoxView.Box), box);
         builder.AddComponentParameter(7, nameof(DiagramBoxView.Context), View.RenderContext);
         builder.AddComponentParameter(8, nameof(DiagramBoxView.Templates), View.Templates);
-        builder.AddComponentParameter(9, nameof(DiagramBoxView.Collapse), CollapseButton.Of(Snapshot, View.Diagram.Index, trees, box));
+        builder.AddComponentParameter(9, nameof(DiagramBoxView.Collapse), CollapseButton.Of(Snapshot, trees, box));
         builder.CloseComponent();
     }
 }

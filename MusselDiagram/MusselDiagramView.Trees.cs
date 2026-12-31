@@ -4,7 +4,7 @@ using MusselDiagram.Internal;
 
 public sealed partial class MusselDiagramView
 {
-    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, List<string> Expand, List<string> Collapse) folding;
+    private (DiagramSnapshot Snapshot, TreeIndex Trees, IReadOnlyList<string> Selection, List<string> Expand, List<string> Collapse) folding;
 
     internal Task ToggleCollapseAsync(string id, long version) =>
         (version >= stamps.Floor) && Editable && (Snapshot.Find(id) is DiagramBox box) && !IsHidden(id) && CanCollapse(box)
@@ -65,21 +65,21 @@ public sealed partial class MusselDiagramView
         return SetCollapsedAsync([.. boxes.Select(static x => x.Id)], !boxes.All(static x => x.Collapsed));
     }
 
-    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, List<string> Expand, List<string> Collapse) FoldingOf(IReadOnlyList<string> selection)
+    private (DiagramSnapshot Snapshot, TreeIndex Trees, IReadOnlyList<string> Selection, List<string> Expand, List<string> Collapse) FoldingOf(IReadOnlyList<string> selection)
     {
-        if (ReferenceEquals(folding.Snapshot, Snapshot) && ReferenceEquals(folding.Index, Diagram.Index) && ReferenceEquals(folding.Selection, selection))
+        if (ReferenceEquals(folding.Snapshot, Snapshot) && ReferenceEquals(folding.Trees, Trees) && ReferenceEquals(folding.Selection, selection))
         {
             return folding;
         }
 
         var snapshot = Snapshot;
         var index = Diagram.Index;
-        var trees = snapshot.TreesOf(index);
+        var trees = Trees;
         IEnumerable<string> all;
         IEnumerable<string> below;
         if (selection.Count == 0)
         {
-            DiagramBox[] boxes = [.. snapshot.Nodes, .. snapshot.Groups];
+            DiagramBox[] boxes = [.. snapshot.Nodes.Concat<DiagramBox>(snapshot.Groups).Where(x => !trees.IsLeftOut(x.Id))];
             all = boxes.Select(static x => x.Id);
             below = boxes.Where(x => trees.HasChildren(x.Id) && (trees.ParentOf(x.Id) is null)).SelectMany(x => trees.DescendantsOf(x.Id))
                 .Concat(boxes.Where(x => index.CollapsibleTypeOf(x) is not null).Select(static x => x.Id));
@@ -90,7 +90,7 @@ public sealed partial class MusselDiagramView
             all = selection.Concat(below);
         }
 
-        folding = (snapshot, index, selection, Foldable(all, true), Foldable(below, false));
+        folding = (snapshot, trees, selection, Foldable(all, true), Foldable(below, false));
         return folding;
 
         List<string> Foldable(IEnumerable<string> ids, bool collapsed) =>
@@ -128,7 +128,7 @@ public sealed partial class MusselDiagramView
                     return;
                 }
 
-                Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+                Write(editor =>
                 {
                     foreach (var box in changed)
                     {

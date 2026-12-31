@@ -132,7 +132,7 @@ public sealed class LinkEndTests
 
         var link = (DiagramLink)diagram.Find("ab")!;
         var (start, end) = LinkEnds.Anchors(End(diagram, "a"), End(diagram, "b"), DiagramLineForm.Orthogonal, 10);
-        var obstacles = diagram.Snapshot.ObstaclesFor(diagram.Index);
+        var obstacles = diagram.Snapshot.ObstaclesFor(diagram.Index).In(null);
         Assert.True(LinkRouting.Avoids(route, start, end, null, obstacles, "a", "b"));
         Assert.False(LinkRouting.Avoids([link.Route[0], link.Route[^1]], start, end, null, obstacles, "a", "b"));
     }

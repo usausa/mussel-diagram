@@ -13,6 +13,8 @@ internal sealed class DiagramBadgesView : ComponentBase
 
     private RenderContext? renderedContext;
 
+    private bool renderedHighlighted;
+
     [Parameter]
     [EditorRequired]
     public DiagramElement Element { get; set; } = default!;
@@ -25,14 +27,18 @@ internal sealed class DiagramBadgesView : ComponentBase
     [EditorRequired]
     public RenderContext Context { get; set; } = default!;
 
+    [Parameter]
+    public bool Highlighted { get; set; }
+
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Badges, renderedBadges) || !ReferenceEquals(Element, renderedElement) || !ReferenceEquals(Context, renderedContext);
+        !ReferenceEquals(Badges, renderedBadges) || !ReferenceEquals(Element, renderedElement) || !ReferenceEquals(Context, renderedContext) || (Highlighted != renderedHighlighted);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedBadges = Badges;
         renderedElement = Element;
         renderedContext = Context;
+        renderedHighlighted = Highlighted;
 
         builder.OpenElement(0, "g");
         builder.AddAttribute(1, "class", "mussel-diagram-badge-set");
@@ -50,6 +56,11 @@ internal sealed class DiagramBadgesView : ComponentBase
             var (middle, _) = LinkLabelLayout.PointAlong(LinkLabelLayout.Polyline(link.Route, form), DiagramLinkLabelPlacement.Middle, 0);
             builder.AddAttribute(3, "transform", Svg.Translate(middle.X, middle.Y));
             builder.AddAttribute(6, "data-link", string.Empty);
+        }
+
+        if (Highlighted)
+        {
+            builder.AddAttribute(7, "data-highlighted", string.Empty);
         }
 
         var items = Badges.Items;

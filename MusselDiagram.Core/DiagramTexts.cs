@@ -88,6 +88,8 @@ public sealed record DiagramTexts
             ["ToggleCollapse"] = "Collapse or expand",
             ["ExpandAll"] = "Expand all",
             ["CollapseAll"] = "Collapse all",
+            ["EnterGroup"] = "Enter group",
+            ["ExitGroup"] = "Exit group",
             ["ZoomIn"] = "Zoom in",
             ["ZoomOut"] = "Zoom out",
             ["ResetZoom"] = "Zoom to 100%",

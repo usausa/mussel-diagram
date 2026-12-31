@@ -1,7 +1,7 @@
 <div @ref="Root" @attributes="AdditionalAttributes" class="@RootClass" tabindex="-1" data-version="@Snapshot.Version">
     <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
     <div class="mussel-diagram-stage">
-        <svg class="mussel-diagram-canvas">
+        <svg class="mussel-diagram-canvas" data-highlighting="@(Highlighted is null ? null : string.Empty)" data-picking="@(pick is null ? null : string.Empty)">
             @Defs
             <g class="mussel-diagram-viewport">
                 <g class="mussel-diagram-grid"></g>

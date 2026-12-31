@@ -138,7 +138,7 @@ public sealed class TreeLinkViewTests : BunitContext
     {
         var diagram = CreateDiagram();
 
-        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Index));
+        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index)));
 
         var marks = table.GetProperty("links").EnumerateArray().ToDictionary(
             static x => x.GetProperty("id").GetString()!,

@@ -16,7 +16,7 @@ public sealed class DiagramSnapshot
         ImmutableArray<DiagramGroup> groups,
         ImmutableArray<DiagramLink> links,
         ImmutableArray<DiagramSharedItem> sharedItems,
-        ObstacleIndex? obstacles = null,
+        ObstacleSet? obstacles = null,
         TreeIndex? trees = null,
         LinkLanes? lanes = null,
         int manualLinks = 0,
@@ -57,7 +57,7 @@ public sealed class DiagramSnapshot
 
     internal int ManualLinks { get; }
 
-    internal ObstacleIndex? CachedObstacles { get; private set; }
+    internal ObstacleSet? CachedObstacles { get; private set; }
 
     internal TreeIndex? CachedTrees { get; private set; }
 
@@ -196,15 +196,14 @@ public sealed class DiagramSnapshot
         return CachedTrees;
     }
 
-    internal ObstacleIndex ObstaclesFor(SchemaIndex index)
+    internal ObstacleSet ObstaclesFor(SchemaIndex index)
     {
         if ((CachedObstacles is { } cached) && ReferenceEquals(cached.Schema, index))
         {
             return cached;
         }
 
-        var hidden = TreesOf(index).Hidden;
-        CachedObstacles = new ObstacleIndex(hidden.Count == 0 ? Nodes : [.. Nodes.Where(x => !hidden.Contains(x.Id))], index);
+        CachedObstacles = new ObstacleSet(Nodes, TreesOf(index));
         return CachedObstacles;
     }
 
@@ -215,7 +214,7 @@ public sealed class DiagramSnapshot
             return cached;
         }
 
-        CachedLanes = LinkLanes.Create(Links.AsSpan(), new LinkScene(index, TreesOf(index), Find, () => ObstaclesFor(index)));
+        CachedLanes = LinkLanes.Create(Links.AsSpan(), new LinkScene(index, TreesOf(index), Find, fold => ObstaclesFor(index).In(fold)));
         return CachedLanes;
     }
 

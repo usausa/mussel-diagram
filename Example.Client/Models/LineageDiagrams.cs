@@ -66,8 +66,6 @@ public static class LineageDiagrams
 
     private static readonly DiagramThickness DatabasePadding = new(20, 40, 20, 20);
 
-    private static readonly DiagramOverlay Faded = new() { Style = new DiagramRenderOverride { Opacity = 0.25 } };
-
     private static readonly DiagramBadge CycleMark = new() { Kind = CycleBadge, Text = "循環", Tone = DiagramBadgeTone.Warning, Tooltip = "テーブル単位で循環しています" };
 
     private static readonly DiagramBadge SameMark = new() { Text = "無変換" };
@@ -221,6 +219,18 @@ public static class LineageDiagrams
         _ => "グラフ"
     };
 
+    public static HashSet<string> Related(DiagramSnapshot snapshot, LineageTrace trace)
+    {
+        var ids = trace.Upstream.Concat(trace.Downstream).Append(trace.Focus).Select(static x => x.ElementId).ToHashSet(StringComparer.Ordinal);
+        ids.UnionWith(snapshot.Groups.Where(x => snapshot.GetChildren(x.Id).Any(child => ids.Contains(child.Id))).Select(static x => x.Id).ToArray());
+        ids.UnionWith(trace.UpLinks);
+        ids.UnionWith(trace.DownLinks);
+        return ids;
+    }
+
+    public static HashSet<string> Unrelated(DiagramSnapshot snapshot, HashSet<string> related) =>
+        [.. snapshot.Groups.Concat<DiagramElement>(snapshot.Nodes).Concat(snapshot.Links).Select(static x => x.Id).Where(x => !related.Contains(x))];
+
     public static Dictionary<string, DiagramOverlay> Overlays(DiagramSnapshot snapshot, LineageTrace? trace)
     {
         var result = new Dictionary<string, DiagramOverlay>(StringComparer.Ordinal);
@@ -230,20 +240,18 @@ public static class LineageDiagrams
             var downstream = trace.Downstream.ToLookup(static x => x.ElementId, StringComparer.Ordinal);
             foreach (var node in snapshot.Nodes)
             {
-                result[node.Id] = NodeOverlay(node, trace, [.. upstream[node.Id]], [.. downstream[node.Id]]);
-            }
-
-            foreach (var group in snapshot.Groups)
-            {
-                if (snapshot.GetChildren(group.Id).All(x => result.TryGetValue(x.Id, out var child) && ReferenceEquals(child, Faded)))
+                if (NodeOverlay(node, trace, [.. upstream[node.Id]], [.. downstream[node.Id]]) is { } overlay)
                 {
-                    result[group.Id] = Faded;
+                    result[node.Id] = overlay;
                 }
             }
 
             foreach (var link in snapshot.Links)
             {
-                result[link.Id] = LinkOverlay(link, trace);
+                if (LinkOverlay(link, trace) is { } overlay)
+                {
+                    result[link.Id] = overlay;
+                }
             }
         }
 
@@ -470,12 +478,12 @@ public static class LineageDiagrams
 
     private static bool IsJob(DiagramSnapshot snapshot, string id) => snapshot.Find(id) is DiagramNode { Type: JobType };
 
-    private static DiagramOverlay NodeOverlay(DiagramNode node, LineageTrace trace, List<LineagePoint> upstream, List<LineagePoint> downstream)
+    private static DiagramOverlay? NodeOverlay(DiagramNode node, LineageTrace trace, List<LineagePoint> upstream, List<LineagePoint> downstream)
     {
         var selected = String.Equals(node.Id, trace.Focus.ElementId, StringComparison.Ordinal);
         if (!selected && (upstream.Count == 0) && (downstream.Count == 0))
         {
-            return Faded;
+            return null;
         }
 
         var states = ImmutableArray.CreateBuilder<string>();
@@ -499,13 +507,13 @@ public static class LineageDiagrams
         return new DiagramOverlay { States = states.ToImmutable() };
     }
 
-    private static DiagramOverlay LinkOverlay(DiagramLink link, LineageTrace trace)
+    private static DiagramOverlay? LinkOverlay(DiagramLink link, LineageTrace trace)
     {
         var up = trace.UpLinks.Contains(link.Id);
         var down = trace.DownLinks.Contains(link.Id);
         if (!up && !down)
         {
-            return Faded;
+            return null;
         }
 
         var overlay = new DiagramOverlay { States = [$"lineage-{RelationOf(up, down)}"] };

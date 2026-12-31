@@ -60,7 +60,7 @@ public sealed partial class MusselDiagramView
         var markers = RenderContext.Markers.Count;
         foreach (var link in snapshot.Links)
         {
-            RenderContext.ResolveMarkers(link);
+            RenderContext.ResolveMarkers(link, index.KindOf(snapshot, link));
         }
 
         if (RenderContext.Markers.Count != markers)

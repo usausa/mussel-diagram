@@ -4,8 +4,10 @@
 
 <div class="diagram-page diagram-with-palette">
     <div class="diagram-area">
-        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" ReadOnly="true" />
-        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" ReadOnly="true" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Overlays="overlays" BadgeKinds="LineageDiagrams.BadgeKinds" ElementClicked="OnElementClicked" SelectionChanged="OnSelectionChanged" class="example-lineage">
+        <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" Zoom="zoom" ReadOnly="true">
+            <MudIconButton Icon="@Icons.Material.Filled.FilterAlt" Size="Size.Small" Color="@(relatedOnly ? Color.Primary : Color.Default)" aria-label="関連のみ表示" aria-pressed="@(relatedOnly ? "true" : "false")" title="関連のみ表示" data-action="related-only" OnClick="ToggleRelatedOnly" />
+        </ViewToolbar>
+        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" ReadOnly="true" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" BackgroundDragMode="@dragMode" Tool="@tool" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Overlays="overlays" HighlightedIds="related" HiddenIds="hidden" BadgeKinds="LineageDiagrams.BadgeKinds" ElementClicked="OnElementClicked" SelectionChanged="OnSelectionChanged" class="example-lineage">
             <LineageTemplates />
             <SelectionButtons />
         </MusselDiagramView>

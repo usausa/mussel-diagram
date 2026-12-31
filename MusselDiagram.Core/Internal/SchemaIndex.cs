@@ -25,6 +25,8 @@ internal sealed class SchemaIndex
 
     private readonly Dictionary<string, DiagramLook> presets = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, (LinkKind Matched, LinkKind Mismatched)> portKinds = new(StringComparer.Ordinal);
+
     private readonly Dictionary<DiagramLook, ResolvedLook> looks = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<DiagramBoxType, ImmutableArray<PortPlacement>> typePorts = new(ReferenceEqualityComparer.Instance);
@@ -39,6 +41,11 @@ internal sealed class SchemaIndex
         foreach (var preset in schema.Presets)
         {
             presets.TryAdd(preset.Name, preset.Look);
+        }
+
+        foreach (var kind in schema.PortKinds)
+        {
+            portKinds.TryAdd(kind.Name, (new LinkKind(kind, false), new LinkKind(kind, true)));
         }
 
         foreach (var set in schema.IconSets)
@@ -214,6 +221,28 @@ internal sealed class SchemaIndex
     }
 
     public ImmutableArray<LabelExtent> LabelsOf(DiagramBox box) => FindBoxType(box) is { } type ? OutsideLabels.Of(box, type) : [];
+
+    public DiagramPortKind? PortKindOf(PortPlacement port) => (port.Definition.Kind is { } name) && portKinds.TryGetValue(name, out var kinds) ? kinds.Matched.Kind : null;
+
+    public LinkKind? KindOf(DiagramSnapshot snapshot, DiagramLink link)
+    {
+        if (portKinds.Count == 0)
+        {
+            return null;
+        }
+
+        var source = KindAt(link.Source);
+        var target = KindAt(link.Target);
+        var mismatched = (source is not null) && (target is not null) && !String.Equals(source, target, StringComparison.Ordinal);
+        if (((source is null) || !portKinds.TryGetValue(source, out var kinds)) && ((target is null) || !portKinds.TryGetValue(target, out kinds)))
+        {
+            return mismatched ? LinkKind.Unknown : null;
+        }
+
+        return mismatched ? kinds.Mismatched : kinds.Matched;
+
+        string? KindAt(DiagramLinkEnd end) => (end.PortId is not null) && (snapshot.Find(end.ElementId) is DiagramBox box) ? FindPort(box, end.PortId)?.Definition.Kind : null;
+    }
 
     public LinkEndBox EndOf(DiagramBox box, string? portId) => new(ShownBounds(box), ShapeOf(box), RadiusOf(box), OutlineOf(box), FindPort(box, portId), LabelsOf(box));
 

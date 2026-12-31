@@ -11,15 +11,26 @@
         <ViewToolbar View="view" @bind-Tool="tool" @bind-Mode="dragMode" @bind-SnapToElements="snapToElements" @bind-ToolLocked="toolLocked" Zoom="zoom">
             <MudIconButton Icon="@Icons.Material.Filled.BookmarkAdd" Size="Size.Small" Disabled="@(!CanRegister)" aria-label="パレットに登録" title="パレットに登録" data-action="register-item" OnClick="Register" />
         </ViewToolbar>
+        @if (Path is { Count: > 0 } path)
+        {
+            <nav class="diagram-path" aria-label="グループの階層">
+                <button type="button" data-root="" @onclick="() => root = null">全体</button>
+                @foreach (var group in path)
+                {
+                    <span>/</span>
+                    <button type="button" data-root="@group.Id" @onclick="() => root = group.Id">@group.Label</button>
+                }
+            </nav>
+        }
         @if (message is not null)
         {
             <MudAlert Severity="Severity.Warning" Dense="true" ShowCloseIcon="true" CloseIconClicked="@(() => message = null)" Class="mb-1">@message</MudAlert>
         }
-        <MusselDiagramView @ref="view" Diagram="diagram" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" GridMajorInterval="5" GridMajorLineWidth="2" BackgroundDragMode="@dragMode" @bind-Tool="tool" ToolLocked="@toolLocked" ExternalDataReceived="ReceiveAsync" SnapToElements="@snapToElements" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Moving="OnMoving" SelectionChanged="OnSelectionChanged" CommitMode="@(Wait ? DiagramCommitMode.Wait : DiagramCommitMode.Optimistic)">
+        <MusselDiagramView @ref="view" Diagram="diagram" @bind-RootId="root" Clipboard="Clipboard" GridVisible="@Grid.IsVisible()" GridStyle="DiagramGridStyle.Lines" GridMajorInterval="5" GridMajorLineWidth="2" BackgroundDragMode="@dragMode" @bind-Tool="tool" ToolLocked="@toolLocked" ExternalDataReceived="ReceiveAsync" SnapToElements="@snapToElements" ViewportChanged="OnViewportChanged" ContextMenuRequested="OnContextMenu" Moving="OnMoving" SelectionChanged="OnSelectionChanged" CommitMode="@(Wait ? DiagramCommitMode.Wait : DiagramCommitMode.Optimistic)">
             <CardTemplate />
             <SelectionButtons />
         </MusselDiagramView>
-        <DiagramMenu @ref="menu" View="view" />
+        <DiagramMenu @ref="menu" View="view" Leading="RootCommands" />
     </div>
     <LookPanel Diagram="diagram" Selection="selection" />
 </div>

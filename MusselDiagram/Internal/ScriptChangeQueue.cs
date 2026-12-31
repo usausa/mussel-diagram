@@ -12,7 +12,7 @@ internal sealed class ScriptChangeQueue
 
     public bool IsEmpty => (order.Count == 0) && (measured.Count == 0) && (removed.Count == 0);
 
-    public void Add(DiagramChangedEventArgs change, SchemaIndex index)
+    public void Add(DiagramChangedEventArgs change, TreeIndex before, TreeIndex after)
     {
         foreach (var id in change.Deleted)
         {
@@ -46,7 +46,7 @@ internal sealed class ScriptChangeQueue
             }
         }
 
-        foreach (var id in change.After.LanesOf(index).ChangedFrom(change.Before.LanesOf(index)))
+        foreach (var id in change.After.LanesOf(after.Schema).ChangedFrom(change.Before.LanesOf(after.Schema)).Concat(after.ReframedFrom(before)))
         {
             if (change.After.Contains(id) && listed.Add(id))
             {
@@ -63,9 +63,9 @@ internal sealed class ScriptChangeQueue
         removed.Clear();
     }
 
-    public ScriptChanges Take(long version, DiagramSnapshot snapshot, SchemaIndex index, DiagramTemplateSet? templates)
+    public ScriptChanges Take(long version, DiagramSnapshot snapshot, TreeIndex trees, DiagramTemplateSet? templates, DiagramGroup? root = null)
     {
-        var changes = ScriptTables.Changes(version, snapshot, order, measured.Where(x => !listed.Contains(x)), removed, index, templates);
+        var changes = ScriptTables.Changes(version, snapshot, order, measured.Where(x => !listed.Contains(x)), removed, trees, templates, root);
         Clear();
         return changes;
     }

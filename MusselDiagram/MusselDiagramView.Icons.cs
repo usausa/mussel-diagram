@@ -33,6 +33,10 @@ public sealed partial class MusselDiagramView
             iconSnapshot = null;
             Symbols.Use(RenderContext);
             WantBadgeIcons();
+            foreach (var button in RenderContext.Index.Schema.NodeTypes.SelectMany(static x => x.Buttons))
+            {
+                Symbols.Want(RenderContext.Index.IconNameOf(button.Icon));
+            }
         }
 
         var snapshot = change?.After ?? Snapshot;

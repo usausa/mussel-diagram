@@ -51,7 +51,7 @@ internal static class EmbeddedDiagram
     public static DiagramSnapshot Subset(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> ids)
     {
         var chosen = ids.ToHashSet(StringComparer.Ordinal);
-        ImmutableArray<DiagramGroup> groups = [.. snapshot.Groups.Where(x => chosen.Contains(x.Id) && ((x.Kind == DiagramGroupKind.Tree) || x.MemberIds.All(chosen.Contains))).Select(x => Detach(x, chosen))];
+        ImmutableArray<DiagramGroup> groups = [.. snapshot.Groups.Where(x => chosen.Contains(x.Id) && ((x.Kind == DiagramGroupKind.Tree) || x.MemberIds.Any(chosen.Contains))).Select(x => Detach(x, chosen))];
         ImmutableArray<DiagramNode> nodes = [.. snapshot.Nodes.Where(x => chosen.Contains(x.Id)).Select(x => Detach(x, chosen))];
         ImmutableArray<DiagramLink> links = [.. snapshot.Links.Where(x => chosen.Contains(x.Id) && chosen.Contains(x.Source.ElementId) && chosen.Contains(x.Target.ElementId))];
         var referenced = groups.Concat<DiagramElement>(nodes).Concat(links).SelectMany(x => DiagramRules.References(x, index)).ToHashSet(StringComparer.Ordinal);
@@ -133,7 +133,7 @@ internal static class EmbeddedDiagram
     }
 
     private static DiagramGroup Detach(DiagramGroup group, HashSet<string> chosen) =>
-        IsOutside(group.ParentId, chosen) ? group with { ParentId = null } : group;
+        group with { ParentId = IsOutside(group.ParentId, chosen) ? null : group.ParentId, MemberIds = group.MemberIds.RemoveAll(x => !chosen.Contains(x)) };
 
     private static DiagramNode Detach(DiagramNode node, HashSet<string> chosen) =>
         IsOutside(node.ParentId, chosen) ? node with { ParentId = null, Attachment = null } : node;

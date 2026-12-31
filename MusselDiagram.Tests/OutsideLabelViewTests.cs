@@ -79,14 +79,14 @@ public sealed class OutsideLabelViewTests : BunitContext
         diagram.Replace(Box(diagram, "t") with { Texts = Box(diagram, "t").Texts.SetItem("note", "note") });
         string[] named = ["a", "b", "hidden", "after", "before", "deleted"];
         var queue = new ScriptChangeQueue();
-        diagram.Changed += (_, e) => queue.Add(e, diagram.Index);
+        diagram.Changed += (_, e) => queue.Add(e, e.Before.TreesOf(diagram.Index), e.After.TreesOf(diagram.Index));
 
         diagram.Move(["before"], new DiagramPoint(10, 0));
         diagram.Fit([.. named.Select(static x => Measured(x, "label")), Measured("t", "note"), Measured("t", null)]);
         diagram.Move(["after"], new DiagramPoint(10, 0));
         diagram.Replace(Box(diagram, "b") with { Label = "other" });
         diagram.Delete(["deleted"]);
-        var changes = queue.Take(1, diagram.Snapshot, diagram.Index, null);
+        var changes = queue.Take(1, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index), null);
 
         Assert.Equal(["before", "t", "after", "b"], changes.Boxes.Select(static x => x.Id));
         Assert.Equal(["a"], changes.Labels.Select(static x => x.Id));
@@ -205,7 +205,7 @@ public sealed class OutsideLabelViewTests : BunitContext
     private static DiagramNode Node(string id, string type, double x, double y) => new() { Id = id, Type = type, Bounds = new DiagramRect(x, y, 48, 48), Label = id };
 
     private static System.Text.Json.JsonElement BoxInScript(Diagram diagram, string id) =>
-        ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Index)).GetProperty("boxes").EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);
+        ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index))).GetProperty("boxes").EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);
 
     private static AngleSharp.Dom.IElement Label(IRenderedComponent<MusselDiagramView> cut, string id, string slot) =>
         cut.Find($"g.mussel-diagram-node[data-id='{id}'] text.mussel-diagram-label[data-slot='{slot}']");

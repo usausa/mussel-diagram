@@ -54,7 +54,7 @@ public sealed class ParallelLinkViewTests
         diagram.Connect(Link("loop", "c", "c"));
         diagram.Connect(Link("alone", "a", "c"));
         var queue = new ScriptChangeQueue();
-        diagram.Changed += (_, e) => queue.Add(e, diagram.Index);
+        diagram.Changed += (_, e) => queue.Add(e, e.Before.TreesOf(diagram.Index), e.After.TreesOf(diagram.Index));
 
         diagram.Connect(Link("2", "a", "b"));
         Assert.Equal([("2", true), ("1", true)], Sent());
@@ -68,7 +68,7 @@ public sealed class ParallelLinkViewTests
         diagram.Add(new DiagramNode { Id = "d", Type = "server", Bounds = new DiagramRect(110, 240, 100, 50) });
         Assert.Equal([("loop", false)], Sent());
 
-        IEnumerable<(string Id, bool HasLane)> Sent() => queue.Take(1, diagram.Snapshot, diagram.Index, null).Links.Select(static x => (x.Id, x.Lane is not null));
+        IEnumerable<(string Id, bool HasLane)> Sent() => queue.Take(1, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index), null).Links.Select(static x => (x.Id, x.Lane is not null));
     }
 
     private static Diagram CreateDiagram()
@@ -84,5 +84,5 @@ public sealed class ParallelLinkViewTests
         new() { Id = id, Type = "arrow", Source = new DiagramLinkEnd(source), Target = new DiagramLinkEnd(target) };
 
     private static JsonElement InScript(Diagram diagram, string id) =>
-        ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Index)).GetProperty("links").EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);
+        ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index))).GetProperty("links").EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);
 }

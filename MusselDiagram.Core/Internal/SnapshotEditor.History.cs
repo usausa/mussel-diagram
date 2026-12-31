@@ -65,7 +65,7 @@ internal sealed partial class SnapshotEditor
         {
             if (element is DiagramNode node)
             {
-                dirty.Add(node.Bounds);
+                dirty.Add((node.Id, node.Bounds));
             }
         }
     }

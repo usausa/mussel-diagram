@@ -128,7 +128,7 @@ public sealed class ViewConformanceTests : BunitContext
         diagram.Add(new DiagramNode { Id = "e", Type = "event", Bounds = new DiagramRect(0, 0, 40, 40) });
 
         var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
-        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Index));
+        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index)));
         var ports = table.GetProperty("boxes")[0].GetProperty("ports").EnumerateArray().ToDictionary(static x => x.GetProperty("id").GetString()!);
         (bool Hidden, bool Hover) Marks(string id)
         {
@@ -488,7 +488,7 @@ public sealed class ViewConformanceTests : BunitContext
         diagram.Add(new DiagramGroup { Id = "folded", Type = "frame", Bounds = new DiagramRect(500, 0, 200, 200), Collapsed = true });
 
         var types = ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(diagram.Index, "edges", true), MusselDiagramOptions.Default)).GetProperty("types");
-        var boxes = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Index)).GetProperty("boxes");
+        var boxes = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index))).GetProperty("boxes");
 
         Assert.Equal([("plain", null), ("triangle", "[0.5,0,1,1,1,1,0,1,0,1,0.5,0]"), ("empty", null), ("frame", "[0,0,1,0,1,0,1,1,1,1,0,0]")], Values(types, "name", "edges"));
         Assert.Equal([("plain", null), ("triangle", "\"path\""), ("empty", "\"path\""), ("frame", "\"path\"")], Values(types, "name", "outline"));

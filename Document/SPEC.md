@@ -122,10 +122,10 @@ A diagram (`Diagram`) holds a schema (Types and rules) and the current snapshot.
 ### Collapsing
 
 - A node or a group with tree links going out can be collapsed (`Collapsed`), and so can a tree group of a `Collapsible` type (not by default). It is saved and undone like any other change
-- A collapsed element hides what its tree links reach, the descendants of the tree groups among them, and the links with a hidden end. Hidden elements are not drawn, hit or selected (collapsing takes them out of the selection), and keys, export, fitting the view, routes and arranging leave them out
+- A collapsed element hides what its tree links reach, the descendants of the tree groups among them, and the links with a hidden end. Hidden elements are not drawn, hit or selected (collapsing takes them out of the selection), and keys, export, fitting the view and arranging leave them out. The routes of the links in view do not avoid them either, and the links inside a collapsed group avoid only what is in it
 - A collapsed group of a `Collapsible` type also hides its descendants, the elements on its frame included, and takes the form of its header band: the top left and the width stay, and the height is the top padding of the type (at least 24 px, at most the height of the group). The band stands for the group in drawing, hit testing, snapping, fitting, arranging and export, and a parent sized to its contents shrinks to it. `Bounds` keeps the open size
 - A link between a descendant of a collapsed group and an element outside it is drawn to the band, the outermost one when collapsed groups are nested. A link with both ends at the same band is hidden. The ends in the model do not change, and expanding routes the link to them again in the same change, along its former route when it still fits (Link routes)
-- Moving a collapsed element moves what it hides too. Adding a child to a collapsed element, by a tree link or into a group, or dropping one on an element with tree links, expands it in the same change (only that element, not the collapsed groups around it). Nothing can be dropped into a collapsed group
+- Moving a collapsed element moves what it hides too. Adding a child to a collapsed element, by a tree link or into a group, or dropping one on an element with tree links, expands it in the same change (only that element, not the collapsed groups around it). Nothing can be dropped into a collapsed group. Changes made in a view that shows only that group do not expand it (Entering a group)
 - A collapsed group stays collapsed when it is loaded or pasted with its contents, and when undo brings its contents back
 
 ### Groups
@@ -234,7 +234,7 @@ There is no analysis such as shortest paths or centrality.
 ### Use without a view
 
 - Without a view, a diagram can be created, changed, queried, checked, routed, and saved to and loaded from JSON
-- Selection, hover, and the position and zoom of the view are not in the diagram. The view holds them
+- Selection, hover, the position and zoom of the view, the elements it hides or dims, and the group it has entered are not in the diagram. The view holds them
 - One diagram can be passed to several views. There is one undo history per diagram and one selection per view
 
 ## 🧾 Types and rules
@@ -257,6 +257,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 | Start | Start mark (Counts and permissions) | Nodes, groups |
 | Permissions | Select, move, resize, delete, connect, edit text, and for nodes and groups the axis a move goes along (`MoveAxis`, Selection and moving) | Nodes, groups, links |
 | Tooltip | A function that returns text from the data (Selection and moving) | Nodes, groups, links |
+| Nodes only | The buttons beside them (`Buttons`. Element buttons in Selection and moving) | Nodes |
 | Groups only | Kind (tree or overlay), sizing (manual or to the contents), padding, header form (AWS architecture diagrams), allowed child or member types, whether a tree group can be collapsed (`Collapsible`, Model) | Groups |
 | Links only | Line form, corner radius, stub length, end markers, a replacement router (Link routes), whether self, duplicate, cross-parent and cyclic links are allowed (Connection rules), and whether its links are tree links (Model) | Links |
 
@@ -299,6 +300,7 @@ A schema (`DiagramSchema`) is an immutable record of the node, group, link and s
 - A type without ports makes the whole element one connection point, in both directions and without a kind. A type with ports declares whether the whole element connects too
 - A type that derives its ports from the data (an output per branch) registers a function that returns the ports from the data. The diagram computes them per snapshot
 - When the relative position or the size of its two elements changes, a link at a port with a `SwitchGroup` changes, in the same change, to the port of that name nearest to the other end, or to the nearest pair when both ends have one. Equal distances change nothing. A pair that the connection rules or the permissions (a lock of the link too) refuse is passed over for the next nearest. Changes through the methods of the app switch ports too. Hand-made routes, links from an element to itself, links whose ends the same change sets, `Merge`, undo and redo, and loading do not
+- `PortKinds` of the schema gives each kind a name, a color (`Stroke`) and a width for its links (`StrokeWidth`). The frames of the ports, the links on them (also while they are drawn) and their end markers take that look. A link takes the kind of its source port, or of its target port when that kind is not registered. A link between two kinds (when the declaration or the data changed later) has the error color and stays connected. Without registered kinds, nothing is colored or marked
 - The type of a new link is the declaration of the port at its source, otherwise the `LinkType` of the view (which the app switches from its toolbar), otherwise the default link type of the schema, otherwise the first link type
 
 ### Connection rules
@@ -413,7 +415,7 @@ From back to front:
 - The zoom goes from `MinZoom` (default 0.05, greater than 0) to `MaxZoom` (default 8). Command zoom moves in steps that pass 100% and sit on a 5% grid. Wheel and pinch use a 1% grid. A zoom below 5%, which a smaller `MinZoom` allows, is not rounded to a grid. The view starts at 100% brought inside the limits. When the limits change, a zoom outside them comes inside around the center of the view
 - A number given to the view that is not finite (the zoom limits, the distances and widths in screen pixels) counts as its default
 - While zooming with the wheel or a pinch, the drawn diagram is scaled as it is, and it is drawn again at the new zoom when the zoom stops
-- Below `DetailZoom` (default 0, never), the view sets `mussel-diagram-low-detail` on `.mussel-diagram-stage` and hides the labels of nodes, groups and links, ports and badges. Shapes, lines, end markers, icons and templates stay, and the CSS of the app can use the same class. Exports draw everything
+- Below `DetailZoom` (default 0, never), the view sets `mussel-diagram-low-detail` on `.mussel-diagram-stage` and hides the labels of nodes, groups and links, ports, badges, element buttons and collapse buttons. Shapes, lines, end markers, icons and templates stay, and the CSS of the app can use the same class. Exports draw everything
 - The API of the view reads the zoom and the center (`Zoom`, `Center`) and sets them (`SetViewportAsync`), fits the whole diagram or the selected elements, and centers an element. When panning and zooming stop, `ViewportChanged` reports it
 - The zoom commands, fitting, centering an element, and bringing what a command selected into view move the view over `ViewportAnimationDuration` (default 200 ms; 0 turns it off). The elements at the place it goes to are drawn before it starts moving. `ViewportChanged` reports the place it goes to at the start, and once more when something stops it on the way. A press, a drag or a wheel stops it where it is, a key acts as if it had arrived, and another command turns it to the new place. It does not move over time during a drag or text editing, in a hidden page, or when the OS asks for reduced motion. `SetViewportAsync`, the minimap and the scroll bars move the view at once
 - The position and zoom of the view are not in the diagram. To keep them, the app saves the values of `ViewportChanged`
@@ -434,6 +436,29 @@ From back to front:
 - When zooming stops, or panning stops with the view reaching outside the area, the area is computed again and the missing elements are drawn. When the page draws again in `ViewportChanged`, that render serves as the view's
 - A view that loses its size keeps the elements it has drawn
 - Selected elements, and links crossing the area (even with both ends outside), are always drawn. So are elements being moved, resized or edited, with everything that moves with them and their links, and a link whose label is being moved
+
+### Hiding and dimming
+
+These belong to one view. They are not in the diagram, not saved and not undone. To change them, pass a new list.
+
+- The elements in `HiddenIds` are not drawn, and neither are the descendants of groups among them, the links on them and the overlay groups with all members hidden. What tree links reach stays. IDs not in the diagram are ignored, and such an element is hidden once it is added
+- Hidden elements are left out of selection, keys, box selection, selecting along links, snapping, drop targets, fitting the view, the minimap and export. Hiding a selected element takes it out of the selection
+- Hiding does not change the diagram. Links keep the form that goes around hidden elements, and an overlay group keeps its size when some of its members are hidden
+- `HighlightedIds` dims everything else (the opacity is `--mussel-diagram-dimmed-opacity`, 0.25 by default). A group is only its frame and header; add `GetDescendants` to keep its contents too. For an element inside a collapsed group, the band is not dimmed. An empty list dims nothing
+- Dimmed elements are selected and edited as usual. The app decides when to dim, such as on hover or on selection
+
+### Entering a group
+
+With the ID of a tree group in `RootId` (`@bind-RootId`), the view draws only what is in that group. With `null`, an ID that is not in the diagram or not of a tree group, or a group hidden in a collapsed branch, it draws the whole diagram.
+
+- The frame of the group, the elements on that frame, the links between the inside and the outside, and the overlay groups that also have members outside are not drawn. They are treated as those in `HiddenIds`, which also works inside
+- Elements that would go to the top level when placed, pasted, duplicated or grouped become children of the group
+- A collapsed group can be entered and stays collapsed. Changes inside do not expand it, and outside, the links around it stay at the band. When the contents make the group wider, its band becomes wider too
+- The commands are `EnterGroup` (into the one selected group) and `ExitGroup` (to the group around it, or to the whole diagram). They also work in a read-only view, and raise `RootIdChanged`
+- Entering shows all of the contents at a zoom of at most 100%. Leaving returns to the position and zoom before entering, and selects the group that was left
+- When the group is no longer in the diagram, the view goes to the nearest group around it that is left, or to the whole diagram, and raises `RootIdChanged`
+- Expand all and collapse all work on what is inside. Undo and redo work on the whole diagram
+- The app builds the display of the current place, such as breadcrumbs
 
 ### Nodes and groups
 
@@ -493,7 +518,7 @@ C# and JS compute the port positions with the same formula from the type and the
 ### Styles and themes
 
 - The colors, strokes and text of a type are values or CSS variables. Named sets of looks (presets) are registered in the schema, and types use them by name. Each value comes from the type, then from the preset, then from the default (a rectangle, no rounding, a solid line), so a type can write a default to turn a value of its preset back. An empty `Icon` means no icon, not even that of the preset
-- The `Look` of an element takes priority over the look of its type, and render overrides (State overlays) take priority over the `Look`. The text color of an element takes priority over the colors of the slot formats
+- The `Look` of an element takes priority over the look of its type, and render overrides (State overlays) take priority over the `Look`. The text color of an element takes priority over the colors of the slot formats. The color of a link comes from the first of these: selection, render override, issues and kinds that differ, `Look`, the kind of its port, its type
 - The text color of the diagram (`--mussel-diagram-text-color`) is the `color` of the view, so icons drawn with `currentColor` follow it, in the dark theme too. `letter-spacing` and `text-transform` of the page do not reach the text of the diagram
 - The SVG elements of an element have a class for its kind (`mussel-diagram-node` and so on) and an attribute with its type name, so CSS of the app can style each type
 - CSS draws each state: selected, hover, not allowed, connection candidate, drop target, awaiting commit, error, warning
@@ -666,6 +691,21 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 - The parent never changes: there is no nesting into groups, no splicing into links and no drop target look, and `ParentChanged` is always false. Elements that follow along tree links move as in a drag
 - A node on a frame that is the only selected element that can move slides along its side (only the arrows along that side) and stops at the corners. Selected with others that can move, it moves only with its parent
 - When a move pushes the bounds of the selection out of a 40 px margin inside the edges of the view, the view follows by the amount pushed out. What was already outside the margin, and moves inward, do not move the view
+
+### Element buttons
+
+- `Buttons` of a node type puts buttons outside its nodes. A button has a name, a display name (its tooltip), a side (right by default), an icon, and conditions for showing it (`IsVisible`) and for using it (`IsEnabled`). The conditions are functions that receive the node, and are checked again when the node changes
+- They are 20×20, 8 away from the side, and lined up around its middle with spaces of 4. They keep clear of the labels outside and the collapse button, and the connect arrows are outside them. They grow and shrink with the diagram
+- A press raises `ElementButtonClicked` (`ElementId` and `Button`) without changing the selection. A drag past the threshold moves the element. A button that cannot be used is dimmed, and pressing it is pressing the element
+- They also work in a read-only view and on locked elements. Use `IsEnabled` to stop them. Exports and the previews of the palette do not have them
+
+### Asking the user for an element
+
+- `PickAsync(condition)` lets the user press one element that meets the condition, and returns its ID. The elements that do not meet it are dimmed. The selection does not change
+- Pressing an element that does not meet the condition chooses the innermost group around it that does. Without one, the view keeps waiting
+- While it waits, a drag and a one-finger drag pan from anywhere, and the wheel, pinching and the keys of the zoom commands work as usual. Other operations and keys are stopped, and `ElementClicked` is not raised. A text being edited is committed at the start
+- Esc, another `PickAsync`, passing another diagram and disposing the view end it with `null`. Canceling the `CancellationToken` ends it with `OperationCanceledException`
+- It also works in a read-only view and with `SelectionEnabled` false
 
 ### Selecting with keys
 
@@ -1355,6 +1395,7 @@ A command is a named operation in the command registry of a view (`DiagramComman
 | Select the parent, the first child, the previous sibling, the next sibling | `SelectParent`, `SelectFirstChild`, `SelectPreviousSibling`, `SelectNextSibling` | Ctrl+Shift+Up, Down, Left, Right |
 | Collapse or expand (Model) | `ToggleCollapse` | Ctrl+/ |
 | Expand all, collapse all | `ExpandAll`, `CollapseAll` | — |
+| Enter group, exit group (Rendering) | `EnterGroup`, `ExitGroup` | Ctrl+Shift+End, Ctrl+Shift+Home |
 | Move a branch (Selection and moving) | `MoveBranchUp`, `MoveBranchDown`, `MoveBranchLeft`, `MoveBranchRight` | Alt+Shift+arrows |
 
 - Toggle lock locks all the selected elements when any of them is unlocked, and otherwise unlocks them all
@@ -1525,7 +1566,8 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 
 - `ExportSvgAsync` of the view returns the whole diagram, the chosen elements or an area as one SVG. Export without a view is added later, when needed
 - It has the groups, links and nodes, and the wrapped labels. Culled elements are drawn before writing. The selection frame, handles, guides, preview lines and the grid are left out. The button of a collapsed element stays, with its number
-- State overlays (states, render overrides, badges) and issue badges are included when chosen (not by default)
+- Only what the view shows is written, without the elements in `HiddenIds` and what is outside the group it has entered. Element buttons are not included
+- State overlays (states, render overrides, badges), issue badges, the dimming by `HighlightedIds` and the red of links between ports of different kinds are included when chosen (not by default)
 - The area is the bounds of all the elements plus a margin (default 10). A margin that is not finite counts as 10
 - When elements are chosen, only those are written, with the descendants of tree groups, the members of overlay groups, the links between them and the links given. An overlay group is written when all its members are, chosen or not, because its frame goes around all of them. The area is the bounds of what is written plus the margin, and the background is cut to it. IDs not in the diagram are ignored, and when nothing is left nothing is exported
 - When an area is chosen, it is written as it is, without the margin, and what sticks out is cut with a clip path, so other tools cut it too. Elements more than 32 away from it are left out. An area that is not finite or has no width or height is ignored. The visible bounds of the view and its zoom as the scale export what the view shows at its size on the screen
@@ -1546,7 +1588,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 ### Images with the diagram
 
 - When chosen (not by default), SVG and PNG export put the JSON of the diagram into the file, the same as `Save` writes, so that `Load` opens the file again. JPEG does not get it
-- What is put is what is written. With chosen elements, it is those elements and the shared items they refer to; links whose ends are not both written are left out, and an element whose parent is not written comes out of it (without the parent and the attachment). Otherwise it is the whole diagram, also when an area is chosen
+- What is put is what is written. With chosen elements, it is those elements and the shared items they refer to; links whose ends are not both written are left out, and an element whose parent is not written comes out of it (without the parent and the attachment). Otherwise it is everything the view shows, also when an area is chosen
 - PNG gets it as a compressed `iTXt` chunk with the keyword `mussel-diagram` right after `IHDR`, and SVG as `<metadata id="mussel-diagram">`, the first child of the root
 - `Load` and `DiagramJson.Read` tell PNG, SVG and JSON apart by the first bytes. An image without the diagram, and a diagram larger than 64 MiB after decompression, throw as text that is not a diagram does. The limit is against small files that grow when they are decompressed. JSON and SVG are read at the size they arrive in, so the app that receives the stream decides how large it may be
 
@@ -1574,7 +1616,7 @@ The app can draw states over elements without changing the model (run states, ch
 - State names are ASCII letters, digits and hyphens
 - The classes are separate from the built-in states (selected, hover, awaiting commit, error, warning and so on; Rendering), and both can apply at once
 - They work the same on elements drawn by templates
-- The app builds run state displays, highlighting the links a run took, and dimming other elements with these
+- The app builds run state displays and highlighting the links a run took with these. `HighlightedIds` dims other elements (Rendering)
 
 ### Badges
 

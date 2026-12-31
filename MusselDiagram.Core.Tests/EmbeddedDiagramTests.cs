@@ -260,7 +260,7 @@ public sealed class EmbeddedDiagramTests
 
     [Theory]
     [InlineData("web", "web", "", "", "cfg")]
-    [InlineData("web,asg", "web", "", "", "cfg")]
+    [InlineData("web,asg", "web", "asg", "", "cfg")]
     [InlineData("web,db,asg", "web,db", "asg", "", "cfg")]
     [InlineData("asg", "", "", "", "")]
     [InlineData("web,db,l1", "web,db", "", "l1", "cfg")]
@@ -278,6 +278,7 @@ public sealed class EmbeddedDiagramTests
         Assert.Equal(Split(groups), subset.Groups.Select(static x => x.Id));
         Assert.Equal(Split(links), subset.Links.Select(static x => x.Id));
         Assert.Equal(Split(shared), subset.SharedItems.Select(static x => x.Id));
+        Assert.All(subset.Groups.Where(static x => x.Kind == DiagramGroupKind.Overlay), x => Assert.Equal(Split(nodes).Intersect(["web", "db"]), x.MemberIds));
         string[] all = [.. Split(nodes), .. Split(groups), .. Split(links), .. Split(shared)];
         Assert.Equal(all.Order(StringComparer.Ordinal), subset.Elements.Keys.Order(StringComparer.Ordinal));
     }

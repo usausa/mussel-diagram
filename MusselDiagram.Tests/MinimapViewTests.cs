@@ -105,7 +105,7 @@ public sealed class MinimapViewTests : BunitContext
         diagram.Add(new DiagramNode { Id = "colored", Type = "plain", Bounds = new DiagramRect(0, 100, 100, 60), Look = new DiagramBoxLook { Fill = "#ff0000", Stroke = "var(--line)" } });
         diagram.Add(new DiagramGroup { Id = "framed", Type = "area", Bounds = new DiagramRect(200, 0, 200, 200), Look = new DiagramBoxLook { Stroke = "none" } });
 
-        var boxes = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Index)).GetProperty("boxes");
+        var boxes = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index))).GetProperty("boxes");
         var types = ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(diagram.Index, "map", true), MusselDiagramOptions.Default)).GetProperty("types");
 
         Assert.Equal([("framed", "--mussel-diagram-shape-stroke: none;"), ("plain", null), ("colored", "--mussel-diagram-shape-fill: #ff0000;--mussel-diagram-shape-stroke: var(--line);")], Read(boxes, "id", "style", static x => x.GetString()));

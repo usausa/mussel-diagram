@@ -1256,6 +1256,22 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal([0, 0], scrolled);
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AnElementOutsideTheViewSelectedAgainRightAfterClearingKeepsItsMark(string mode)
+    {
+        opened = await OpenWithTheControllerAsync(string.Empty, mode);
+        await ClickAsync(380, 190);
+        await ExpectSelectedAsync("rect");
+        await WheelAsync(-1200, -900, false, 1);
+        await Expect(Node("star1")).ToHaveCountAsync(0);
+
+        await opened.Page.EvaluateAsync("() => { const c = window.diagramController; c.setSelection([]); c.setSelection(['rect']); }");
+        await opened.Page.WaitForTimeoutAsync(300);
+
+        await ExpectSelectedAsync("rect");
+    }
+
     [Fact]
     public async Task EditingTheTitleOfAGroupLargerThanTheViewBringsInOnlyTheText()
     {

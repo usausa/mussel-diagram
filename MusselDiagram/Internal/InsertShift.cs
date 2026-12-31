@@ -4,9 +4,9 @@ internal static class InsertShift
 {
     private const double Tolerance = 1e-6;
 
-    public static List<(string Id, DiagramPoint Offset)> Find(DiagramSnapshot snapshot, SchemaIndex index, DiagramNode node, DiagramLink link, double spacing, double grid)
+    public static List<(string Id, DiagramPoint Offset)> Find(DiagramSnapshot snapshot, TreeIndex trees, DiagramNode node, DiagramLink link, double spacing, double grid)
     {
-        var trees = snapshot.TreesOf(index);
+        var index = trees.Schema;
         var (sourceEnd, targetEnd) = trees.ShownEnds(link);
         if ((snapshot.Find(sourceEnd.ElementId) is not DiagramBox source) || (snapshot.Find(targetEnd.ElementId) is not DiagramBox target) ||
             (LevelOf(snapshot, target, node.ParentId) is not { } next))
@@ -44,7 +44,7 @@ internal static class InsertShift
         if (offset > 0)
         {
             var moved = new HashSet<string>(StringComparer.Ordinal) { next.Id };
-            foreach (var element in LinkedSelection.Follow(snapshot, index, [target.Id], DiagramLinkDirection.Out, source.Id))
+            foreach (var element in LinkedSelection.Follow(snapshot, trees, [target.Id], DiagramLinkDirection.Out, source.Id))
             {
                 if ((element is DiagramBox box) && (LevelOf(snapshot, box, node.ParentId) is { } level) && (axis.Middle(index.ShownBounds(level)) > axis.Middle(from)) &&
                     CanShift(level, axis.Of(offset)))

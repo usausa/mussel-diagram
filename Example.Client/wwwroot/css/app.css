@@ -129,6 +129,24 @@ body {
     min-height: 0;
 }
 
+.diagram-path {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    color: var(--mussel-muted-text, #6e7781);
+}
+
+.diagram-path button:hover {
+    text-decoration: underline;
+}
+
+.diagram-path button:last-child {
+    color: var(--mud-palette-text-primary);
+    font-weight: 600;
+}
+
 .diagram-map {
     position: absolute;
     right: 12px;
@@ -380,11 +398,6 @@ body {
     .diagram-panel:empty {
         display: none;
     }
-}
-
-.example-workflow .mussel-diagram-port[data-kind="ai-model"],
-.example-workflow .mussel-diagram-port[data-kind="ai-tool"] {
-    stroke: #a855f7;
 }
 
 .er-header {

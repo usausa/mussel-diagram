@@ -14,9 +14,8 @@ internal sealed class ObstacleIndex
 
     private readonly string[] ids;
 
-    public ObstacleIndex(IReadOnlyList<DiagramNode> nodes, SchemaIndex? schema = null)
+    public ObstacleIndex(IReadOnlyList<DiagramNode> nodes)
     {
-        Schema = schema;
         cells = new Dictionary<(int X, int Y), List<int>>(nodes.Count);
         rects = new DiagramRect[nodes.Count];
         ids = new string[nodes.Count];
@@ -59,8 +58,6 @@ internal sealed class ObstacleIndex
     }
 
     public DiagramRect Bounds { get; }
-
-    public SchemaIndex? Schema { get; }
 
     public void All(string exceptA, string exceptB, List<DiagramRect> output)
     {

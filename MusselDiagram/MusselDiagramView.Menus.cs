@@ -90,7 +90,7 @@ public sealed partial class MusselDiagramView
             {
                 case DiagramBox box:
                     elements.Add(box);
-                    Include(Diagram.Index.ShownBounds(box));
+                    Include(Trees.ShownBounds(box));
                     break;
                 case DiagramLink link:
                     elements.Add(link);

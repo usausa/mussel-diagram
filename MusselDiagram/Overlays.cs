@@ -77,3 +77,16 @@ public sealed class DiagramBadgeClickedEventArgs : EventArgs
 
     public DiagramBadge Badge { get; }
 }
+
+public sealed class DiagramElementButtonClickedEventArgs : EventArgs
+{
+    internal DiagramElementButtonClickedEventArgs(string elementId, DiagramElementButton button)
+    {
+        ElementId = elementId;
+        Button = button;
+    }
+
+    public string ElementId { get; }
+
+    public DiagramElementButton Button { get; }
+}

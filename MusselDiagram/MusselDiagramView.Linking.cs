@@ -27,7 +27,7 @@ public sealed partial class MusselDiagramView
             startVersion,
             () => CheckType(id, type, out change),
             static () => Task.FromResult<DiagramReason?>(null),
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Retype(change!.Box, change.Links)),
+            () => Write(editor => editor.Retype(change!.Box, change.Links)),
             _ => UseTypeAsync(type));
     }
 
@@ -79,7 +79,7 @@ public sealed partial class MusselDiagramView
             DiagramOperation.Command,
             () => CheckType(box.Id, type, out change),
             null,
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Retype(change!.Box, change.Links)),
+            () => Write(editor => editor.Retype(change!.Box, change.Links)),
             _ => UseTypeAsync(type));
     }
 
@@ -87,8 +87,8 @@ public sealed partial class MusselDiagramView
         Register(
             name,
             [],
-            c => SelectionEnabled && LinkedSelection.HasLinks(Snapshot, Diagram.Index, c.SelectedIds, direction),
-            c => SelectAsync([.. c.SelectedIds, .. LinkedSelection.Reached(Snapshot, Diagram.Index, c.SelectedIds, direction)]));
+            c => SelectionEnabled && LinkedSelection.HasLinks(Snapshot, Trees, c.SelectedIds, direction),
+            c => SelectAsync([.. c.SelectedIds, .. LinkedSelection.Reached(Snapshot, Trees, c.SelectedIds, direction)]));
 
     private Task SelectWhereAsync(Func<DiagramElement, bool> isTarget) =>
         SelectAsync(Snapshot.Groups.Concat<DiagramElement>(Snapshot.Nodes).Concat(Snapshot.Links).Where(x => ElementPermissions.Allows(x, Diagram.Index, DiagramPermissions.Select) && isTarget(x)).Select(static x => x.Id));
@@ -145,7 +145,7 @@ public sealed partial class MusselDiagramView
                 await Connecting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Add(NewLink(linkId, source, target, linkType))),
+            () => Write(editor => editor.Add(NewLink(linkId, source, target, linkType))),
             snapshot => Connected.InvokeAsync(new DiagramConnectedEventArgs(linkId, source, target, linkType, null, snapshot)));
     }
 

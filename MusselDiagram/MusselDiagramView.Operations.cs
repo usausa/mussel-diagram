@@ -124,7 +124,7 @@ public sealed partial class MusselDiagramView
             () =>
             {
                 var before = Snapshot;
-                Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+                Write(editor =>
                 {
                     if (placed is not null)
                     {
@@ -166,7 +166,7 @@ public sealed partial class MusselDiagramView
                 }
 
                 return Internal.Clipboard.Copy(Snapshot, Diagram.Index, ids) is { } content
-                    ? Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, idMap, reparent ? PasteParent.To(parentId) : default)
+                    ? Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, idMap, Placed(reparent ? PasteParent.To(parentId) : default))
                     : (null, Reason(DiagramReasonKind.Changed));
             });
 
@@ -188,7 +188,7 @@ public sealed partial class MusselDiagramView
                 await Pasting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            () => Write(editor =>
             {
                 foreach (var element in pasted!.Elements)
                 {
@@ -242,7 +242,7 @@ public sealed partial class MusselDiagramView
                 await Connecting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Add(NewLink(linkId, source, target, linkType))),
+            () => Write(editor => editor.Add(NewLink(linkId, source, target, linkType))),
             snapshot => Connected.InvokeAsync(new DiagramConnectedEventArgs(linkId, source, target, linkType, null, snapshot)));
     }
 
@@ -275,7 +275,7 @@ public sealed partial class MusselDiagramView
             {
                 if (Snapshot.Find(linkId) is DiagramLink link)
                 {
-                    Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Replace(link with { LabelPositions = link.LabelPositions.SetItems(slots.Select(slot => KeyValuePair.Create(slot, position))) }));
+                    Write(editor => editor.Replace(link with { LabelPositions = link.LabelPositions.SetItems(slots.Select(slot => KeyValuePair.Create(slot, position))) }));
                 }
             },
             static _ => Task.CompletedTask);
@@ -291,7 +291,7 @@ public sealed partial class MusselDiagramView
             {
                 if (Snapshot.Find(linkId) is DiagramLink link)
                 {
-                    Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Replace(link with { Route = route, RouteState = route.IsEmpty ? default : DiagramRouteState.Manual }));
+                    Write(editor => editor.Replace(link with { Route = route, RouteState = route.IsEmpty ? default : DiagramRouteState.Manual }));
                 }
             },
             static _ => Task.CompletedTask);
@@ -320,7 +320,7 @@ public sealed partial class MusselDiagramView
                 await Connecting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            () => Write(editor =>
             {
                 editor.Add(element!);
                 editor.Add(link!);
@@ -605,7 +605,7 @@ public sealed partial class MusselDiagramView
             return Reason(DiagramReasonKind.Permission);
         }
 
-        var trees = Snapshot.TreesOf(Diagram.Index);
+        var trees = Trees;
         var (source, target) = trees.ShownEnds(link);
         var isEditable = (LinkRouting.FormOf(Diagram.Index.FindLinkType(link.Type), link.Look) != DiagramLineForm.Curved) && (trees.HoldersOf(link) == default) && !IsFolded(source) && !IsFolded(target);
         return isEditable && route.All(SnapshotEditor.IsInRouteRange) ? null : Reason(DiagramReasonKind.Changed);
@@ -624,7 +624,8 @@ public sealed partial class MusselDiagramView
     }
 
     private bool CanBeParent(string? parentId) =>
-        (parentId is null) || ((Snapshot.Find(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree, Locked: false } parent) && (Diagram.Index.FindBoxType(parent) is not null) && !Diagram.Index.IsFolded(parent) && !IsHidden(parentId));
+        (parentId is null) || ((Snapshot.Find(parentId) is DiagramGroup { Kind: DiagramGroupKind.Tree, Locked: false } parent) && (Diagram.Index.FindBoxType(parent) is not null) &&
+            (String.Equals(parentId, RootGroup?.Id, StringComparison.Ordinal) || (!Diagram.Index.IsFolded(parent) && !IsHidden(parentId))));
 
     private DiagramReason? CheckReconnect(string linkId, DiagramLinkEndSide side, DiagramLinkEnd end, long startVersion, out DiagramLink? current)
     {

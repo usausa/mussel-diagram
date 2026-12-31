@@ -112,6 +112,30 @@ public sealed partial class WorkflowPage : IDisposable
         }
     }
 
+    private Task OnElementButtonClickedAsync(DiagramElementButtonClickedEventArgs e) =>
+        run is { Running: true } ? Task.CompletedTask : RunAsync(e.ElementId);
+
+    private string? FreePort(DiagramNode node)
+    {
+        var ports = diagram.GetPorts(node.Id).Where(static x => (x.Direction == DiagramPortDirection.Out) && (x.Kind == "main")).Select(static x => x.Id).ToArray();
+        return ports.FirstOrDefault(x => diagram.Snapshot.GetLinks(node.Id, DiagramLinkDirection.Out, x).IsEmpty) ?? ports.FirstOrDefault();
+    }
+
+    private async Task ConnectAsync(DiagramNode node, string port)
+    {
+        if (view is null)
+        {
+            return;
+        }
+
+        var excluded = diagram.Snapshot.GetUpstream(node.Id).Concat(diagram.Snapshot.GetSuccessors(node.Id)).Select(static x => x.Id).Append(node.Id).ToHashSet(StringComparer.Ordinal);
+        var target = await view.PickAsync(x => (x is DiagramNode { Type: "http" or "branch" or "agent" or "notify" }) && !excluded.Contains(x.Id));
+        if ((target is not null) && diagram.Snapshot.Contains(node.Id))
+        {
+            diagram.Connect(new DiagramLink { Id = $"{node.Id}-{port}-{target}", Type = "main", Source = new DiagramLinkEnd(node.Id, port), Target = new DiagramLinkEnd(target, "in"), Label = node.Type == "branch" ? port : null });
+        }
+    }
+
     private void Rename(DiagramNode node, string? name) =>
         diagram.Replace(node with { Label = String.IsNullOrWhiteSpace(name) ? null : name });
 

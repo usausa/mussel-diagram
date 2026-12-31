@@ -128,6 +128,7 @@ private void OnChanged(object? sender, DiagramChangedEventArgs e)
 | Background | SVG of the app in diagram coordinates under the elements, such as a floor plan (`Background`) |
 | Detail | Labels, ports and badges hidden below a zoom (`DetailZoom`) |
 | States | Selection, ports shown on hover or while connecting, connection candidates, drop targets, errors and warnings, and states and badges of the app as overlays |
+| Port kinds | Colors for the kinds of ports and their links, and an error color on links between two kinds (`PortKinds`) |
 
 ## ✅ Supported features
 
@@ -141,7 +142,8 @@ private void OnChanged(object? sender, DiagramChangedEventArgs e)
 | **Layout** | Layered, tree, force and stack layouts in one undo step, trees and mind maps that their roots arrange again on every change, layouts inside groups from the inside out, groups that keep their children in a row or a column, and a layout that can be added by the app |
 | **Palette** | Categories, type descriptions, recently used types, search, large previews, items of several elements made by users or the app, dragging from the palette, and from lists of the app into any view, placing with a press or with a dragged size, one after another when locked, dropping on links, quick add by keys, and icon sets from Iconify JSON, zip files and folders, with large sets read icon by icon when shown, and the comparison of two versions of a set |
 | **Minimap** | The whole diagram in small, with a frame that moves the view |
-| **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection |
+| **Views** | Hiding elements (`HiddenIds`), dimming the others (`HighlightedIds`), and entering a group to edit only what is in it (`RootId`), without a change to the diagram |
+| **Commands** | A registry of commands with keys for toolbars and menus of the app, a context menu event for right-click, long press and the menu keys, and a template of buttons beside the selection, buttons of node types (`Buttons`), and asking the user for an element (`PickAsync`) |
 | **Export** | SVG, PNG and JPEG of the whole diagram, the chosen elements or an area, with images and fonts embedded, and SVG and PNG that carry the diagram and open again |
 | **Touch** | Pan, pinch zoom, long press, and dragging from the palette or placing with taps |
 | **Languages** | English and Japanese built in, others as data of the same shape |

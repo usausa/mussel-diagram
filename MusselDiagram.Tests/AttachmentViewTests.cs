@@ -31,7 +31,7 @@ public sealed class AttachmentViewTests : BunitContext
     {
         var diagram = CreateDiagram();
 
-        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Index));
+        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index)));
         var schema = ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(diagram.Index, "attach", true), MusselDiagramOptions.Default));
 
         var boxes = table.GetProperty("boxes").EnumerateArray().ToDictionary(static x => x.GetProperty("id").GetString()!);

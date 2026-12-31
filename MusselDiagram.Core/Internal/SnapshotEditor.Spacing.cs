@@ -84,12 +84,15 @@ internal sealed partial class SnapshotEditor
     private LinkSpacing SpacingOf(DiagramLink link)
     {
         var (from, to) = ShownEnds(link);
+        var fold = FoldOf(link);
         var together = KnowsLanes ? Lanes().Find(link.Id) is LinkLane lane ? lane.Set.Ids : [] : [];
         return new LinkSpacing(Segments(), index.Schema.GridSize, IsShown, IsApart);
 
         bool IsShown(string id) =>
             !String.Equals(id, link.Id, StringComparison.Ordinal) && !waiting.Contains(id) && !together.Contains(id) &&
-            (elements.GetValueOrDefault(id) is DiagramLink { RouteState: not DiagramRouteState.Provisional }) && !IsHiddenNow(id);
+            (elements.GetValueOrDefault(id) is DiagramLink { RouteState: not DiagramRouteState.Provisional }) && IsBeside(id);
+
+        bool IsBeside(string id) => !KnowsTrees || (!Trees().IsInClosedBranch(id) && String.Equals(Trees().FoldOf(id), fold, StringComparison.Ordinal));
 
         bool IsApart(string id)
         {
@@ -103,5 +106,7 @@ internal sealed partial class SnapshotEditor
         }
     }
 
-    private bool IsHiddenNow(string id) => index.NeedsTrees && (!treesEdited || (currentTrees is not null)) && Trees().IsHidden(id);
+    private bool KnowsTrees => index.NeedsTrees && (!treesEdited || (currentTrees is not null));
+
+    private string? FoldOf(DiagramLink link) => KnowsTrees ? Trees().FoldOf(link) : null;
 }

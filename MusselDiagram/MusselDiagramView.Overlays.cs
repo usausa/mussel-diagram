@@ -93,9 +93,10 @@ public sealed partial class MusselDiagramView
 
         builder.OpenComponent<DiagramBadgesView>(0);
         builder.SetKey((generation, element.Id));
-        builder.AddComponentParameter(1, nameof(DiagramBadgesView.Element), element);
+        builder.AddComponentParameter(1, nameof(DiagramBadgesView.Element), element is DiagramBox box ? Trees.Framed(box) : element);
         builder.AddComponentParameter(2, nameof(DiagramBadgesView.Badges), badges);
         builder.AddComponentParameter(3, nameof(DiagramBadgesView.Context), RenderContext);
+        builder.AddComponentParameter(4, nameof(DiagramBadgesView.Highlighted), IsHighlighted(element.Id) ? Yes : No);
         builder.CloseComponent();
     }
 
@@ -129,7 +130,7 @@ public sealed partial class MusselDiagramView
 
     private DiagramRect? BoundsOf(string id) => Snapshot.Find(id) switch
     {
-        DiagramBox box => Diagram.Index.ShownBounds(box),
+        DiagramBox box => Trees.ShownBounds(box),
         DiagramLink { Route.IsDefaultOrEmpty: false } link => RouteBounds(link),
         _ => null
     };

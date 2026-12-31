@@ -42,7 +42,7 @@ internal sealed class RenderContext
         markers.Add(new MarkerDefinition(defaultId, DiagramMarker.Arrow, null, LinkRouting.MarkerLength));
         foreach (var type in index.Schema.LinkTypes)
         {
-            ResolveMarkers(type, null);
+            ResolveMarkers(type, null, null);
         }
     }
 
@@ -60,11 +60,11 @@ internal sealed class RenderContext
 
     public IconEntry? FindIconById(string id) => iconsById.GetValueOrDefault(id);
 
-    public (string? Source, string? Target) ResolveMarkers(DiagramLink link) => ResolveMarkers(Index.FindLinkType(link.Type), link.Look);
+    public (string? Source, string? Target) ResolveMarkers(DiagramLink link, LinkKind? kind) => ResolveMarkers(Index.FindLinkType(link.Type), link.Look, kind);
 
-    public (string? Source, string? Target) ResolveMarkers(DiagramLinkType? type, DiagramLinkLook? look)
+    public (string? Source, string? Target) ResolveMarkers(DiagramLinkType? type, DiagramLinkLook? look, LinkKind? kind)
     {
-        var color = look?.Stroke ?? (type is null ? null : Index.LookOf(type).Stroke);
+        var color = look?.Stroke ?? kind?.Kind?.Stroke ?? (type is null ? null : Index.LookOf(type).Stroke);
         var size = LinkRouting.MarkerSizeOf(type, look);
         return (ResolveMarker(LinkRouting.SourceMarkerOf(type, look), color, size), ResolveMarker(LinkRouting.TargetMarkerOf(type, look), color, size));
     }

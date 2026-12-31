@@ -7,7 +7,7 @@ import {
     canDrawAt, embedImages, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
     parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, glideView, scrollBarSpan, minimapBounds, fitMinimap, minimapPaint, nextLoop,
-    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, angledBend, groupEnds, nearestPorts, cornersOf, handlePlace, resizePlaces, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, isFull, previewSize, previewPosition, editedText, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
+    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, angledBend, groupEnds, nearestPorts, cornersOf, handlePlace, resizePlaces, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, isFull, previewSize, previewPosition, cleanExport, editedText, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -613,6 +613,10 @@ test('the table knows descendants, moving sets and links', () => {
     assert.deepEqual([...table.movingSet(['subnet'])].sort(), ['a', 'subnet']);
     assert.deepEqual([...table.movingSet(['asg'])], ['b', 'asg']);
     assert.deepEqual([...table.movingSet(['a'])], ['a']);
+    assert.deepEqual([...table.movingSet(['b'])], ['b', 'asg']);
+    table.boxes.get('asg').partial = true;
+    assert.deepEqual([...table.movingSet(['b'])], ['b']);
+    assert.deepEqual([...table.movingSet(['asg'])], ['b', 'asg']);
     assert.deepEqual([...table.linksOf(['a'])].map((l) => l.id), ['ab']);
     const below = [{ side: 'bottom', from: -10, to: 90, far: 23 }];
     table.apply({ version: 4, boxes: [box('c', 0, 0)], labels: [{ id: 'a', labels: below }], links: [], removed: ['ab'] });
@@ -622,6 +626,11 @@ test('the table knows descendants, moving sets and links', () => {
     assert.deepEqual(table.boxes.get('a'), { ...box('a', 20, 20), parent: 'subnet', labels: below });
     table.apply({ version: 5, boxes: [], labels: [{ id: 'a' }], links: [], removed: [] });
     assert.equal(table.boxes.get('a').labels, undefined);
+    assert.equal(table.root, null);
+    for (const [root, expected] of [[{ id: 'vpc', w: 300 }, 300], [undefined, 300], [{ id: 'vpc', w: 400 }, 400]]) {
+        table.apply({ version: 6, boxes: [], labels: [], links: [], removed: [], root });
+        assert.equal(table.root.w, expected);
+    }
 });
 
 test('the moving set follows tree links forward once each and not through nodes on a frame', () => {
@@ -2770,6 +2779,49 @@ test('a quick add does not go into a full group', () => {
     assert.equal(controller.placementParent(beside, person, at(600, 90), controller.table.boxes.get('b')), null);
 });
 
+test('the group that a view shows is the parent of what is added outside its groups', () => {
+    const controller = limitedController();
+    const { person } = Object.fromEntries(controller.schema.types);
+    const { boxes } = controller.table;
+    const root = boxes.get('room');
+    boxes.delete('room');
+    controller.table.root = root;
+    const at = (x, y) => ({ x: x - 20, y: y - 20, w: 40, h: 40 });
+    const place = (x, y) => {
+        const external = { type: person, point: { x, y }, client: { x, y }, bounds: at(x, y) };
+        controller.showPlacement(external, { x, y }, false);
+        return [external.parent, external.allowed, [...controller.marks]];
+    };
+    const drop = (roots, parent, x, y) => {
+        const state = { roots, moving: new Set(roots), rootTypes: roots.map(() => 'person'), canReparent: true, parent, at: { x, y } };
+        controller.updateDropTarget(state);
+        return [state.target, Boolean(state.nestBlocked)];
+    };
+    assert.deepEqual([controller.table.parentBox(boxes.get('full')), controller.table.ancestors('a')], [root, ['full']]);
+    controller.schema.types.get('person').stay = true;
+    boxes.get('b').parent = 'room';
+    Object.assign(controller, { snapLines: () => [], treeMovers: () => [] });
+    assert.equal(controller.arranged(boxes.get('b')), false);
+    controller.schema.types.get('room').arranged = true;
+    assert.equal(controller.arranged(boxes.get('b')), true);
+    controller.schema.types.get('room').arranged = false;
+    boxes.get('b').kind = 'node';
+    assert.deepEqual(controller.moveBasis(['b'], new Set(['b']), 'b').stays, [{ box: boxes.get('b'), parent: root }]);
+    controller.schema.types.get('person').stay = false;
+    assert.equal(controller.placementParent({ kind: 'beside' }, person, at(270, 90), boxes.get('b')), 'room');
+    assert.deepEqual([place(600, 90), place(270, 90)], [['room', true, ['room']], ['empty', true, ['empty']]]);
+    assert.equal(controller.placementParent({ kind: 'point' }, person, at(600, 90), null), 'room');
+    assert.deepEqual([drop(['a'], 'full', 600, 90), drop(['a'], 'full', 270, 90)], [['room', false], ['empty', false]]);
+    root.locked = true;
+    assert.deepEqual([place(600, 90)[1], controller.placementParent({ kind: 'point' }, person, at(600, 90), null), drop(['a'], 'full', 600, 90)[1]], [false, undefined, true]);
+    root.locked = false;
+    controller.schema.types.get('room').children = ['seat'];
+    assert.deepEqual([place(600, 90)[1], controller.placementParent({ kind: 'point' }, person, at(600, 90), null), drop(['a'], 'full', 600, 90)[1]], [false, undefined, true]);
+    controller.schema.types.get('room').children = null;
+    controller.schema.types.get('room').maxChildren = 2;
+    assert.deepEqual([place(600, 90)[1], controller.placementParent({ kind: 'point' }, person, at(600, 90), null), drop(['a'], 'full', 600, 90)[1]], [false, undefined, true]);
+});
+
 test('a dropped item of the palette commits its id and its place', () => {
     const calls = [];
     const controller = Object.create(DiagramController.prototype);
@@ -2848,8 +2900,234 @@ test('an editor that closes without a change writes nothing', (t) => {
     }
 });
 
-test('a drag from a badge or the button that folds moves the element', () => {
-    for (const kind of ['badge', 'collapse']) {
+test('a button of an element is pressed by its name and does not change the selection', () => {
+    const calls = [];
+    const controller = Object.create(DiagramController.prototype);
+    const parent = { getAttribute: () => 'a' };
+    Object.assign(controller, {
+        canvas: { contains: () => true },
+        table: { boxes: new Map([['a', { id: 'a' }]]), links: new Map() },
+        options: {},
+        panTool: () => true,
+        answered: (answer) => answer,
+        track: () => { },
+        setSelection: () => calls.push(['select']),
+        dotnet: { invokeMethodAsync: (...args) => { calls.push(args); return Promise.resolve(); } },
+    });
+    const target = (disabled) => ({
+        closest: (selector) => {
+            if (selector === '.mussel-diagram-button:not([data-disabled])') {
+                return disabled ? null : { parentElement: parent, getAttribute: (name) => ({ 'data-button': 'run' })[name] };
+            }
+            return selector.includes('.mussel-diagram-node') ? parent : null;
+        },
+    });
+    const hit = controller.hit({ target: target(false) });
+    assert.deepEqual(hit, { kind: 'button', id: 'a', name: 'run' });
+    assert.deepEqual(controller.hit({ target: target(true) }), { kind: 'element', id: 'a', box: true });
+    controller.click({ hit });
+    assert.deepEqual(calls, [['OnElementButtonClickedAsync', 'a', 'run']]);
+});
+
+test('the arrows and the handles keep clear of the buttons of an element', (t) => {
+    withGlobals(t, { document: { createElementNS: () => ({ attributes: new Map(), setAttribute(name, value) { this.attributes.set(name, value); } }) } });
+    const part = (attributes) => ({ getAttribute: (name) => attributes[name] ?? null });
+    const controller = Object.create(DiagramController.prototype);
+    const box = { id: 'a', kind: 'node', x: 100, y: 100, w: 100, h: 50, whole: true, connectable: true };
+    const buttons = [part({ 'data-side': 'right', 'data-reach': '28', transform: 'translate(108,15)' })];
+    Object.assign(controller, {
+        view: { x: 0, y: 0, zoom: 0.5 },
+        options: { connectEnabled: true },
+        table: { boxes: new Map([['a', box]]), ancestors: () => [] },
+        hover: { id: 'a', shown: true, timer: 0 },
+        element: () => ({ querySelector: () => part({ 'data-side': 'left' }), querySelectorAll: () => buttons }),
+        badgeSet: () => null,
+        layers: { arrows: { contains: () => false, replaceChildren() { } } },
+        panTool: () => false,
+        point: ({ x, y }) => ({ x: x / 2, y: y / 2 }),
+    });
+    const tips = Object.fromEntries(controller.arrowElements().map((arrow) => [arrow.attributes.get('data-arrow'), arrow.attributes.get('d').slice(1).split('L')[0]]));
+    assert.deepEqual(tips, { top: '150,54', right: '274,125', bottom: '150,196', left: '38,125' });
+    controller.updateHover({ x: 272, y: 125, target: null });
+    assert.ok(controller.hover.shown);
+    controller.updateHover({ x: 300, y: 125, target: null });
+    assert.equal(controller.hover, null);
+
+    assert.deepEqual(controller.buttonZones(box), [{ left: 208, top: 115, right: 228, bottom: 135 }]);
+    const places = () => Object.fromEntries(controller.resizeHandles(box).map((handle) => [handle.attributes.get('data-handle'), Number(handle.attributes.get('y')) + (Number(handle.attributes.get('height')) / 2)]));
+    assert.notEqual(places().e, 125);
+    buttons.length = 0;
+    assert.equal(places().e, 125);
+});
+
+test('a pick takes presses and keys and leaves the tool as it is', (t) => {
+    const controller = placingController({ tool: 'place', placingType: 'server', picking: 3 });
+    const calls = [];
+    Object.assign(controller, {
+        answered: (answer) => answer,
+        track: () => { },
+        clearHover: () => { },
+        flushNudge: () => { },
+        updateModifiers: () => { },
+        setSelection: () => calls.push(['select']),
+        runCommand: (command) => calls.push(['command', command.name]),
+        busy: () => false,
+        isTyping: () => false,
+        isSurface: () => true,
+        stopsHistory: () => false,
+        leavesAtEnd: () => false,
+        root: { ...controller.root, contains: () => true },
+        dotnet: { invokeMethodAsync: (...args) => { calls.push(args); return Promise.resolve(); } },
+        commandMap: new Map([['delete', { name: 'Delete', enabled: true, local: false }], ['ctrl+0', { name: 'ZoomToFit', enabled: true, local: true }]]),
+        placing: null,
+        press: null,
+        drag: null,
+        selection: new Set(['a']),
+    });
+    assert.ok(controller.panTool());
+    assert.equal(controller.placeType(), null);
+    assert.equal(controller.typingTarget(), null);
+    for (const hit of [{ kind: 'element', id: 'a', box: true }, { kind: 'badge', id: 'b', index: 0 }, { kind: 'handle', id: 'c', handle: 'e' }, { kind: 'background' }]) {
+        controller.click({ hit });
+    }
+    assert.deepEqual(calls.splice(0), [['OnPickedAsync', 'a', 3], ['OnPickedAsync', 'b', 3], ['OnPickedAsync', 'c', 3]]);
+    const press = (key, extra = {}) => {
+        let prevented = false;
+        controller.onKeyDown({ key, code: key, target: null, preventDefault() { prevented = true; }, ...extra });
+        return prevented;
+    };
+    assert.ok(press('Delete'));
+    assert.deepEqual(calls.splice(0), []);
+    Object.assign(controller, { touches: new Map(), pinch: null, pan: null, external: null });
+    controller.options.contextMenu = true;
+    controller.requestKeyMenu = () => calls.push(['menu']);
+    controller.requestMenu = () => calls.push(['menu']);
+    controller.swallowKeyMenu = () => { };
+    controller.pressTarget = () => ({ kind: 'element', id: 'a' });
+    assert.ok(press('ContextMenu'));
+    let prevented = false;
+    controller.onContextMenu({ target: null, preventDefault() { prevented = true; } });
+    assert.ok(prevented);
+    for (const twice of [false, true]) {
+        controller.notifyClick({ hit: { kind: 'element', id: 'a' }, world: { x: 0, y: 0 } }, twice);
+    }
+    withGlobals(t, { document: { elementFromPoint: () => ({ closest: () => null }) } });
+    controller.removeBend = () => calls.push(['bend']);
+    controller.pressTarget = () => ({ kind: 'element', id: 'a', route: { part: 'bend' } });
+    controller.onDoubleClick({ clientX: 0, clientY: 0 });
+    assert.deepEqual(calls.splice(0), []);
+    assert.ok(press('0', { ctrlKey: true }));
+    assert.deepEqual(calls.splice(0), [['command', 'ZoomToFit']]);
+    press('Escape');
+    assert.deepEqual(calls.splice(0), [['OnPickedAsync', null, 3]]);
+    assert.equal(controller.options.tool, 'place');
+    controller.options.picking = null;
+    assert.equal(controller.placeType()?.name, 'server');
+});
+
+test('an exported picture has no parts to press and no marks of the view without overlays', () => {
+    const cleaned = (overlays, picking) => {
+        const removed = [];
+        const classes = new Set(['mussel-diagram-link', 'mussel-diagram-error', 'mussel-diagram-mismatched', 'mussel-diagram-state-down']);
+        classes.remove = (name) => classes.delete(name);
+        const parts = new Map(['.mussel-diagram-link-hit', '.mussel-diagram-group-hit', '.mussel-diagram-button', 'title', '.mussel-diagram-badges'].map((name) => [name, { remove() { removed.push(name); } }]));
+        parts.set('.mussel-diagram-mismatched', { classList: classes });
+        const attributes = new Set(['data-highlighting', ...(picking ? ['data-picking'] : [])]);
+        cleanExport({
+            querySelector: (selector) => parts.get(selector) ?? null,
+            querySelectorAll: (selector) => selector.split(', ').map((part) => parts.get(part)).filter(Boolean),
+            hasAttribute: (name) => attributes.has(name),
+            removeAttribute: (name) => attributes.delete(name),
+        }, overlays);
+        return [removed.length, [...classes].length, attributes.has('data-highlighting')];
+    };
+    assert.deepEqual([cleaned(true, false), cleaned(true, true), cleaned(false, false)], [[4, 4, true], [4, 4, false], [5, 1, false]]);
+});
+
+test('a press while picking goes to the view and a long one opens no menu', (t) => {
+    for (const [picking, started] of [[null, false], [4, true]]) {
+        const { controller, down } = sizingController(t, { tool: 'select', picking });
+        let captured = false;
+        controller.root.setPointerCapture = () => { captured = true; };
+        controller.pressTarget = () => ({ kind: 'element', id: 'a' });
+        down(100, 100, { target: { closest: () => ({}) } });
+        clearTimeout(controller.press?.timer);
+        assert.deepEqual([captured, Boolean(controller.press)], [started, started]);
+    }
+    for (const [picking, menus] of [[null, 1], [4, 0]]) {
+        const { controller, up } = sizingController(t, { tool: 'select', picking, contextMenu: true });
+        let asked = 0;
+        Object.assign(controller, { dotnet: {}, requestMenu() { asked++; }, click() { }, press: { pointerId: 1, long: true, hit: { kind: 'background' }, x: 1, y: 1 } });
+        up(1, 1);
+        assert.equal(asked, menus);
+    }
+});
+
+test('a pick starts by committing the text that is edited and closing the type picker', () => {
+    const controller = placingController();
+    const calls = [];
+    for (const name of ['finishEdit', 'closePicker', 'connectBar', 'syncSink', 'applyDetail', 'clearHover', 'endLinking', 'applyTool', 'refreshDrag', 'applyOptionClasses', 'syncScrollBars', 'updateGrid', 'updatePages', 'drawSelection']) {
+        controller[name] = (...args) => (['finishEdit', 'closePicker'].includes(name) ? calls.push([name, ...args]) : undefined);
+    }
+    Object.assign(controller, { labels: { tooltips: true }, view: { x: 0, y: 0, zoom: 1 } });
+    const options = { minZoom: 0.1, maxZoom: 4, tool: 'select' };
+    controller.setOptions(options);
+    assert.deepEqual(calls, []);
+    controller.setOptions({ ...options, picking: 1 });
+    assert.deepEqual(calls.splice(0), [['finishEdit', true], ['closePicker']]);
+    controller.setOptions({ ...options, picking: 1 });
+    assert.deepEqual(calls, []);
+});
+
+test('the paste event and the buttons beside the selection wait for a pick', () => {
+    const { controller, event } = pastingController({}, { picking: 1 });
+    const pasted = event();
+    controller.onPaste(pasted);
+    assert.deepEqual([pasted.prevented, controller.ran], [true, []]);
+
+    for (const [picking, shown] of [[1, false], [null, true]]) {
+        const bar = { width: 40, height: 20, shown: false, element: { getAttribute: () => '0', style: {} } };
+        const view = Object.assign(Object.create(DiagramController.prototype), { bar, options: { picking }, selectionMark: 0, selection: new Set(['a']), view: { x: 0, y: 0, zoom: 1 }, size: { width: 400, height: 300 }, connectBar() { }, selectionBounds: () => ({ x: 100, y: 100, w: 50, h: 50, width: 50, height: 50 }) });
+        view.placeSelectionBar();
+        assert.equal(bar.shown, shown);
+    }
+});
+
+test('data dropped in the group that a view shows goes to that group', () => {
+    for (const [root, expected] of [[null, null], [{ id: 'g' }, 'g'], [{ id: 'g', locked: true }, null]]) {
+        const { controller, event } = receivingController();
+        controller.table.root = root;
+        controller.boxAt = () => null;
+        controller.onDrop(event(['text/plain']));
+        const sent = controller.calls.find((call) => call[0] === 'OnExternalDataAsync');
+        assert.equal(sent.at(-1), expected);
+    }
+});
+
+test('a line that is drawn has the look of the kind of either port', (t) => {
+    withGlobals(t, { document: { createElementNS: () => ({ attributes: new Map(), setAttribute(name, value) { this.attributes.set(name, value); } }) } });
+    const controller = Object.create(DiagramController.prototype);
+    controller.schema = { linkTypes: new Map([['arrow', { style: 'a;' }]]), portKinds: new Map([['main', { style: 'b;' }]]) };
+    const styleOf = (...ports) => controller.previewLine('arrow', 'M0,0', ...ports).attributes.get('style');
+    assert.deepEqual([styleOf(), styleOf({ kind: 'main' }, undefined), styleOf(null, { kind: 'main' }), styleOf({ kind: 'other' }, { kind: 'main' })], ['a;', 'a;b;', 'a;b;', 'a;b;']);
+});
+
+test('another group to show ends the drag, the link and the type picker', () => {
+    const table = (root) => ({ version: 1, boxes: [], links: [], root });
+    for (const [from, to, ends] of [[null, { id: 'g' }, true], [{ id: 'g' }, null, true], [{ id: 'g' }, { id: 'g', w: 5 }, false]]) {
+        const calls = [];
+        const controller = Object.create(DiagramController.prototype);
+        controller.table = { root: from, set() { throw new Error('stop'); } };
+        for (const name of ['cancelDrag', 'endLinking', 'closePicker']) {
+            controller[name] = () => calls.push(name);
+        }
+        assert.throws(() => controller.setTable(table(to), false), /stop/);
+        assert.deepEqual(calls, ends ? ['cancelDrag', 'endLinking', 'closePicker'] : []);
+    }
+});
+
+test('a drag from a badge or a button moves the element', () => {
+    for (const kind of ['badge', 'collapse', 'button']) {
         const calls = [];
         const pressed = (id, movable = true) => {
             const controller = Object.create(DiagramController.prototype);
@@ -2952,6 +3230,9 @@ test('a fit to a view without a size is made again when the view gets its size',
     moved.fitAll(20);
     moved.setView(1, 200, 150);
     assert.deepEqual(show(moved), { zoom: 1, x: 20, y: -30 });
+    const limited = make();
+    limited.fit({ x: 100, y: 100, width: 200, height: 100 }, 20, 1);
+    assert.deepEqual(show(limited), { zoom: 1, x: 20, y: -30 });
 });
 
 function hoverSource(t) {
@@ -3076,6 +3357,7 @@ function receivingController(options = {}) {
         classes,
         handled,
         options: { externalDrop: true, ...options },
+        table: { root: null },
         root,
         sink: { inside: true, closest: () => ({}) },
         view: { x: 0, y: 0, zoom: 2 },
@@ -3521,11 +3803,10 @@ test('the data of a paste belongs to its own command', async (t) => {
 test('a paste pressed before the copy is written takes the copy of the view', async (t) => {
     const controller = commandController(t);
     const { paste, event } = pastingController();
-    Object.assign(controller, { root: { contains: () => true }, sink: event().target });
+    Object.assign(controller, { options: {}, root: { contains: () => true }, sink: event().target });
     controller.setCommands([paste, { name: 'Copy', keys: ['Ctrl+C'], enabled: true, writesClipboard: true }]);
     const taken = [];
     controller.answer = async () => { taken.push(controller.pasted ? await controller.takePaste(null, null) : await controller.writeClipboard('<b>1</b>', 'one')); };
-    controller.options = {};
     controller.runCommand(controller.commandFor('Copy'));
     controller.onPaste(event());
     await controller.commandChain;
@@ -3543,4 +3824,51 @@ test('an exported image is copied and let go', async (t) => {
     fakeClipboard(t, undefined);
     assert.equal(controller.copyExport(4), false);
     assert.equal(controller.writeClipboard('', ''), false);
+});
+
+test('an element drawn again while its selection is sent gets its mark back', async () => {
+    const node = () => ({ ...fakeElement([]), isConnected: true, hasAttribute(name) { return this.attributes.has(name); } });
+    const controller = Object.create(DiagramController.prototype);
+    const former = node();
+    let drawn = former;
+    const observer = { observing: false, observe() { this.observing = true; }, disconnect() { this.observing = false; } };
+    Object.assign(controller, {
+        table: { boxes: new Map([['a', {}]]), links: new Map() },
+        selection: new Set(['a']),
+        marked: new Map(),
+        watchingDrawn: false,
+        drawnObserver: observer,
+        selectionNumber: 0,
+        selectionSends: 0,
+        inFlight: new Set(),
+        selectionsInFlight: new Set(),
+        element: () => drawn,
+        drawSelection() { this.markSelection(); },
+        flushNudge() { },
+        syncSink() { },
+        flushTyped() { },
+        sink: { value: '' },
+        dotnet: {
+            invokeMethodAsync: async (name, ids) => {
+                await Promise.resolve();
+                if (ids.length === 0) {
+                    former.isConnected = false;
+                    drawn = null;
+                    return;
+                }
+                drawn = node();
+                if (observer.observing) {
+                    controller.markSelection();
+                }
+            },
+        },
+    });
+    controller.markSelection();
+    controller.setSelection([]);
+    controller.setSelection(['a']);
+    await Promise.all(controller.selectionsInFlight);
+    await Promise.resolve();
+    assert.notEqual(drawn, former);
+    assert.equal(drawn.hasAttribute('data-selected'), true);
+    assert.equal(controller.watchingDrawn, false);
 });

@@ -19,7 +19,7 @@ public sealed class RandomChangeTests
     {
         for (var seed = first; seed < first + 15; seed++)
         {
-            var changes = new RandomChanges(seed, ends: seed % 3 == 0);
+            var changes = new RandomChanges(seed, ends: seed % 3 == 0, kept: seed % 2 == 0);
             var diagram = changes.Diagram;
             diagram.Changed += (_, e) => Check(e.After, diagram.Index);
             for (var i = 0; i < 60; i++)
@@ -297,11 +297,15 @@ public sealed class RandomChangeTests
         var trees = snapshot.TreesOf(index);
         var lanes = snapshot.LanesOf(index);
         var obstacles = new List<DiagramRect>();
-        snapshot.ObstaclesFor(index).All(string.Empty, string.Empty, obstacles);
+        foreach (var fold in snapshot.Groups.Select(static string? (x) => x.Id).Prepend(null))
+        {
+            snapshot.ObstaclesFor(index).In(fold).All(string.Empty, string.Empty, obstacles);
+        }
+
         return
         [
             $"collapsed {trees.HasCollapsed}",
-            .. snapshot.Elements.Keys.Order(StringComparer.Ordinal).Select(x => $"{x} {trees.ParentLinkOf(x)} {String.Join(',', trees.ChildrenOf(x))} {trees.IsHidden(x)} {trees.HolderOf(x)} {trees.HiddenCount(x)}"),
+            .. snapshot.Elements.Keys.Order(StringComparer.Ordinal).Select(x => $"{x} {trees.ParentLinkOf(x)} {String.Join(',', trees.ChildrenOf(x))} {trees.IsHidden(x)} {trees.HolderOf(x)} {trees.FoldOf(x)} {trees.HiddenCount(x)}"),
             .. snapshot.Links.Select(x => $"{x.Id} {trees.GroupEndsOf(x)}"),
             .. snapshot.Links.Select(x => $"{x.Id} {lanes.Find(x.Id)} {String.Join(',', lanes.SetOf(x.Id))}"),
             .. obstacles.Select(static x => x.ToString()).Order(StringComparer.Ordinal)

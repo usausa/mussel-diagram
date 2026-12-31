@@ -35,6 +35,8 @@ internal sealed record ScriptOptions
 
     public required int ToolNumber { get; init; }
 
+    public int? Picking { get; init; }
+
     public required bool PanEnabled { get; init; }
 
     public required bool ZoomEnabled { get; init; }
@@ -179,6 +181,8 @@ internal sealed record ScriptBox
     public IReadOnlyList<string>? Members { get; init; }
 
     public IReadOnlyList<string>? Bands { get; init; }
+
+    public bool? Partial { get; init; }
 
     public string? Outline { get; init; }
 
@@ -441,11 +445,13 @@ internal sealed record ScriptTexts
     public required string NoMatches { get; init; }
 }
 
-internal sealed record ScriptSchema(IReadOnlyList<ScriptType> Types, IReadOnlyList<ScriptLinkType> LinkTypes, string? DefaultLinkType, IReadOnlyDictionary<string, string> Reasons, ScriptTexts Texts, IReadOnlyList<string> Order);
+internal sealed record ScriptSchema(IReadOnlyList<ScriptType> Types, IReadOnlyList<ScriptLinkType> LinkTypes, IReadOnlyList<ScriptPortKind>? PortKinds, string? DefaultLinkType, IReadOnlyDictionary<string, string> Reasons, ScriptTexts Texts, IReadOnlyList<string> Order);
 
-internal sealed record ScriptTable(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptLink> Links);
+internal sealed record ScriptPortKind(string Name, string? Style);
 
-internal sealed record ScriptChanges(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptBoxLabels> Labels, IReadOnlyList<ScriptLink> Links, IReadOnlyList<string> Removed);
+internal sealed record ScriptTable(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptLink> Links, ScriptBox? Root = null);
+
+internal sealed record ScriptChanges(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptBoxLabels> Labels, IReadOnlyList<ScriptLink> Links, IReadOnlyList<string> Removed, ScriptBox? Root = null);
 
 internal sealed record ScriptPaletteItem(string Id, double X, double Y, double W, double H, IReadOnlyList<string> Types, int Roots, IReadOnlyDictionary<string, int> Counts);
 

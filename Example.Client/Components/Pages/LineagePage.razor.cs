@@ -28,6 +28,12 @@ public sealed partial class LineagePage
 
     private Dictionary<string, DiagramOverlay> overlays = [];
 
+    private HashSet<string>? related;
+
+    private HashSet<string>? hidden;
+
+    private bool relatedOnly;
+
     [CascadingParameter]
     private GridMode Grid { get; set; }
 
@@ -78,7 +84,18 @@ public sealed partial class LineagePage
     {
         trace = point is null ? null : LineageDiagrams.Trace(diagram.Snapshot, point);
         overlays = LineageDiagrams.Overlays(diagram.Snapshot, trace);
+        related = trace is null ? null : LineageDiagrams.Related(diagram.Snapshot, trace);
+        HideUnrelated();
     }
+
+    private void ToggleRelatedOnly()
+    {
+        relatedOnly = !relatedOnly;
+        HideUnrelated();
+    }
+
+    private void HideUnrelated() =>
+        hidden = relatedOnly && (related is { } ids) ? LineageDiagrams.Unrelated(diagram.Snapshot, ids) : null;
 
     private async Task FocusAsync(LineagePoint point)
     {

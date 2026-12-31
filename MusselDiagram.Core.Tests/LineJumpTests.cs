@@ -344,7 +344,7 @@ public sealed class LineJumpTests
     }
 
     [Fact]
-    public void LinesInsideAFoldedGroupAreNotJumped()
+    public void LinesInsideAFoldedGroupJumpOnlyOverEachOther()
     {
         var diagram = new Diagram(JumpSchema);
         diagram.Add(Group("g", 0, -100, 400, 200));
@@ -360,7 +360,7 @@ public sealed class LineJumpTests
 
         Assert.Equal("200,-70 200,300", Text(LinkOf(diagram, "half").Route));
         Assert.Equal("M-50,0L195,0A5,5 0 0 1 205,0L450,0", PathOf(diagram, "over"));
-        Assert.Null(diagram.JumpPathOf(diagram.Snapshot, LinkOf(diagram, "inside")));
+        Assert.Equal("M80,20L95,20A5,5 0 0 1 105,20L220,20", PathOf(diagram, "inside"));
         diagram.Replace((DiagramGroup)diagram.Find("g")! with { Collapsed = false });
         Assert.Equal("M-50,0L95,0A5,5 0 0 1 105,0L195,0A5,5 0 0 1 205,0L450,0", PathOf(diagram, "over"));
         Assert.NotNull(diagram.JumpPathOf(diagram.Snapshot, LinkOf(diagram, "inside")));
@@ -528,6 +528,7 @@ public sealed class LineJumpTests
     {
         var links = diagram.Snapshot.Links;
         var lines = links.Select(x => LinesOf(diagram, x).ToArray()).ToArray();
+        var folds = links.Select(x => diagram.Snapshot.TreesOf(diagram.Index).FoldOf(x.Id)).ToArray();
         var result = new string?[links.Length];
         foreach (var (index, link) in links.Index())
         {
@@ -535,7 +536,7 @@ public sealed class LineJumpTests
             var jumps = new List<LinkJump>();
             foreach (var line in LinkRouting.JumpOf(type, look) == DiagramLineJump.None ? [] : lines[index])
             {
-                foreach (var place in lines.Index().Where(x => x.Index != index).SelectMany(x => x.Item.Select(y => line.PlaceOver(y, x.Index < index))).OfType<double>().Order())
+                foreach (var place in lines.Index().Where(x => (x.Index != index) && (folds[x.Index] == folds[index])).SelectMany(x => x.Item.Select(y => line.PlaceOver(y, x.Index < index))).OfType<double>().Order())
                 {
                     if ((jumps.Count > 0) && (jumps[^1].Segment == line.Segment) && (place + 5 - jumps[^1].End < 9.99))
                     {
@@ -558,7 +559,7 @@ public sealed class LineJumpTests
     private static IEnumerable<StraightPart> LinesOf(Diagram diagram, DiagramLink link)
     {
         var type = diagram.Index.FindLinkType(link.Type)!;
-        if ((LinkRouting.FormOf(type, link.Look) == DiagramLineForm.Curved) || diagram.Snapshot.TreesOf(diagram.Index).IsHidden(link.Id))
+        if ((LinkRouting.FormOf(type, link.Look) == DiagramLineForm.Curved) || diagram.Snapshot.TreesOf(diagram.Index).IsInClosedBranch(link.Id))
         {
             yield break;
         }

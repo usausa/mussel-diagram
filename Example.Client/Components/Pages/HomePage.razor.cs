@@ -13,6 +13,8 @@ public sealed partial class HomePage
 
     private const int MaxNoteLength = 20;
 
+    private static readonly string[] RootCommands = [DiagramCommands.EnterGroup, DiagramCommands.ExitGroup];
+
     private readonly Diagram diagram = SampleDiagrams.CreateBasic();
 
     private MusselDiagramView? view;
@@ -29,11 +31,15 @@ public sealed partial class HomePage
 
     private string? message;
 
+    private string? root;
+
     private ImmutableArray<DiagramPaletteItem> items = SampleDiagrams.PaletteItems;
 
     private double zoom = 1;
 
     private IReadOnlyList<string> selection = [];
+
+    private List<DiagramBox> Path => (root is not null) && (diagram.Find(root) is DiagramGroup group) ? [.. diagram.Snapshot.GetAncestors(root).Reverse(), group] : [];
 
     private bool CanRegister => view?.Commands[DiagramCommands.Copy].IsEnabled ?? false;
 

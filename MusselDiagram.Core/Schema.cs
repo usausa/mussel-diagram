@@ -19,6 +19,8 @@ public sealed record DiagramSchema
 
     public ImmutableArray<DiagramPreset> Presets { get; init; } = [];
 
+    public ImmutableArray<DiagramPortKind> PortKinds { get; init; } = [];
+
     public ImmutableDictionary<string, string> Renames { get; init; } = [];
 
     public string? DefaultLinkType { get; init; }
@@ -134,6 +136,23 @@ public sealed record DiagramNodeType : DiagramBoxType
     public bool Attachable { get; init; }
 
     public IDiagramTreeLayout? TreeArrangement { get; init; }
+
+    public ImmutableArray<DiagramElementButton> Buttons { get; init; } = [];
+}
+
+public sealed record DiagramElementButton
+{
+    public required string Name { get; init; }
+
+    public string? DisplayName { get; init; }
+
+    public DiagramSide Side { get; init; } = DiagramSide.Right;
+
+    public required string Icon { get; init; }
+
+    public Func<DiagramNode, bool>? IsVisible { get; init; }
+
+    public Func<DiagramNode, bool>? IsEnabled { get; init; }
 }
 
 public sealed record DiagramGroupType : DiagramBoxType
@@ -248,6 +267,15 @@ public sealed record DiagramPreset
     public required string Name { get; init; }
 
     public required DiagramLook Look { get; init; }
+}
+
+public sealed record DiagramPortKind
+{
+    public required string Name { get; init; }
+
+    public string? Stroke { get; init; }
+
+    public double? StrokeWidth { get; init; }
 }
 
 public sealed record DiagramLabelSlot

@@ -6,44 +6,44 @@ internal static class KeySelection
 
     private const double ShallowAngle = 20;
 
-    public static bool CanSelectParent(DiagramSnapshot snapshot, SchemaIndex index, IReadOnlyList<string> selection) =>
-        (First(snapshot, selection) is { } box) && (Parent(snapshot, index, box) is { } parent) && Selectable(snapshot, parent.Box, index);
+    public static bool CanSelectParent(DiagramSnapshot snapshot, TreeIndex trees, IReadOnlyList<string> selection) =>
+        (First(snapshot, selection) is { } box) && (Parent(snapshot, trees, box) is { } parent) && Selectable(parent.Box, trees);
 
-    public static bool CanSelectFirstChild(DiagramSnapshot snapshot, SchemaIndex index, IReadOnlyList<string> selection) =>
-        (First(snapshot, selection) is { } box) && (Children(snapshot, index, box).Count > 0);
+    public static bool CanSelectFirstChild(DiagramSnapshot snapshot, TreeIndex trees, IReadOnlyList<string> selection) =>
+        (First(snapshot, selection) is { } box) && (Children(snapshot, trees, box).Count > 0);
 
-    public static (bool Previous, bool Next) Siblings(DiagramSnapshot snapshot, SchemaIndex index, IReadOnlyList<string> selection)
+    public static (bool Previous, bool Next) Siblings(DiagramSnapshot snapshot, TreeIndex trees, IReadOnlyList<string> selection)
     {
         if (First(snapshot, selection) is not { } box)
         {
             return (false, false);
         }
 
-        var siblings = Parent(snapshot, index, box) switch
+        var siblings = Parent(snapshot, trees, box) switch
         {
-            { Tree: true } parent => TreeChildren(snapshot, index, parent.Box),
+            { Tree: true } parent => TreeChildren(snapshot, trees, parent.Box),
             { } parent => snapshot.GetChildren(parent.Box.Id),
-            _ => Boxes(snapshot).Where(x => Parent(snapshot, index, x) is null)
+            _ => Boxes(snapshot).Where(x => Parent(snapshot, trees, x) is null)
         };
-        var order = ReadingOrder(siblings.Where(x => String.Equals(x.Id, box.Id, StringComparison.Ordinal) || Selectable(snapshot, x, index)).Select(x => (x.Id, index.ShownBounds(x).Center)));
+        var order = ReadingOrder(siblings.Where(x => String.Equals(x.Id, box.Id, StringComparison.Ordinal) || Selectable(x, trees)).Select(x => (x.Id, trees.ShownBounds(x).Center)));
         var at = order.IndexOf(box.Id);
         return (at > 0, (at >= 0) && (at < order.Count - 1));
     }
 
-    public static bool HasNeighbor(DiagramSnapshot snapshot, SchemaIndex index, IReadOnlyList<string> selection, DiagramPoint center, DiagramSide direction)
+    public static bool HasNeighbor(DiagramSnapshot snapshot, TreeIndex trees, IReadOnlyList<string> selection, DiagramPoint center, DiagramSide direction)
     {
         DiagramRect from;
         var excluded = new HashSet<string>(StringComparer.Ordinal);
         if (First(snapshot, selection) is { } box)
         {
-            from = index.ShownBounds(box);
+            from = trees.ShownBounds(box);
             excluded.Add(box.Id);
             excluded.UnionWith(snapshot.GetAncestors(box.Id).Select(static x => x.Id));
             excluded.UnionWith(snapshot.GetDescendants(box.Id).Select(static x => x.Id));
         }
         else if (selection.Select(snapshot.Find).OfType<DiagramLink>().FirstOrDefault() is { } link)
         {
-            if (Middle(snapshot, index, link) is not { } middle)
+            if (Middle(snapshot, trees, link) is not { } middle)
             {
                 return false;
             }
@@ -59,7 +59,7 @@ internal static class KeySelection
             return false;
         }
 
-        return Boxes(snapshot).Any(x => !excluded.Contains(x.Id) && Selectable(snapshot, x, index) && Ahead(from, index.ShownBounds(x), direction));
+        return Boxes(snapshot).Any(x => !excluded.Contains(x.Id) && Selectable(x, trees) && Ahead(from, trees.ShownBounds(x), direction));
     }
 
     public static List<string> ReadingOrder(IEnumerable<(string Id, DiagramPoint Center)> items)
@@ -105,45 +105,45 @@ internal static class KeySelection
     private static IEnumerable<DiagramBox> Boxes(DiagramSnapshot snapshot) =>
         snapshot.Groups.Concat<DiagramBox>(snapshot.Nodes);
 
-    private static (DiagramBox Box, bool Tree)? Parent(DiagramSnapshot snapshot, SchemaIndex index, DiagramBox box)
+    private static (DiagramBox Box, bool Tree)? Parent(DiagramSnapshot snapshot, TreeIndex trees, DiagramBox box)
     {
         foreach (var link in snapshot.GetLinks(box.Id, DiagramLinkDirection.In))
         {
-            if (snapshot.TreesOf(index).IsTreeLink(link) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source) && !snapshot.TreesOf(index).IsHidden(source.Id))
+            if (trees.IsTreeLink(link) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source) && !trees.IsHidden(source.Id))
             {
                 return (source, true);
             }
         }
 
-        return snapshot.GetParent(box.Id) is { } parent ? (parent, false) : null;
+        return (snapshot.GetParent(box.Id) is { } parent) && !trees.IsHidden(parent.Id) ? (parent, false) : null;
     }
 
-    private static List<DiagramBox> Children(DiagramSnapshot snapshot, SchemaIndex index, DiagramBox box)
+    private static List<DiagramBox> Children(DiagramSnapshot snapshot, TreeIndex trees, DiagramBox box)
     {
-        var tree = TreeChildren(snapshot, index, box).Where(x => Selectable(snapshot, x, index)).ToList();
-        return tree.Count > 0 ? tree : [.. snapshot.GetChildren(box.Id).Where(x => Selectable(snapshot, x, index))];
+        var tree = TreeChildren(snapshot, trees, box).Where(x => Selectable(x, trees)).ToList();
+        return tree.Count > 0 ? tree : [.. snapshot.GetChildren(box.Id).Where(x => Selectable(x, trees))];
     }
 
-    private static IEnumerable<DiagramBox> TreeChildren(DiagramSnapshot snapshot, SchemaIndex index, DiagramBox box) =>
+    private static IEnumerable<DiagramBox> TreeChildren(DiagramSnapshot snapshot, TreeIndex trees, DiagramBox box) =>
         snapshot.GetLinks(box.Id, DiagramLinkDirection.Out)
-            .Where(x => snapshot.TreesOf(index).IsTreeLink(x) && !String.Equals(x.Target.ElementId, box.Id, StringComparison.Ordinal))
+            .Where(x => trees.IsTreeLink(x) && !String.Equals(x.Target.ElementId, box.Id, StringComparison.Ordinal))
             .Select(x => snapshot.Find(x.Target.ElementId))
             .OfType<DiagramBox>()
             .DistinctBy(static x => x.Id, StringComparer.Ordinal);
 
-    private static bool Selectable(DiagramSnapshot snapshot, DiagramBox box, SchemaIndex index) =>
-        ((ScriptTables.PermissionsOf(box, index) & DiagramPermissions.Select) != 0) && !snapshot.TreesOf(index).IsHidden(box.Id);
+    private static bool Selectable(DiagramBox box, TreeIndex trees) =>
+        ((ScriptTables.PermissionsOf(box, trees.Schema) & DiagramPermissions.Select) != 0) && !trees.IsHidden(box.Id);
 
-    private static DiagramPoint? Middle(DiagramSnapshot snapshot, SchemaIndex index, DiagramLink link)
+    private static DiagramPoint? Middle(DiagramSnapshot snapshot, TreeIndex trees, DiagramLink link)
     {
-        var (from, to) = snapshot.TreesOf(index).VisibleEnds(link);
+        var (from, to) = trees.VisibleEnds(link);
         if ((snapshot.Find(from.ElementId) is not DiagramBox source) || (snapshot.Find(to.ElementId) is not DiagramBox target))
         {
             return null;
         }
 
-        var start = index.ShownBounds(source).Center;
-        var end = index.ShownBounds(target).Center;
+        var start = trees.ShownBounds(source).Center;
+        var end = trees.ShownBounds(target).Center;
         return new DiagramPoint((start.X + end.X) / 2, (start.Y + end.Y) / 2);
     }
 

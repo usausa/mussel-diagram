@@ -115,7 +115,7 @@ public sealed partial class MusselDiagramView
                 await Dropping.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            () => Write(editor =>
             {
                 editor.Add(element!);
                 ApplySplice(editor, split);
@@ -191,7 +191,7 @@ public sealed partial class MusselDiagramView
             {
                 if (!String.Equals(oldText, newText, StringComparison.Ordinal) && (Snapshot.Find(elementId) is { } element))
                 {
-                    Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+                    Write(editor =>
                     {
                         editor.Replace(element switch
                         {
@@ -414,7 +414,7 @@ public sealed partial class MusselDiagramView
     }
 
     private List<(string Id, DiagramPoint Offset)> ShiftsOf(DiagramSnapshot trial, DiagramNode node, DiagramLink link) =>
-        InsertShiftEnabled && MoveEnabled ? InsertShift.Find(trial, Diagram.Index, node, link, Math.Max(FiniteOr(QuickAddSpacing, DefaultQuickAddSpacing), 0), SnapToGrid ? Diagram.Schema.GridSize : 0) : [];
+        InsertShiftEnabled && MoveEnabled ? InsertShift.Find(trial, TreesOf(trial), node, link, Math.Max(FiniteOr(QuickAddSpacing, DefaultQuickAddSpacing), 0), SnapToGrid ? Diagram.Schema.GridSize : 0) : [];
 
     private void ApplySplice(SnapshotEditor editor, Splice? splice)
     {
@@ -493,7 +493,7 @@ public sealed partial class MusselDiagramView
                 await Deleting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            () => Write(editor =>
             {
                 editor.Delete(ids);
                 foreach (var link in added)
@@ -531,7 +531,7 @@ public sealed partial class MusselDiagramView
             DiagramOperation.Paste,
             () =>
             {
-                var (result, reason) = Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, parent);
+                var (result, reason) = Internal.Clipboard.Paste(Snapshot, Diagram.Index, content, offset, pasted?.IdMap, Placed(parent));
                 pasted = result;
                 return reason;
             },
@@ -541,7 +541,7 @@ public sealed partial class MusselDiagramView
                 await Pasting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            () => Write(editor =>
             {
                 foreach (var element in pasted!.Elements)
                 {

@@ -86,6 +86,8 @@ public static class JapaneseTexts
             ["ToggleCollapse"] = "折りたたみ / 展開",
             ["ExpandAll"] = "すべて展開",
             ["CollapseAll"] = "すべて折りたたむ",
+            ["EnterGroup"] = "グループに入る",
+            ["ExitGroup"] = "グループから出る",
             ["ZoomIn"] = "拡大",
             ["ZoomOut"] = "縮小",
             ["ResetZoom"] = "100% で表示",

@@ -25,7 +25,7 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `PlacingItem` | `DiagramPaletteItem?` | `null` | The palette item that `Tool` `Place` places, before `PlacingType`; `@bind-PlacingItem` follows the item that the user picks. Setting `PlacingType` to a name clears it |
 | `ToolLocked` | `bool` | `false` | Keeps `Place` after an element is placed. Holding Ctrl (Cmd on Mac) does so for one press |
 | `MinZoom`, `MaxZoom` | `double` | `0.05`, `8` | Zoom limits; `MinZoom` is greater than 0 |
-| `DetailZoom` | `double` | `0` | Below this zoom, labels, ports, badges and collapse buttons are hidden (`mussel-diagram-low-detail`) |
+| `DetailZoom` | `double` | `0` | Below this zoom, labels, ports, badges, element buttons and collapse buttons are hidden (`mussel-diagram-low-detail`) |
 | `PageSize` | `DiagramSize?` | `null` | Page frames from the origin that cover the nodes and groups. Only the frames in view are drawn, and only the outer frame when a page is under 4 px on screen. Exports, fitting and snapping ignore them |
 | `PanBounds` | `DiagramRect?` | `null` | The visible area stays inside this rectangle, which is centered when it is smaller than the view. Without a finite area, nothing is limited |
 | `Background` | `RenderFragment?` | `null` | SVG of the app in diagram coordinates, above the grid and under the page frames and groups. The pointer does not hit it, fitting ignores it, and exports include it |
@@ -47,6 +47,9 @@ The view component. `Diagram` is required, and other attributes such as `class` 
 | `OsClipboardEnabled` | `bool` | `true` | Copy and cut also write to the OS clipboard, and paste reads it. `false` keeps them inside `Clipboard` |
 | `Issues` | `IReadOnlyList<DiagramIssue>?` | `null` | Issues to show on the elements |
 | `Overlays` | `IReadOnlyDictionary<string, DiagramOverlay>?` | `null` | State overlays by element ID |
+| `HiddenIds` | `IReadOnlyCollection<string>?` | `null` | Elements the view leaves out, with their descendants and links; see Views of a diagram |
+| `HighlightedIds` | `IReadOnlyCollection<string>?` | `null` | Dims every other element |
+| `RootId` | `string?` | `null` | Shows only what is in this tree group; `@bind-RootId` follows `EnterGroup` and `ExitGroup` |
 | `BadgeKinds` | `IReadOnlyList<DiagramBadgeKind>?` | `null` | Badge kinds of the overlays |
 | `ChildContent` | `RenderFragment?` | `null` | `DiagramTemplate` and `DiagramSelectionTemplate` elements |
 
@@ -64,6 +67,8 @@ A `double` that is not finite counts as its default.
 | `BackgroundClicked`, `BackgroundDoubleClicked` | `DiagramPointerEventArgs` | `Position` and the modifier keys |
 | `ContextMenuRequested` | `DiagramContextMenuEventArgs` | `ElementId`, `SelectedIds`, `Position`, `Anchor`, `Input` and `Version`; see Menus and selection buttons |
 | `BadgeClicked` | `DiagramBadgeClickedEventArgs` | `ElementId` and `Badge`, for kinds with `Clickable` |
+| `ElementButtonClicked` | `DiagramElementButtonClickedEventArgs` | `ElementId` and `Button`, for the `Buttons` of node types |
+| `RootIdChanged` | `string?` | The view entered or left a group, or the group is no longer in the diagram |
 | `Moving`, `Moved` | `DiagramMovingEventArgs`, `DiagramMovedEventArgs` | `ElementIds`, `Offset`, `ParentChanged`, `NewParentId` (`null` for the top level) and `TargetId` (the new parent of a drop on a node of an arranged tree, otherwise `null`) |
 | `Resizing`, `Resized` | `DiagramResizingEventArgs`, `DiagramResizedEventArgs` | `ElementId` and `Bounds` |
 | `Connecting`, `Connected` | `DiagramConnectingEventArgs`, `DiagramConnectedEventArgs` | `Source`, `Target`, `LinkType` and `PlacedElement` (from the type picker); `Connected` also has `LinkId` |
@@ -102,11 +107,44 @@ private async Task ReceiveAsync(DiagramExternalDataEventArgs e)
 | `OpenTypePickerAsync(position)` | Opens the type picker for quick add at a position, or at the pointer when `null` |
 | `PlaceAsync(elements, at)` | Adds elements such as a template as a paste with a position does: new IDs, the center at `at` on the grid (the middle of the view when `null`), the innermost tree group there that accepts them all as the parent, the nesting and count rules, `Pasting` and `Pasted`, the placed elements selected, and one undo step. A parent outside the elements is ignored, and elements that break the structure throw `DiagramException`. Returns `false` when nothing was placed: rejected, canceled, a read-only view, or no node or group |
 | `CreatePaletteItem(name)` | Makes a `DiagramPaletteItem` from what a copy of the selection holds; `null` when nothing can be copied |
+| `PickAsync(condition, cancellationToken)` | Lets the user press an element that meets the condition, and returns its ID; `null` when it is given up with Esc, another call or another diagram |
 | `Commands` | The `DiagramCommandRegistry` of the view |
 | `ExportSvgAsync(options, cancellationToken)`, `ExportImageAsync(options, cancellationToken)` | Export; see Export |
 | `FocusAsync()` | Gives the view the focus |
 
 `ZoomToFitAsync()`, `ZoomToSelectionAsync()`, `CenterOnAsync(id)` and the `EditText` command wait until the changes so far are drawn, so they can follow a change such as `ArrangeAsync` or `Add`.  
+
+### Views of a diagram
+
+`HiddenIds`, `HighlightedIds` and `RootId` belong to the view. They do not change the diagram and are not saved. Pass a new list to change one.
+
+```razor
+<MusselDiagramView @ref="view" Diagram="diagram" HiddenIds="hidden" HighlightedIds="highlighted" @bind-RootId="root" ElementButtonClicked="RunAsync" />
+
+@code {
+    private MusselDiagramView view = default!;
+
+    private string? root;
+
+    private IReadOnlyCollection<string> hidden = [];
+
+    private IReadOnlyCollection<string> highlighted = [];
+
+    // Only the devices of one site
+    private void Filter(string site) =>
+        hidden = [.. diagram.Snapshot.Nodes.Where(x => (x.Data as Device)?.Site != site).Select(x => x.Id)];
+
+    // A node and what it depends on
+    private void Highlight(string id) =>
+        highlighted = [id, .. diagram.Snapshot.GetUpstream(id).Select(x => x.Id)];
+
+    // A field that refers to a node of the diagram
+    private async Task ChooseAsync(Settings settings) =>
+        settings.DatabaseId = await view.PickAsync(x => x.Type == "database") ?? settings.DatabaseId;
+
+    private Task RunAsync(DiagramElementButtonClickedEventArgs e) => StartAsync(e.ElementId);
+}
+```
 
 ### Templates
 
@@ -184,7 +222,7 @@ Wraps HTML of the app so that a drag into a view starts from it. It does not nam
 | `Changed` | The enabled or checked state of a command changed; also after `Add`, `Remove`, `SetKeys` and `SetExecute`, and when the view gets another `Diagram` whose options differ |
 
 `DiagramCommand` has `Name`, `DisplayName`, `Keys`, `IsEnabled`, `IsChecked`, `CanExecute`, `GetIsChecked` and `Execute`. The functions receive `DiagramCommandContext`: `View`, `Diagram`, `SelectedIds` and `Argument`.  
-`DiagramCommands` holds the names of the built-in commands: `Undo`, `Redo`, `Delete`, `DeleteAndReconnect` (deletes and joins each link that entered the deleted elements to the ends reached through them, within the connection rules), `Cut`, `Copy`, `CopyImage` (a PNG of the selection, or of the diagram, to the OS clipboard), `Paste`, `PasteInPlace`, `Duplicate`, `SelectAll`, `ClearSelection`, `InvertSelection`, `SelectNodes` (with the groups), `SelectLinks`, `SelectUpstream`, `SelectDownstream`, `SelectConnected`, `EditText`, `QuickAdd`, `ChangeType` (opens the type picker, and keeps the ID, the center, the texts and the links), `ConnectSelected` (from the first of the two selected elements to the second), `Group`, `Ungroup`, `CreateOverlayGroup`, `AddMembers`, `RemoveMembers`, `BringToFront`, `SendToBack`, `BringForward`, `SendBackward`, `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom`, `DistributeHorizontally`, `DistributeVertically`, `ToggleLock`, `ResetLabels`, `ResetRoutes`, `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit`, `ZoomToSelection`, `NextIssue`, `PreviousIssue`, `MoveLeft`, `MoveRight`, `MoveUp`, `MoveDown`, `MoveLeftLarge`, `MoveRightLarge`, `MoveUpLarge`, `MoveDownLarge`, `MoveLeftByPixel`, `MoveRightByPixel`, `MoveUpByPixel`, `MoveDownByPixel`, `SelectNext`, `SelectPrevious`, `SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`, `SelectParent`, `SelectFirstChild`, `SelectPreviousSibling`, `SelectNextSibling`, `ToggleCollapse`, `ExpandAll`, `CollapseAll`, `MoveBranchUp`, `MoveBranchDown`, `MoveBranchLeft` and `MoveBranchRight`. The arguments are a type name for `Group`, `CreateOverlayGroup` and `ChangeType` (which then changes the type without the picker), and a `DiagramPoint` for `QuickAdd` and `Paste`.  
+`DiagramCommands` holds the names of the built-in commands: `Undo`, `Redo`, `Delete`, `DeleteAndReconnect` (deletes and joins each link that entered the deleted elements to the ends reached through them, within the connection rules), `Cut`, `Copy`, `CopyImage` (a PNG of the selection, or of the diagram, to the OS clipboard), `Paste`, `PasteInPlace`, `Duplicate`, `SelectAll`, `ClearSelection`, `InvertSelection`, `SelectNodes` (with the groups), `SelectLinks`, `SelectUpstream`, `SelectDownstream`, `SelectConnected`, `EditText`, `QuickAdd`, `ChangeType` (opens the type picker, and keeps the ID, the center, the texts and the links), `ConnectSelected` (from the first of the two selected elements to the second), `Group`, `Ungroup`, `CreateOverlayGroup`, `AddMembers`, `RemoveMembers`, `BringToFront`, `SendToBack`, `BringForward`, `SendBackward`, `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignTop`, `AlignMiddle`, `AlignBottom`, `DistributeHorizontally`, `DistributeVertically`, `ToggleLock`, `ResetLabels`, `ResetRoutes`, `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit`, `ZoomToSelection`, `NextIssue`, `PreviousIssue`, `MoveLeft`, `MoveRight`, `MoveUp`, `MoveDown`, `MoveLeftLarge`, `MoveRightLarge`, `MoveUpLarge`, `MoveDownLarge`, `MoveLeftByPixel`, `MoveRightByPixel`, `MoveUpByPixel`, `MoveDownByPixel`, `SelectNext`, `SelectPrevious`, `SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`, `SelectParent`, `SelectFirstChild`, `SelectPreviousSibling`, `SelectNextSibling`, `ToggleCollapse`, `ExpandAll`, `CollapseAll`, `MoveBranchUp`, `MoveBranchDown`, `MoveBranchLeft`, `MoveBranchRight`, `EnterGroup` and `ExitGroup`. The arguments are a type name for `Group`, `CreateOverlayGroup` and `ChangeType` (which then changes the type without the picker), and a `DiagramPoint` for `QuickAdd` and `Paste`.  
 Keys are strings such as `Ctrl+Shift+Z`, with the modifiers `Ctrl`, `Alt` and `Shift`. `Control`, `Meta` and `Cmd` are read as `Ctrl`, and a key with another modifier never matches. On Mac, `Ctrl` matches ⌘; a key pressed with the Control key of a Mac or with the Windows key matches no command. `DiagramCommand.Keys` returns the keys in the form the registry keeps: `Ctrl` for `Control`, `Meta` and `Cmd`, the modifiers in the order `Ctrl`, `Alt`, `Shift`, and the key in capitals or in the case of its name (`Enter` for `enter`, `F2` for `f2`).  
 The key is a letter, a digit, a symbol, `Plus`, `Minus`, `Space` or a name of `KeyboardEvent.key` such as `Enter`, `ArrowUp`, `F2` or `Pause`, in any case. `+` and `-` are read as `Plus` and `Minus`, and `=` and `_` with `Ctrl` as `Plus` and `Minus`. A key is compared in capitals one character at a time; a character whose capital is longer, such as ß, stays as it is, and the ı key is written as I. With Shift, a letter with capital and small forms keeps `Shift` (`Ctrl+Shift+Ä`); any other character, such as a digit, a symbol, kana, Hangul or an Arabic letter, is written as the character it types, without `Shift` (`Ctrl+!` on a US keyboard), and `Plus` and `Minus` are written without `Shift`. With Alt, a letter or a digit is the key pressed, and Shift is written (`Alt+1`, `Alt+Shift+1`).  
 A check added to `EditText` with `SetCanExecute` also decides whether typing starts editing.  
@@ -299,6 +337,7 @@ An immutable record.
 | `IconSets` | `DiagramIconSet`; see Icons |
 | `Presets` | `DiagramPreset`: a `Name` and a `DiagramLook` that types refer to |
 | `Renames` | `ImmutableDictionary<string, string>`: new names by the old names of types and icons (`prefix:id`). Elements with an unregistered old name get the new one on loading, pasting, `PlaceAsync` and replacing the schema |
+| `PortKinds` | `DiagramPortKind`: the `Name` of a port kind, its `Stroke`, and the `StrokeWidth` of its links. A link between two kinds has the error color |
 | `DefaultLinkType`, `DefaultGroupType` | Type names |
 | `GridSize` | Grid spacing (default 10): the grid of the view, snapping, and the bends of orthogonal routes, which also keep off the lines of other links by it. `0` turns the rounding off and hides the grid |
 | `Router` | `IDiagramRouter?`; the built-in router when `null` |
@@ -311,7 +350,7 @@ An immutable record.
 |---|---|
 | `DiagramType` | The abstract base of the types: `Name`, `DisplayName`, `Description` (plain text for the tooltips of palette items and under the type picker), `Category`, `SearchWords`, `DataType` (`JsonTypeInfo?`), `DefaultData`, `GetReferences` (the shared item IDs in the data), `Permissions` (all by default) |
 | `DiagramBoxType` | The abstract base of node and group types: `Look`, `Size`, `MinSize`, `MaxSize` (`null` for no limit; both limit resizing by hand), `Sizing` (`DiagramSizing`: `Manual` or `Content`; a `Content` node takes the size of the text of its inside slots, and a `Content` group the size of its children), `Slots`, `Ports`, `RowHeaderHeight` and `RowHeight` (20) for port rows, `GetPorts` (ports from the data), `ConnectsAsWhole`, `InPalette`, `CreateContent`, `AllowedParents`, `TopLevel`, `StayInParent`, `MoveAxis` (`DiagramMoveAxis`: `Both` (default), `Horizontal` or `Vertical`; a drag, align and distribute move its elements only along that axis, and a commit off the axis is refused with `Permission`), `MaxCount`, `Required`, `Undeletable`, `Start`, `GetTooltip` |
-| `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent) and `TreeArrangement` (`IDiagramTreeLayout?`: `DiagramTreeLayout` or `DiagramMindMapLayout`; arranges the tree under its nodes in every change, see Layout) |
+| `DiagramNodeType` | A `DiagramBoxType` with `Attachable` (its nodes can be on the frame of their parent), `TreeArrangement` (`IDiagramTreeLayout?`: `DiagramTreeLayout` or `DiagramMindMapLayout`; arranges the tree under its nodes in every change, see Layout) and `Buttons` (`DiagramElementButton`) |
 | `DiagramGroupType` | A `DiagramBoxType` with `Kind`, `Padding` (20, 40, 20, 20), `Header`, `AllowedChildren`, `AllowedMembers`, `MaxChildren` (`int?`, no limit by default; how many elements its tree groups take directly, those on the frame included), `FillHitTest`, `SelectsFirst` (`false`; a press inside selects the group first, and the next press the element), `Collapsible` (`false`; its tree groups collapse to their header band with a button in it), `Layout` (`IDiagramLayout?`, for its children when arranging) and `Arrangement` (`DiagramStackLayout?`, which places its children in every change); see Layout |
 | `DiagramLinkType` | A `DiagramType` with `Look`, `Form` (`DiagramLineForm`: `Orthogonal`, `Straight` or `Curved`), `CornerRadius` (0, rounds the bends of polylines), `Jump` (`DiagramLineJump`: `None`, `Arc` or `Gap`, the form of the jumps over crossing links), `StubLength` (20), `ObstacleMargin` (10), `SourceMarker`, `TargetMarker` (`DiagramMarker`: `None`, `Arrow`, `OpenArrow`, `Circle` or `Diamond`), `MarkerSize` (10, the length of the markers of both ends; `0` draws none), `EndsAtGroup` (`false`; its links end at the frame of the outermost tree group around each end that does not hold the other end), `Slots` (`DiagramLinkLabelSlot`), `Router`, `AllowSelf`, `AllowDuplicate` (`false`), `AllowCrossParent`, `AllowCycles` (`true`), `Tree` (`false`; its links are tree links from the parent (source) to the child (target), and moving an element moves what its tree links reach), `GetTooltip` |
 | `DiagramSharedItemType` | A `DiagramType` with `MaxCount`, `Required` and `Undeletable` |
@@ -325,6 +364,7 @@ An immutable record.
 | `DiagramLinkLabelSlot` | `Name`, `Placement` (`DiagramLinkLabelPlacement`: `Source`, `Middle` (default) or `Target`), `Distance` (from the end along the route, 12; not used at `Middle`), `Side` (`DiagramLinkLabelSide`: `On` (default) or `Beside`), `Format`, `Width` (none wraps only at line breaks), `MaxLines`, `KeepWithNext`, `Editable` (links are edited in place only when their type declares slots), `DefaultText` |
 | `DiagramTextFormat` | `FontFamily`, `FontSize`, `FontWeight`, `Color`, `Alignment` (`DiagramTextAlignment`: `Start`, `Center` or `End`) |
 | `DiagramPortDefinition` | `Id`, `Direction`, `Kind`, `Side`, `Ratio`, `Row`, `Offset`, `MaxLinks`, `Required`, `Accepts`, `Rejects`, `LinkType`, `SwitchGroup` (a name; when an element moves or changes its size, its links go to the nearest port with the same name), `Label`, `Visibility` (`DiagramPortVisibility`: `Always`, `WhileConnecting` or `Hover`) |
+| `DiagramElementButton` | `Name`, `DisplayName` (the tooltip), `Side` (`Right`), `Icon`, `IsVisible` and `IsEnabled` (functions that receive the node) |
 | `DiagramGroupHeader` | `Form` (`DiagramHeaderForm`: `TopLeft`, `TopCenter` or `NameOnly`), `IconSize`, `NameLeft`, `NameTop`, `NameAlignment` |
 
 `DiagramLabelPlacement`: inside `TopLeft`, `Top`, `TopRight`, `Left`, `Center`, `Right`, `BottomLeft`, `Bottom`, `BottomRight`; outside `Above`, `Below`, `Before`, `After`; and `Header`. `DiagramSide`: `Top`, `Right`, `Bottom` or `Left`. `Row` places a port on the left or right side by the rows of the type.  
@@ -458,7 +498,7 @@ Tooltips, classes and styles are not exported; `data-id` and `data-type` are kep
 | `EmbedFonts` | `false` | Embeds the fonts the page loaded with `@font-face` and the diagram uses |
 | `ElementIds` | Empty | Exports only these elements, with the descendants of tree groups, the members of overlay groups and the links between them. IDs not in the diagram are ignored |
 | `Bounds` | `null` | Exports this area in diagram coordinates as it is, without `Margin`, and cuts what sticks out. Bounds that are not finite or have no area count as not given |
-| `EmbedDiagram` | `false` | Puts the JSON of the diagram into the file, so that `Load` opens it again. With `ElementIds`, it holds the exported elements and the shared items they refer to |
+| `EmbedDiagram` | `false` | Puts the JSON of what the view shows into the file, so that `Load` opens it again. With `ElementIds`, it holds the exported elements and the shared items they refer to |
 
 With `ElementIds`, the area is the bounds of those elements plus `Margin`, and the background is cut to it; when none is left, `Content` is `null`. An overlay group is exported when all its members are. `Viewport.VisibleBounds` as `Bounds` and `Viewport.Zoom` as `Scale` export what the view shows at its size on the screen.  
 
@@ -517,7 +557,8 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `--mussel-diagram-selection-color`, `--mussel-diagram-handle-fill` | The selection frame, highlighted links and handles. The selection color also draws the keyboard focus of the view, the border of the search boxes of the type picker and the palette while they have the focus, and the selected elements in the minimap; the palette and the minimap declare it too |
 | `--mussel-diagram-guide-color`, `--mussel-diagram-candidate-color`, `--mussel-diagram-drop-target-color`, `--mussel-diagram-not-allowed-color` | Guides, connection candidates, drop targets and places where an element cannot go |
 | `--mussel-diagram-pending-opacity` | Elements awaiting a commit |
-| `--mussel-diagram-error-color`, `--mussel-diagram-warning-color` | Elements with issues |
+| `--mussel-diagram-dimmed-opacity` | Elements that `HighlightedIds` leaves out |
+| `--mussel-diagram-error-color`, `--mussel-diagram-warning-color` | Elements with issues, and links between ports of different kinds (`PortKinds`) |
 | `--mussel-diagram-badge-default`, `--mussel-diagram-badge-info`, `--mussel-diagram-badge-success`, `--mussel-diagram-badge-warning`, `--mussel-diagram-badge-error`, `--mussel-diagram-badge-text` | Badge tones and their text |
 | `--mussel-diagram-palette-background`, `--mussel-diagram-palette-hover`, `--mussel-diagram-palette-shape-fill`, `--mussel-diagram-palette-shape-stroke` | The palette |
 | `--mussel-diagram-minimap-background`, `--mussel-diagram-minimap-node-fill`, `--mussel-diagram-minimap-node-stroke`, `--mussel-diagram-minimap-group-fill`, `--mussel-diagram-minimap-group-stroke` | The minimap, and its nodes and groups without their own colors |
@@ -535,6 +576,7 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `data-template` | Nodes drawn by a template |
 | `data-selected`, `data-not-allowed`, `data-candidate`, `data-drop-target`, `data-pending`, `data-split-target`, `data-reconnecting`, `data-editing` | Built-in states that the view sets while editing, also on a link that a dropped node splits, a link whose end moves and a label being written; hover is `:hover` |
 | `mussel-diagram-error`, `mussel-diagram-warning`, `mussel-diagram-locked`, `mussel-diagram-unregistered` | Built-in states from issues, locks of nodes and groups, and unregistered types |
+| `mussel-diagram-mismatched`, `data-highlighted` | Links between ports of different kinds, and the elements that are not dimmed |
 | `mussel-diagram-fixed`, `mussel-diagram-unconnectable`, `mussel-diagram-fill-hit` | Elements that cannot move or connect (on a link, its labels cannot move), and groups whose fill is hit-tested |
 | `data-direction` (`in`, `out` or `both`) and `data-kind` on ports | Ports by direction and kind |
 | `data-hidden` and `data-revealed` on ports | Hidden ports, and those shown while a link end looks for a target |
@@ -544,6 +586,7 @@ These are for the diagram only. Set them on `.mussel-diagram` or on a `class` gi
 | `--mussel-diagram-override-fill`, `--mussel-diagram-override-stroke`, `--mussel-diagram-override-stroke-width`, `--mussel-diagram-override-dash`, `--mussel-diagram-override-opacity` | Render overrides, set on the element |
 | `mussel-diagram-badge` and `data-tone` | Badges and their tones |
 | `mussel-diagram-collapse` and `data-collapsed` | The button that collapses and expands an element, and the one of a collapsed element |
+| `mussel-diagram-button`, `data-button` and `data-disabled` | The buttons of node types, their names, and the ones that cannot be used |
 | `data-over` and `data-dragging` on the minimap | Set while the pointer is over the frame, and while it drags; CSS sets the cursor under them |
 | `mussel-diagram-nodrag`, `mussel-diagram-nowheel` | Set by the app on elements in templates |
 | `mussel-diagram-cursor` | An element that covers the view and shows the cursor while an operation runs |

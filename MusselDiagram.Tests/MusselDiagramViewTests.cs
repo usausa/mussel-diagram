@@ -618,6 +618,23 @@ public sealed class MusselDiagramViewTests : BunitContext
     }
 
     [Theory]
+    [InlineData("c", null, null, "vpc,team(b),zone(vpc),a,b,ab")]
+    [InlineData("vpc", null, null, "team(b,c),b,c,bc")]
+    [InlineData(null, "vpc", null, "a")]
+    [InlineData("a", null, "vpc,b", "vpc,zone(vpc),b")]
+    public async Task TheEmbeddedDiagramHasOnlyWhatTheViewShows(string? hidden, string? root, string? ids, string expected)
+    {
+        var diagram = CreateExportDiagram();
+
+        var content = await ExportContentAsync(diagram, TinyPng, new DiagramImageExportOptions { EmbedDiagram = true, ElementIds = [.. ids?.Split(',') ?? []] }, hidden?.Split(','), root);
+
+        using var stream = new MemoryStream(content);
+        var snapshot = (await DiagramJson.ReadAsync(stream, diagram.Schema, Xunit.TestContext.Current.CancellationToken)).Snapshot;
+        Assert.Equal(expected, String.Join(',', snapshot.Groups.Select(static x => x.MemberIds.IsEmpty ? x.Id : $"{x.Id}({String.Join(',', x.MemberIds)})").Concat(snapshot.Nodes.Select(static x => x.Id)).Concat(snapshot.Links.Select(static x => x.Id))));
+        Assert.All(snapshot.Nodes, x => Assert.Equal(snapshot.Contains("vpc") && (x.Id == "a") ? "vpc" : null, x.ParentId));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AnExportWaitsForTheRoutesStillBeingComputed(bool whileMeasuring)
@@ -1508,7 +1525,7 @@ public sealed class MusselDiagramViewTests : BunitContext
         return diagram;
     }
 
-    private async Task<byte[]> ExportContentAsync(Diagram diagram, byte[] image, object options)
+    private async Task<byte[]> ExportContentAsync(Diagram diagram, byte[] image, object options, string[]? hidden = null, string? root = null)
     {
         var reference = new StreamReference(image);
         await using (reference.ConfigureAwait(true))
@@ -1516,7 +1533,7 @@ public sealed class MusselDiagramViewTests : BunitContext
             var controller = module.SetupModule("attach", static _ => true);
             controller.Setup<string>("exportDiagram", static _ => true).SetResult(DrawnExport);
             controller.Setup<IJSStreamReference>("takeExport", static _ => true).SetResult(reference);
-            var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+            var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram).Add(p => p.HiddenIds, hidden).Add(p => p.RootId, root));
             Task<DiagramExportResult>? export = null;
             await cut.InvokeAsync(() =>
             {

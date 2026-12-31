@@ -21,6 +21,7 @@
     --mussel-diagram-scroll-bar-color: rgba(87, 96, 106, 0.4);
     --mussel-diagram-scroll-bar-hover-color: rgba(87, 96, 106, 0.7);
     --mussel-diagram-pending-opacity: 0.6;
+    --mussel-diagram-dimmed-opacity: 0.25;
     --mussel-diagram-error-color: var(--mussel-critical, #cf222e);
     --mussel-diagram-warning-color: #bf8700;
     --mussel-diagram-badge-default: #57606a;
@@ -120,6 +121,10 @@
     opacity: var(--mussel-diagram-override-opacity, 1);
 }
 
+:where(.mussel-diagram-canvas[data-highlighting]) :is(.mussel-diagram-node, .mussel-diagram-group, .mussel-diagram-link, .mussel-diagram-badge-set):not(:where([data-highlighted])) {
+    opacity: calc(var(--mussel-diagram-dimmed-opacity) * var(--mussel-diagram-override-opacity, 1));
+}
+
 .mussel-diagram-shape {
     fill: var(--mussel-diagram-override-fill, var(--mussel-diagram-shape-fill, var(--mussel-diagram-node-fill)));
     stroke: var(--mussel-diagram-override-stroke, var(--mussel-diagram-shape-stroke, var(--mussel-diagram-node-stroke)));
@@ -180,7 +185,7 @@
 
 .mussel-diagram-port {
     fill: var(--mussel-diagram-port-fill);
-    stroke: var(--mussel-diagram-port-stroke);
+    stroke: var(--mussel-diagram-port-kind-stroke, var(--mussel-diagram-port-stroke));
     stroke-width: 1.5;
     vector-effect: non-scaling-stroke;
     pointer-events: visible;
@@ -254,6 +259,38 @@
     pointer-events: none;
 }
 
+.mussel-diagram-button {
+    pointer-events: visible;
+    cursor: pointer;
+}
+
+.mussel-diagram-button > rect {
+    fill: var(--mussel-diagram-background);
+    stroke: var(--mussel-diagram-node-stroke);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+.mussel-diagram-button[data-disabled] {
+    cursor: inherit;
+}
+
+.mussel-diagram-button[data-disabled] > .mussel-diagram-button-icon {
+    opacity: 0.4;
+}
+
+@media (hover: hover) {
+    .mussel-diagram-button:not([data-disabled]):hover > rect {
+        stroke: var(--mussel-diagram-selection-color);
+        stroke-width: 2;
+    }
+}
+
+.mussel-diagram-button-icon {
+    color: var(--mussel-diagram-text-color);
+    fill: var(--mussel-diagram-text-color);
+}
+
 .mussel-diagram-link-hit {
     fill: none;
     stroke: transparent;
@@ -273,6 +310,7 @@
     stroke: var(--mussel-diagram-override-stroke, var(--mussel-diagram-warning-color));
 }
 
+.mussel-diagram-mismatched > .mussel-diagram-link-line,
 .mussel-diagram-error > .mussel-diagram-link-line {
     stroke: var(--mussel-diagram-override-stroke, var(--mussel-diagram-error-color));
 }
@@ -423,6 +461,10 @@
 .mussel-diagram-pan-tool,
 .mussel-diagram-pan-tool * {
     cursor: grab;
+}
+
+.mussel-diagram-canvas[data-picking] :is([data-highlighted], [data-highlighted] *) {
+    cursor: pointer;
 }
 
 .mussel-diagram-cursor {
@@ -620,7 +662,7 @@
     pointer-events: none;
 }
 
-.mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges, .mussel-diagram-collapse) {
+.mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges, .mussel-diagram-collapse, .mussel-diagram-button) {
     display: none;
 }
 
@@ -725,6 +767,10 @@
 
 :where(.mussel-diagram) [data-pending] {
     opacity: calc(var(--mussel-diagram-pending-opacity) * var(--mussel-diagram-override-opacity, 1));
+}
+
+:where(.mussel-diagram) :where(.mussel-diagram-canvas[data-highlighting]) [data-pending]:not(:where([data-highlighted])) {
+    opacity: calc(min(var(--mussel-diagram-pending-opacity), var(--mussel-diagram-dimmed-opacity)) * var(--mussel-diagram-override-opacity, 1));
 }
 
 .mussel-diagram-scroll-bar {
@@ -1142,13 +1188,14 @@
         --mussel-diagram-text-color: CanvasText !important;
     }
 
-    :where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape, .mussel-diagram-collapse) {
+    :where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape, .mussel-diagram-collapse, .mussel-diagram-port) {
         --mussel-diagram-override-fill: initial !important;
         --mussel-diagram-override-stroke: initial !important;
         --mussel-diagram-shape-fill: initial !important;
         --mussel-diagram-shape-stroke: initial !important;
         --mussel-diagram-link-stroke: initial !important;
         --mussel-diagram-marker-color: initial !important;
+        --mussel-diagram-port-kind-stroke: initial !important;
     }
 
     :where(.mussel-diagram-label) {
@@ -1168,6 +1215,7 @@
     }
 
     .mussel-diagram-error > .mussel-diagram-shape,
+    .mussel-diagram-mismatched > .mussel-diagram-link-line,
     .mussel-diagram-error > .mussel-diagram-link-line {
         stroke-width: var(--mussel-diagram-override-stroke-width, 3);
         stroke-dasharray: var(--mussel-diagram-override-dash, none);

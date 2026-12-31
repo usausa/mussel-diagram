@@ -53,7 +53,7 @@ internal static class TreeEdits
         }
 
         var trees = snapshot.TreesOf(index);
-        if (trees.IsHidden(targetId) || (ArrangementOf(snapshot, index, trees, targetId) is null))
+        if (trees.IsInClosedBranch(targetId) || (ArrangementOf(snapshot, index, trees, targetId) is null))
         {
             return null;
         }
@@ -172,7 +172,7 @@ internal static class TreeEdits
         var siblings = new List<DiagramBox>();
         foreach (var child in trees.ChildrenOf(parentId))
         {
-            if (!trees.IsHidden(child) && String.Equals(trees.ParentOf(child), parentId, StringComparison.Ordinal) && (snapshot.Find(child) is DiagramBox sibling) && !IsHeld(sibling, index, trees, snapshot.Find) &&
+            if (!trees.IsInClosedBranch(child) && String.Equals(trees.ParentOf(child), parentId, StringComparison.Ordinal) && (snapshot.Find(child) is DiagramBox sibling) && !IsHeld(sibling, index, trees, snapshot.Find) &&
                 (!split || (SideOf(root, sibling) == SideOf(root, box))))
             {
                 siblings.Add(sibling);

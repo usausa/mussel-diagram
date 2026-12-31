@@ -20,7 +20,7 @@ public sealed partial class MusselDiagramView
 
     private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, int Count) arrangeable;
 
-    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, DiagramPoint Center, bool[] Ahead, bool Parent, bool Child, bool Previous, bool Next) keySelection;
+    private (DiagramSnapshot Snapshot, TreeIndex Trees, IReadOnlyList<string> Selection, DiagramPoint Center, bool[] Ahead, bool Parent, bool Child, bool Previous, bool Next) keySelection;
 
     public DiagramCommandRegistry Commands => commands ??= CreateCommands();
 
@@ -150,6 +150,7 @@ public sealed partial class MusselDiagramView
         RegisterSelect(DiagramCommands.SelectNextSibling, "Ctrl+Shift+ArrowRight", c => KeySelectionOf(c.SelectedIds).Next);
         RegisterSelections();
         RegisterTrees();
+        RegisterRoot();
         commands.Edited += (_, _) => OnCommandsEdited();
         commands.Refresh();
         return commands;
@@ -189,16 +190,16 @@ public sealed partial class MusselDiagramView
     private void RegisterSelect(string name, string key, Func<DiagramCommandContext, bool> canExecute) =>
         Register(name, [key], c => SelectionEnabled && canExecute(c), _ => KeySelectAsync(name), true);
 
-    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, DiagramPoint Center, bool[] Ahead, bool Parent, bool Child, bool Previous, bool Next) KeySelectionOf(IReadOnlyList<string> selection)
+    private (DiagramSnapshot Snapshot, TreeIndex Trees, IReadOnlyList<string> Selection, DiagramPoint Center, bool[] Ahead, bool Parent, bool Child, bool Previous, bool Next) KeySelectionOf(IReadOnlyList<string> selection)
     {
         var center = Center;
-        if (!ReferenceEquals(keySelection.Snapshot, Snapshot) || !ReferenceEquals(keySelection.Index, Diagram.Index) || !ReferenceEquals(keySelection.Selection, selection) || ((selection.Count == 0) && !keySelection.Center.Equals(center)))
+        if (!ReferenceEquals(keySelection.Snapshot, Snapshot) || !ReferenceEquals(keySelection.Trees, Trees) || !ReferenceEquals(keySelection.Selection, selection) || ((selection.Count == 0) && !keySelection.Center.Equals(center)))
         {
             var snapshot = Snapshot;
-            var index = Diagram.Index;
-            bool[] ahead = [.. new[] { DiagramSide.Left, DiagramSide.Right, DiagramSide.Top, DiagramSide.Bottom }.Select(x => KeySelection.HasNeighbor(snapshot, index, selection, center, x))];
-            var (previous, next) = KeySelection.Siblings(snapshot, index, selection);
-            keySelection = (snapshot, index, selection, center, ahead, KeySelection.CanSelectParent(snapshot, index, selection), KeySelection.CanSelectFirstChild(snapshot, index, selection), previous, next);
+            var trees = Trees;
+            bool[] ahead = [.. new[] { DiagramSide.Left, DiagramSide.Right, DiagramSide.Top, DiagramSide.Bottom }.Select(x => KeySelection.HasNeighbor(snapshot, trees, selection, center, x))];
+            var (previous, next) = KeySelection.Siblings(snapshot, trees, selection);
+            keySelection = (snapshot, trees, selection, center, ahead, KeySelection.CanSelectParent(snapshot, trees, selection), KeySelection.CanSelectFirstChild(snapshot, trees, selection), previous, next);
         }
 
         return keySelection;
@@ -420,7 +421,7 @@ public sealed partial class MusselDiagramView
             {
                 if (result.Edit is { } change)
                 {
-                    Diagram.Write(null, DiagramChangeOrigin.User, change);
+                    Write(change);
                 }
             },
             null).ConfigureAwait(true);
@@ -441,7 +442,7 @@ public sealed partial class MusselDiagramView
                 return null;
             },
             null,
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.Reorder(ids, move)),
+            () => Write(editor => editor.Reorder(ids, move)),
             null);
     }
 
@@ -478,7 +479,7 @@ public sealed partial class MusselDiagramView
                     return;
                 }
 
-                Diagram.Write(null, DiagramChangeOrigin.User, editor => editor.MoveEach(moves));
+                Write(editor => editor.MoveEach(moves));
             },
             null);
     }
@@ -505,7 +506,7 @@ public sealed partial class MusselDiagramView
                 return null;
             },
             null,
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            () => Write(editor =>
             {
                 foreach (var link in links)
                 {
@@ -528,7 +529,7 @@ public sealed partial class MusselDiagramView
                 return null;
             },
             null,
-            () => Diagram.Write(null, DiagramChangeOrigin.User, editor =>
+            () => Write(editor =>
             {
                 foreach (var item in items)
                 {

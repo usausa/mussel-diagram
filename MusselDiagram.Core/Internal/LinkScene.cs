@@ -11,13 +11,13 @@ internal readonly record struct LanePair(string First, string Second, string? Fi
     public ushort Key => IsLoop ? LoopKey : (ushort)(HashCode.Combine(First, Second, FirstPort, SecondPort) | 2);
 }
 
-internal sealed record LinkScene(SchemaIndex Schema, TreeIndex Trees, Func<string, DiagramElement?> Find, Func<ObstacleIndex> Obstacles)
+internal sealed record LinkScene(SchemaIndex Schema, TreeIndex Trees, Func<string, DiagramElement?> Find, Func<string?, ObstacleIndex> Obstacles)
 {
     public ushort KeyOf(DiagramLink link) => PairOf(link)?.Key ?? LanePair.NoKey;
 
     public LanePair? PairOf(DiagramLink link)
     {
-        if (link.IsManual || Trees.IsHidden(link.Id))
+        if (link.IsManual || Trees.IsInClosedBranch(link.Id))
         {
             return null;
         }

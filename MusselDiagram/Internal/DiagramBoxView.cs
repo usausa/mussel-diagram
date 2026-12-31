@@ -18,6 +18,8 @@ internal sealed class DiagramBoxView : ComponentBase
 
     private CollapseButton? renderedCollapse;
 
+    private bool renderedHighlighted;
+
     [Parameter]
     [EditorRequired]
     public DiagramBox Box { get; set; } = default!;
@@ -36,8 +38,14 @@ internal sealed class DiagramBoxView : ComponentBase
     [Parameter]
     public CollapseButton? Collapse { get; set; }
 
+    [Parameter]
+    public bool Highlighted { get; set; }
+
+    [Parameter]
+    public bool Buttons { get; set; }
+
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Box, renderedBox) || !ReferenceEquals(Context, renderedContext) || (Templates.Version != renderedTemplates) || !ReferenceEquals(Look, renderedLook) || (Collapse != renderedCollapse);
+        !ReferenceEquals(Box, renderedBox) || !ReferenceEquals(Context, renderedContext) || (Templates.Version != renderedTemplates) || !ReferenceEquals(Look, renderedLook) || (Collapse != renderedCollapse) || (Highlighted != renderedHighlighted);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
@@ -46,6 +54,7 @@ internal sealed class DiagramBoxView : ComponentBase
         renderedTemplates = Templates.Version;
         renderedLook = Look;
         renderedCollapse = Collapse;
+        renderedHighlighted = Highlighted;
         var box = Box;
         var type = Context.Index.FindBoxType(box);
         var look = type is null ? null : Context.Index.LookOf(type);
@@ -74,6 +83,11 @@ internal sealed class DiagramBoxView : ComponentBase
             builder.AddAttribute(113, "data-fit", $"{Svg.Number(width)} {Svg.Number(height)}");
         }
 
+        if (Highlighted)
+        {
+            builder.AddAttribute(117, "data-highlighted", string.Empty);
+        }
+
         if (Context.Tooltips && (TooltipOf(box, type, Look) is { } tooltip))
         {
             builder.OpenElement(7, "title");
@@ -90,6 +104,7 @@ internal sealed class DiagramBoxView : ComponentBase
             builder.CloseComponent();
             AddPorts(builder, box, width, height);
             AddCollapse(builder);
+            AddButtons(builder, type);
             builder.CloseElement();
             return;
         }
@@ -190,6 +205,7 @@ internal sealed class DiagramBoxView : ComponentBase
 
         AddPorts(builder, box, width, height);
         AddCollapse(builder);
+        AddButtons(builder, type);
         builder.CloseElement();
     }
 
@@ -202,14 +218,7 @@ internal sealed class DiagramBoxView : ComponentBase
 
         builder.OpenElement(100, "g");
         builder.AddAttribute(101, "class", "mussel-diagram-collapse");
-        builder.AddAttribute(102, "data-side", button.Side switch
-        {
-            DiagramSide.Left => "left",
-            DiagramSide.Right => "right",
-            DiagramSide.Top => "top",
-            DiagramSide.Bottom => "bottom",
-            _ => null
-        });
+        builder.AddAttribute(102, "data-side", SideName(button.Side));
         if (button.Collapsed)
         {
             builder.AddAttribute(103, "data-collapsed", string.Empty);
@@ -237,6 +246,71 @@ internal sealed class DiagramBoxView : ComponentBase
         builder.CloseElement();
     }
 
+    private void AddButtons(RenderTreeBuilder builder, DiagramBoxType? type)
+    {
+        if (!Buttons || (Box is not DiagramNode node) || (type is not DiagramNodeType nodeType))
+        {
+            return;
+        }
+
+        foreach (var place in ElementButton.Of(Context.Index, node, nodeType, Collapse?.Side))
+        {
+            var button = place.Button;
+            builder.OpenElement(120, "g");
+            builder.AddAttribute(121, "class", "mussel-diagram-button");
+            builder.AddAttribute(122, "data-button", button.Name);
+            builder.AddAttribute(123, "data-side", SideName(button.Side));
+            builder.AddAttribute(124, "data-reach", Svg.Number(place.Reach));
+            if (!place.Enabled)
+            {
+                builder.AddAttribute(125, "data-disabled", string.Empty);
+            }
+
+            builder.AddAttribute(126, "transform", Svg.Translate(place.Position.X, place.Position.Y));
+            if (Context.Tooltips && !String.IsNullOrEmpty(button.DisplayName))
+            {
+                builder.OpenElement(127, "title");
+                builder.AddContent(128, button.DisplayName);
+                builder.CloseElement();
+            }
+
+            builder.OpenElement(130, "rect");
+            builder.AddAttribute(131, "width", Svg.Number(ElementButton.Size));
+            builder.AddAttribute(132, "height", Svg.Number(ElementButton.Size));
+            builder.CloseElement();
+
+            var icon = Context.Index.IconNameOf(button.Icon);
+            if (Context.FindIconId(icon) is { } iconId)
+            {
+                var dark = Context.HasDarkIcon(icon);
+                var size = ElementButton.Size - (ElementButton.IconInset * 2);
+                builder.OpenElement(140, "use");
+                builder.AddAttribute(141, "class", dark ? "mussel-diagram-button-icon mussel-diagram-icon-light" : "mussel-diagram-button-icon");
+                builder.AddAttribute(142, "href", $"#{iconId}");
+                builder.AddAttribute(143, "x", Svg.Number(ElementButton.IconInset));
+                builder.AddAttribute(144, "y", Svg.Number(ElementButton.IconInset));
+                builder.AddAttribute(145, "width", Svg.Number(size));
+                builder.AddAttribute(146, "height", Svg.Number(size));
+                builder.CloseElement();
+                if (dark)
+                {
+                    Svg.AddDarkIcon(builder, 150, "mussel-diagram-button-icon mussel-diagram-icon-dark", iconId, ElementButton.IconInset, ElementButton.IconInset, size, size);
+                }
+            }
+
+            builder.CloseElement();
+        }
+    }
+
+    private static string? SideName(DiagramSide? side) => side switch
+    {
+        DiagramSide.Left => "left",
+        DiagramSide.Right => "right",
+        DiagramSide.Top => "top",
+        DiagramSide.Bottom => "bottom",
+        _ => null
+    };
+
     private void AddPorts(RenderTreeBuilder builder, DiagramBox box, double width, double height)
     {
         var local = new DiagramRect(0, 0, width, height);
@@ -263,6 +337,11 @@ internal sealed class DiagramBoxView : ComponentBase
             else if (port.Definition.Visibility == DiagramPortVisibility.Hover)
             {
                 builder.AddAttribute(89, "data-hover", string.Empty);
+            }
+
+            if (Context.Index.PortKindOf(port) is { Stroke: { } stroke })
+            {
+                builder.AddAttribute(118, "style", $"--mussel-diagram-port-kind-stroke: {stroke};");
             }
 
             if (Context.Tooltips && !String.IsNullOrEmpty(port.Definition.Label))

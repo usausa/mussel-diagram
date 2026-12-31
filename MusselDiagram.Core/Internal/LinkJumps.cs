@@ -123,7 +123,7 @@ internal sealed class LinkJumps(SchemaIndex index)
             var line = row[i];
             if (!ReferenceEquals(line.Link, links[i]) || folds)
             {
-                Change(line, links[i], current.IsHidden(links[i].Id), changes);
+                Change(line, links[i], current.IsInClosedBranch(links[i].Id), current.FoldOf(links[i].Id), changes);
             }
         }
 
@@ -216,7 +216,7 @@ internal sealed class LinkJumps(SchemaIndex index)
         return true;
     }
 
-    private void Change(Line line, DiagramLink link, bool isHidden, List<(Line Line, ImmutableArray<Piece> Pieces)> changes)
+    private void Change(Line line, DiagramLink link, bool isHidden, string? fold, List<(Line Line, ImmutableArray<Piece> Pieces)> changes)
     {
         line.Link = link;
         var type = index.FindLinkType(link.Type);
@@ -230,7 +230,7 @@ internal sealed class LinkJumps(SchemaIndex index)
 
         var isDrawn = !isHidden && (link.Route.Length >= 2) && (LinkRouting.FormOf(type, link.Look) != DiagramLineForm.Curved);
         var (sourceCut, targetCut) = LinkRouting.Cuts(type, link.Look);
-        var shape = isDrawn ? new LineShape(link.Route, sourceCut, targetCut, LinkRouting.RadiusOf(type, link.Look)) : LineShape.None;
+        var shape = isDrawn ? new LineShape(link.Route, sourceCut, targetCut, LinkRouting.RadiusOf(type, link.Look), fold) : LineShape.None;
         if (shape == line.Shape)
         {
             return;
@@ -364,7 +364,7 @@ internal sealed class LinkJumps(SchemaIndex index)
         {
             foreach (var other in pieces)
             {
-                if (other.Meets(piece) && !ReferenceEquals(other.Line, piece.Line))
+                if (other.Meets(piece) && !ReferenceEquals(other.Line, piece.Line) && String.Equals(other.Fold, piece.Fold, StringComparison.Ordinal))
                 {
                     near.Add(other);
                 }
@@ -390,7 +390,7 @@ internal sealed class LinkJumps(SchemaIndex index)
             return;
         }
 
-        var (route, sourceCut, targetCut, radius) = line.Shape;
+        var (route, sourceCut, targetCut, radius, _) = line.Shape;
         line.IsChanged = false;
         line.Jumps = [.. found];
         line.Path = found.Count == 0 ? null : ToPath(route, sourceCut, targetCut, radius, line.Jump, line.Jumps);
@@ -431,7 +431,7 @@ internal sealed class LinkJumps(SchemaIndex index)
 
     private static ImmutableArray<Piece> PiecesOf(Line line)
     {
-        var (route, sourceCut, targetCut, radius) = line.Shape;
+        var (route, sourceCut, targetCut, radius, fold) = line.Shape;
         if (route.Length < 2)
         {
             return [];
@@ -448,7 +448,7 @@ internal sealed class LinkJumps(SchemaIndex index)
             var length = LinkRouting.Distance(route[i], route[i + 1]);
             if (length - start - end >= Width - Tolerance)
             {
-                pieces.Add(new Piece(line, i, route[i], route[i + 1], length, start + Reach - Tolerance, length - end - Reach + Tolerance));
+                pieces.Add(new Piece(line, i, route[i], route[i + 1], length, start + Reach - Tolerance, length - end - Reach + Tolerance) { Fold = fold });
             }
 
             start = end;
@@ -457,12 +457,12 @@ internal sealed class LinkJumps(SchemaIndex index)
         return pieces.ToImmutable();
     }
 
-    private readonly record struct LineShape(ImmutableArray<DiagramPoint> Route, double SourceCut, double TargetCut, double Radius)
+    private readonly record struct LineShape(ImmutableArray<DiagramPoint> Route, double SourceCut, double TargetCut, double Radius, string? Fold)
     {
-        public static LineShape None { get; } = new([], 0, 0, 0);
+        public static LineShape None { get; } = new([], 0, 0, 0, null);
 
         public bool Equals(LineShape other) =>
-            SourceCut.Equals(other.SourceCut) && TargetCut.Equals(other.TargetCut) && Radius.Equals(other.Radius) && ((Route == other.Route) || Route.AsSpan().SequenceEqual(other.Route.AsSpan()));
+            SourceCut.Equals(other.SourceCut) && TargetCut.Equals(other.TargetCut) && Radius.Equals(other.Radius) && String.Equals(Fold, other.Fold, StringComparison.Ordinal) && ((Route == other.Route) || Route.AsSpan().SequenceEqual(other.Route.AsSpan()));
 
         public override int GetHashCode() => HashCode.Combine(Route.Length, SourceCut, TargetCut, Radius);
     }
@@ -570,6 +570,8 @@ internal sealed class LinkJumps(SchemaIndex index)
         public Line Line { get; }
 
         public int Segment { get; }
+
+        public string? Fold { get; init; }
 
         public bool IsLevel => y == 0;
 

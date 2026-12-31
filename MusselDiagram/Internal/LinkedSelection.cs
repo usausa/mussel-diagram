@@ -4,25 +4,23 @@ using System.Runtime.InteropServices;
 
 internal static class LinkedSelection
 {
-    public static bool HasLinks(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<string> selection, DiagramLinkDirection direction)
+    public static bool HasLinks(DiagramSnapshot snapshot, TreeIndex trees, IEnumerable<string> selection, DiagramLinkDirection direction)
     {
-        var trees = snapshot.TreesOf(index);
         return selection.Any(id => snapshot.Find(id) switch
         {
             DiagramLink => true,
-            DiagramBox box => Leaves(box.Id) || (index.IsFolded(box) && snapshot.GetDescendants(box.Id).Any(x => Leaves(x.Id))),
+            DiagramBox box => Leaves(box.Id) || (trees.Schema.IsFolded(box) && snapshot.GetDescendants(box.Id).Any(x => Leaves(x.Id))),
             _ => false
         });
 
         bool Leaves(string id) => snapshot.GetLinks(id, direction).Any(x => !trees.IsHidden(x.Id));
     }
 
-    public static IEnumerable<string> Reached(DiagramSnapshot snapshot, SchemaIndex index, IReadOnlyList<string> selection, DiagramLinkDirection direction) =>
-        Follow(snapshot, index, selection, direction).Where(x => ElementPermissions.Allows(x, index, DiagramPermissions.Select)).Select(static x => x.Id);
+    public static IEnumerable<string> Reached(DiagramSnapshot snapshot, TreeIndex trees, IReadOnlyList<string> selection, DiagramLinkDirection direction) =>
+        Follow(snapshot, trees, selection, direction).Where(x => ElementPermissions.Allows(x, trees.Schema, DiagramPermissions.Select)).Select(static x => x.Id);
 
-    public static List<DiagramElement> Follow(DiagramSnapshot snapshot, SchemaIndex index, IReadOnlyList<string> starts, DiagramLinkDirection direction, params ReadOnlySpan<string> closed)
+    public static List<DiagramElement> Follow(DiagramSnapshot snapshot, TreeIndex trees, IReadOnlyList<string> starts, DiagramLinkDirection direction, params ReadOnlySpan<string> closed)
     {
-        var trees = snapshot.TreesOf(index);
         var links = new Dictionary<string, List<DiagramLink>>(StringComparer.Ordinal);
         foreach (var link in snapshot.Links)
         {

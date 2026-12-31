@@ -162,7 +162,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         {
             if ((group.Kind == DiagramGroupKind.Overlay) && IsShown(group))
             {
-                AddBox(builder, group);
+                AddBox(builder, Trees.Framed(group));
             }
         }
     };
@@ -176,9 +176,10 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
                 continue;
             }
 
-            if (link.Look is not null)
+            var kind = RenderContext.Index.KindOf(Snapshot, link);
+            if ((link.Look is not null) || (kind is not null))
             {
-                RenderContext.ResolveMarkers(link);
+                RenderContext.ResolveMarkers(link, kind);
             }
 
             builder.OpenComponent<DiagramLinkView>(0);
@@ -187,6 +188,8 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             builder.AddComponentParameter(2, nameof(DiagramLinkView.Context), RenderContext);
             builder.AddComponentParameter(3, nameof(DiagramLinkView.Look), overlays.Looks.GetValueOrDefault(link.Id));
             builder.AddComponentParameter(4, nameof(DiagramLinkView.JumpPath), Diagram.JumpPathOf(Snapshot, link));
+            builder.AddComponentParameter(5, nameof(DiagramLinkView.Highlighted), IsHighlighted(link.Id) ? Yes : No);
+            builder.AddComponentParameter(6, nameof(DiagramLinkView.Kind), kind);
             builder.CloseComponent();
         }
     };
@@ -206,10 +209,17 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     public Task SetViewportAsync(double zoom, DiagramPoint center) =>
         RunViewAsync("setView", zoom, center.X, center.Y);
 
-    public async Task ZoomToFitAsync()
+    public Task ZoomToFitAsync() => FitAsync(null);
+
+    private async Task FitAsync(double? maxZoom)
     {
         await WhenScriptSyncedAsync().ConfigureAwait(true);
-        var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Where(x => !IsHidden(x.Id)).Select(Diagram.Index.ShownBounds).ToList();
+        var boxes = Snapshot.Groups.Cast<DiagramBox>().Concat(Snapshot.Nodes).Where(x => !IsHidden(x.Id)).Select(Trees.ShownBounds).ToList();
+        if ((boxes.Count == 0) && (RootGroup is { } root))
+        {
+            boxes.Add(root.Bounds);
+        }
+
         if (IsDisposed || (boxes.Count == 0))
         {
             return;
@@ -218,12 +228,13 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         var left = boxes.Min(static x => x.X);
         var top = boxes.Min(static x => x.Y);
         var bounds = new ScriptBounds(left, top, boxes.Max(static x => x.Right) - left, boxes.Max(static x => x.Bottom) - top);
-        await RunViewAsync("fit", ScriptJson.ToElement(bounds), FitMargin).ConfigureAwait(true);
+        await RunViewAsync("fit", maxZoom is { } most ? [ScriptJson.ToElement(bounds), FitMargin, most] : [ScriptJson.ToElement(bounds), FitMargin]).ConfigureAwait(true);
     }
 
     public async ValueTask DisposeAsync()
     {
         IsDisposed = true;
+        EndPick(null);
         EndExportRenders();
         EndScriptSyncs(scriptSyncs);
         Subscribe(null);
@@ -306,6 +317,9 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         Subscribe(Diagram);
         WatchClipboard(Clipboard);
         RefreshContext();
+        RefreshRoot();
+        RefreshHidden();
+        RefreshHighlighted();
         RefreshOverlays();
         RefreshRecentTypes();
         RefreshTool();
@@ -340,7 +354,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
                 replacedDiagram = false;
                 schemaChanged = false;
                 pendingChanges.Clear();
-                var table = ScriptJson.ToElement(ScriptTables.Build(++ScriptVersion, Snapshot, Diagram.Index, Templates));
+                var table = ScriptJson.ToElement(ScriptTables.Build(++ScriptVersion, Snapshot, Trees, Templates, RootGroup));
                 var schema = ScriptJson.ToElement(ScriptTables.Schema(RenderContext, Options, Templates));
                 controller = await module.InvokeAsync<IJSObjectReference>("attach", Root, self, attachOptions, table, schema).ConfigureAwait(true);
                 await SyncCommandsAsync(controller).ConfigureAwait(true);
@@ -472,17 +486,17 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
     }
 
     private bool IsShown(DiagramBox box) =>
-        !IsHidden(box.Id) && ((exporting > 0) || (area is not { } visible) || Diagram.Index.ShownBounds(box).Intersects(visible) || ((passing is { } passed) && Diagram.Index.ShownBounds(box).Intersects(passed)) || AlwaysShown().Contains(box.Id));
+        !IsHidden(box.Id) && ((exporting > 0) || (area is not { } visible) || Trees.ShownBounds(box).Intersects(visible) || ((passing is { } passed) && Trees.ShownBounds(box).Intersects(passed)) || AlwaysShown().Contains(box.Id));
 
     private bool IsShown(DiagramLink link) =>
         !IsHidden(link.Id) && ((exporting > 0) || (area is not { } visible) || RouteBounds(link).Intersects(visible) || ((passing is { } passed) && RouteBounds(link).Intersects(passed)) || AlwaysShown().Contains(link.Id));
 
-    private bool IsHidden(string id) => Snapshot.TreesOf(Diagram.Index).IsHidden(id);
+    private bool IsHidden(string id) => Trees.IsHidden(id);
 
     private bool HasCulledShown() =>
         (area is { } visible) && AlwaysShown().Any(id => Snapshot.Find(id) switch
         {
-            DiagramBox box => !Diagram.Index.ShownBounds(box).Intersects(visible),
+            DiagramBox box => !Trees.ShownBounds(box).Intersects(visible),
             DiagramLink link => !RouteBounds(link).Intersects(visible),
             _ => false
         });
@@ -604,7 +618,9 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         builder.AddComponentParameter(2, nameof(DiagramBoxView.Context), RenderContext);
         builder.AddComponentParameter(3, nameof(DiagramBoxView.Templates), Templates);
         builder.AddComponentParameter(4, nameof(DiagramBoxView.Look), overlays.Looks.GetValueOrDefault(box.Id));
-        builder.AddComponentParameter(5, nameof(DiagramBoxView.Collapse), ReadOnly ? null : CollapseButton.Of(Snapshot, Diagram.Index, Snapshot.TreesOf(Diagram.Index), box));
+        builder.AddComponentParameter(5, nameof(DiagramBoxView.Collapse), ReadOnly ? null : CollapseButton.Of(Snapshot, Trees, box));
+        builder.AddComponentParameter(6, nameof(DiagramBoxView.Highlighted), IsHighlighted(box.Id) ? Yes : No);
+        builder.AddComponentParameter(7, nameof(DiagramBoxView.Buttons), Yes);
         builder.CloseComponent();
     }
 
@@ -630,6 +646,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         var previous = subscribed;
         if (previous is not null)
         {
+            EndPick(null);
             previous.Changed -= OnDiagramChanged;
             previous.SchemaChanged -= OnSchemaChanged;
         }
@@ -654,6 +671,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         }
 
         replacedDiagram = true;
+        leftViews.Clear();
         generation++;
         if (SelectedIds.Count > 0)
         {
@@ -732,6 +750,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         PlacingItem = placing?.Script,
         ToolLocked = ToolLocked,
         ToolNumber = toolNumber,
+        Picking = pick?.Number,
         PanEnabled = PanEnabled,
         ZoomEnabled = ZoomEnabled,
         SelectionEnabled = SelectionEnabled,

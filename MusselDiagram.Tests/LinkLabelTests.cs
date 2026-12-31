@@ -267,7 +267,7 @@ public sealed class LinkLabelTests : BunitContext
     {
         var diagram = CreateDiagram();
         var schema = ScriptJson.ToElement(ScriptTables.Schema(new RenderContext(diagram.Index, "links", true), MusselDiagramOptions.Default));
-        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Index));
+        var table = ScriptJson.ToElement(ScriptTables.Build(diagram.Snapshot.Version, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index)));
 
         var types = schema.GetProperty("linkTypes").EnumerateArray().ToDictionary(static x => x.GetProperty("name").GetString()!);
         var slots = types["relation"].GetProperty("slots");

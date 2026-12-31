@@ -106,7 +106,7 @@ public sealed partial class MusselDiagramView
                 return new DiagramExportResult(null, null, []);
             }
 
-            var data = embed ? EmbeddedDiagram.ToJson(Snapshot, Diagram.Index, options.Ids) : null;
+            var data = embed ? EmbeddedDiagram.ToJson(Snapshot, Diagram.Index, ShownIds(options.Ids)) : null;
             pending = ++exportCount;
             var json = await current.InvokeAsync<string>("exportDiagram", cancellationToken, ScriptJson.ToElement(options with { Number = pending })).ConfigureAwait(true);
             if (IsDisposed)
@@ -179,6 +179,12 @@ public sealed partial class MusselDiagramView
                 StateHasChanged();
             }
         }
+    }
+
+    private IEnumerable<string>? ShownIds(IReadOnlyList<string>? ids)
+    {
+        var trees = Trees;
+        return trees.LeavesOut ? (ids ?? Snapshot.Elements.Keys).Where(x => !trees.IsLeftOut(x)) : ids;
     }
 
     private string[]? ExportIds(ImmutableArray<string> ids)

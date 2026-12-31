@@ -66,6 +66,34 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task AButtonOfANodeIsTappedAndADragFromItMovesTheNode(string mode)
+    {
+        await OpenAsync(mode, path: "workflow");
+        var view = opened!.View;
+        await Expect(view.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
+        var start = view.Locator("g.mussel-diagram-node[data-id='start']");
+        await Expect(start).ToHaveAttributeAsync("transform", "translate(40,120)");
+        var box = await start.Locator("> .mussel-diagram-button").BoundingBoxAsync() ?? throw new InvalidOperationException("The button is not shown.");
+        var point = (X: box.X + (box.Width / 2) - origin.X, Y: box.Y + (box.Height / 2) - origin.Y);
+
+        await TouchAsync("touchStart", point);
+        await MoveAsync([point], [(point.X, point.Y + 80)]);
+        await TouchAsync("touchEnd");
+        await Expect(view.Locator(".mussel-diagram-badge-set[data-for='start']")).ToHaveCountAsync(0);
+        await Expect(start).ToHaveAttributeAsync("transform", "translate(40,200)");
+
+        await opened.Page.Keyboard.PressAsync("Escape");
+        await opened.Page.Keyboard.PressAsync("Control+Shift+H");
+        await Task.Delay(600, TestContext.Current.CancellationToken);
+        box = await start.Locator("> .mussel-diagram-button").BoundingBoxAsync() ?? throw new InvalidOperationException("The button is not shown.");
+        await TouchAsync("touchStart", (box.X + (box.Width / 2) - origin.X, box.Y + (box.Height / 2) - origin.Y));
+        await TouchAsync("touchEnd");
+        await Expect(view.Locator(".mussel-diagram-badge-set[data-for='start']")).ToHaveCountAsync(1);
+        await Expect(view.Locator("[data-id][data-selected]")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task LongPressesToggleAndThenSelectAnArea(string mode)
     {
         await OpenAsync(mode);

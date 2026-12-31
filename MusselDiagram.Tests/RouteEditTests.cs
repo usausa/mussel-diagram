@@ -193,7 +193,7 @@ public sealed class RouteEditTests : BunitContext
         Assert.False(InScript(diagram, "ab").TryGetProperty("route", out _));
         Assert.True(InScript(diagram, "ab").GetProperty("movable").GetBoolean());
         var queue = new ScriptChangeQueue();
-        diagram.Changed += (_, e) => queue.Add(e, diagram.Index);
+        diagram.Changed += (_, e) => queue.Add(e, e.Before.TreesOf(diagram.Index), e.After.TreesOf(diagram.Index));
 
         diagram.Replace(LinkOf(diagram, "ab") with { Route = Edited, RouteState = DiagramRouteState.Manual });
         Assert.Equal(["ab:100 25 140 25 140 225 300 225"], Sent());
@@ -211,7 +211,7 @@ public sealed class RouteEditTests : BunitContext
         diagram.Replace(LinkOf(diagram, "ab") with { Locked = true });
         Assert.False(InScript(diagram, "ab").GetProperty("movable").GetBoolean());
 
-        IEnumerable<string> Sent() => queue.Take(1, diagram.Snapshot, diagram.Index, null).Links.Select(static x => $"{x.Id}:{String.Join(' ', x.Route ?? [])}");
+        IEnumerable<string> Sent() => queue.Take(1, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index), null).Links.Select(static x => $"{x.Id}:{String.Join(' ', x.Route ?? [])}");
     }
 
     private static Task<ScriptCommitResult> CommitAsync(IRenderedComponent<MusselDiagramView> cut, string linkId, ImmutableArray<DiagramPoint> route, long? start = null, ScriptCommitResult? previous = null) =>
@@ -220,7 +220,7 @@ public sealed class RouteEditTests : BunitContext
     private static DiagramLink LinkOf(Diagram diagram, string id) => (DiagramLink)diagram.Find(id)!;
 
     private static JsonElement InScript(Diagram diagram, string id) =>
-        ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Index)).GetProperty("links").EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);
+        ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index))).GetProperty("links").EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);
 
     private static Diagram CreateDiagram()
     {

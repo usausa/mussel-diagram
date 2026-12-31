@@ -37,6 +37,10 @@ public static class WorkflowDiagrams
 
     public const string AgentIcon = "<rect x=\"5\" y=\"8\" width=\"14\" height=\"11\" rx=\"2\" fill=\"#7C3AED\" /><circle cx=\"9.5\" cy=\"13\" r=\"1.5\" fill=\"#FFFFFF\" /><circle cx=\"14.5\" cy=\"13\" r=\"1.5\" fill=\"#FFFFFF\" /><path d=\"M12 4v4\" stroke=\"#7C3AED\" stroke-width=\"2\" /><circle cx=\"12\" cy=\"4\" r=\"1.5\" fill=\"#7C3AED\" />";
 
+    public const string RunButton = "run";
+
+    private const string RunIcon = "<path d=\"M8 5v14l11-7z\" fill=\"#1a73e8\" />";
+
     private const string TriggerIcon = "<path d=\"M13 2 4 14h7l-1 8 9-12h-7z\" fill=\"#F59E0B\" />";
 
     private const string HttpIcon = "<circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"#2563EB\" stroke-width=\"2\" /><path d=\"M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18\" fill=\"none\" stroke=\"#2563EB\" stroke-width=\"1.6\" />";
@@ -63,7 +67,11 @@ public static class WorkflowDiagrams
     {
         NodeTypes =
         [
-            Node("trigger", "スケジュール", "trigger", [MainOut], WorkflowJsonContext.Default.TriggerSettings, new TriggerSettings("毎日 9:00")) with { Start = true },
+            Node("trigger", "スケジュール", "trigger", [MainOut], WorkflowJsonContext.Default.TriggerSettings, new TriggerSettings("毎日 9:00")) with
+            {
+                Start = true,
+                Buttons = [new DiagramElementButton { Name = RunButton, DisplayName = "このノードから実行", Side = DiagramSide.Left, Icon = $"{Prefix}:run" }]
+            },
             Node("http", "HTTP リクエスト", "action", [MainIn, MainOut], WorkflowJsonContext.Default.HttpSettings, new HttpSettings("GET", "https://example.com/api/orders")),
             Node(
                 "branch",
@@ -106,6 +114,12 @@ public static class WorkflowDiagrams
             new DiagramLinkType { Name = "main", Form = DiagramLineForm.Curved, AllowCycles = false, Look = new DiagramLook { Stroke = "var(--example-flow-line)" } },
             new DiagramLinkType { Name = "ai", Form = DiagramLineForm.Curved, TargetMarker = DiagramMarker.None, Look = new DiagramLook { Stroke = "#A855F7", Dash = DiagramDash.Dashed } }
         ],
+        PortKinds =
+        [
+            new DiagramPortKind { Name = "main", Stroke = "var(--example-flow-line)" },
+            new DiagramPortKind { Name = "ai-model", Stroke = "#A855F7" },
+            new DiagramPortKind { Name = "ai-tool", Stroke = "#0D9488" }
+        ],
         DefaultLinkType = "main",
         Layout = new DiagramLayeredLayout { Direction = DiagramLayoutDirection.Right },
         Rules = new DiagramAppRules { Check = Issues },
@@ -122,7 +136,8 @@ public static class WorkflowDiagrams
                     Icon("agent", AgentIcon),
                     Icon("model", ModelIcon),
                     Icon("tool", ToolIcon),
-                    Icon("notify", NotifyIcon)
+                    Icon("notify", NotifyIcon),
+                    new DiagramIcon { Id = "run", Body = RunIcon, Width = 24, Height = 24 }
                 ]
             }
         ]

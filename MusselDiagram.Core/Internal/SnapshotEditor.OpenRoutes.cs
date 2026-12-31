@@ -19,7 +19,7 @@ internal sealed partial class SnapshotEditor
         ObstacleIndex? formerAround = null;
         foreach (var link in links.AsSpan())
         {
-            if (link.IsManual || trees.IsHidden(link.Id))
+            if (link.IsManual || trees.IsInClosedBranch(link.Id))
             {
                 continue;
             }
@@ -61,7 +61,7 @@ internal sealed partial class SnapshotEditor
             return together.Any(waiting.Contains) || SpacingOf(link).Overlaps([.. together.Select(RouteAlong)]);
         }
 
-        return !course.IsSpaced(link.Route, Obstacles, link.Source.ElementId, link.Target.ElementId, (route, room) => SpaceOut(link, route, room));
+        return !course.IsSpaced(link.Route, ObstaclesOf(link), link.Source.ElementId, link.Target.ElementId, (route, room) => SpaceOut(link, route, room));
 
         ImmutableArray<DiagramPoint> RouteAlong(string member)
         {

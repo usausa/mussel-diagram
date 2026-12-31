@@ -568,7 +568,7 @@ public sealed class CollapsedGroupViewTests : BunitContext
 
     private static Dictionary<string, JsonElement> Table(Diagram diagram)
     {
-        var table = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Index));
+        var table = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index)));
         return table.GetProperty("boxes").EnumerateArray().Concat(table.GetProperty("links").EnumerateArray()).ToDictionary(static x => x.GetProperty("id").GetString()!, StringComparer.Ordinal);
     }
 

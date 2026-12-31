@@ -201,7 +201,7 @@ public sealed partial class MusselDiagramView
         }
     }
 
-    private bool IsSelectable(string id) => (Snapshot.Find(id) is DiagramBox or DiagramLink) && !Snapshot.TreesOf(Diagram.Index).IsHidden(id);
+    private bool IsSelectable(string id) => (Snapshot.Find(id) is DiagramBox or DiagramLink) && !IsHidden(id);
 
     private Task SelectResultAsync(IEnumerable<string> ids) => SelectionEnabled ? SelectAsync(ids) : Task.CompletedTask;
 
@@ -247,22 +247,19 @@ public sealed partial class MusselDiagramView
             stamps.Record(e, ScriptVersion + 1);
         }
 
-        if (e.IsReset || !ScriptTables.KeepsOrder(e) || !ScriptTables.SameTrees(e, Diagram.Index))
+        FollowRoot(e);
+        var (before, after) = (TreesOf(e.Before), TreesOf(e.After));
+        if (e.IsReset || tableChanged || !ScriptTables.KeepsOrder(e) || !ScriptTables.SameTrees(e, before, after))
         {
             pendingChanges.Clear();
             tableChanged = true;
         }
         else
         {
-            pendingChanges.Add(e, Diagram.Index);
+            pendingChanges.Add(e, before, after);
         }
 
-        var trees = e.After.TreesOf(Diagram.Index);
-        if (SelectedIds.Any(x => !e.After.Contains(x) || trees.IsHidden(x)))
-        {
-            SelectedIds = [.. SelectedIds.Where(x => e.After.Contains(x) && !trees.IsHidden(x))];
-            _ = NotifyAsync(RaiseSelectionChangedAsync);
-        }
+        DeselectHidden(e.After, after);
 
         _ = InvokeAsync(() =>
         {
@@ -280,7 +277,7 @@ public sealed partial class MusselDiagramView
                 pendingChanges.Clear();
                 var replaced = replacedDiagram;
                 replacedDiagram = false;
-                await current.InvokeVoidAsync("setTable", ScriptJson.ToElement(ScriptTables.Build(++ScriptVersion, Snapshot, Diagram.Index, Templates)), replaced).ConfigureAwait(true);
+                await current.InvokeVoidAsync("setTable", ScriptJson.ToElement(ScriptTables.Build(++ScriptVersion, Snapshot, Trees, Templates, RootGroup)), replaced).ConfigureAwait(true);
                 return;
             }
 
@@ -289,7 +286,7 @@ public sealed partial class MusselDiagramView
                 return;
             }
 
-            await current.InvokeVoidAsync("applyChanges", ScriptJson.ToElement(pendingChanges.Take(++ScriptVersion, Snapshot, Diagram.Index, Templates))).ConfigureAwait(true);
+            await current.InvokeVoidAsync("applyChanges", ScriptJson.ToElement(pendingChanges.Take(++ScriptVersion, Snapshot, Trees, Templates, RootGroup))).ConfigureAwait(true);
         }
         catch (JSDisconnectedException)
         {

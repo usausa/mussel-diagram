@@ -189,7 +189,7 @@ public sealed class ParityTests
         var selects = Selects();
         var data = new JsonObject
         {
-            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, index)).GetRawText()),
+            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, snapshot.TreesOf(index))).GetRawText()),
             ["schema"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Schema(context, MusselDiagramOptions.Default)).GetRawText()),
             ["routes"] = routes,
             ["rules"] = rules,
@@ -374,7 +374,7 @@ public sealed class ParityTests
         diagram.Merge([(DiagramLink)diagram.Find("unknown")! with { Type = "gone" }]);
         Assert.Equal(DiagramRouteState.Manual, ((DiagramLink)diagram.Find("manual")!).RouteState);
 
-        var table = ScriptTables.Build(1, diagram.Snapshot, diagram.Index);
+        var table = ScriptTables.Build(1, diagram.Snapshot, diagram.Snapshot.TreesOf(diagram.Index));
 
         Assert.Equal(["source", "target"], table.Links.Where(static x => x.Switches == true).Select(static x => x.Id));
     }
@@ -404,7 +404,7 @@ public sealed class ParityTests
 
             diagram.Connect(new DiagramLink { Id = "ab", Type = random.Pick(["one", "many"]), Source = EndOf("a"), Target = EndOf(random.Next(20) == 0 ? "a" : "b"), Locked = random.Next(20) == 0 });
             var before = diagram.Snapshot;
-            var table = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(before.Version, before, diagram.Index)).GetRawText());
+            var table = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(before.Version, before, before.TreesOf(diagram.Index))).GetRawText());
             var moved = random.Pick<string[]>([["a"], ["b"], ["a", "b"]]);
             var offset = new DiagramPoint((random.Next(80) - 40) * 10, (random.Next(80) - 40) * 10);
             var others = before.Links.Where(static x => x.Id != "ab").ToArray();
@@ -710,7 +710,7 @@ public sealed class ParityTests
         {
             var diagram = new Diagram(index.Schema);
             diagram.Add(box);
-            var table = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, index));
+            var table = ScriptJson.ToElement(ScriptTables.Build(0, diagram.Snapshot, diagram.Snapshot.TreesOf(index)));
             var node = JsonNode.Parse(table.GetProperty("boxes")[0].GetRawText())!;
             if ((string?)node["outline"] == "path")
             {
@@ -758,7 +758,7 @@ public sealed class ParityTests
             });
         }
 
-        return new JsonObject { ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(0, snapshot, index)).GetRawText()), ["links"] = links };
+        return new JsonObject { ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(0, snapshot, snapshot.TreesOf(index))).GetRawText()), ["links"] = links };
 
         DiagramLinkEnd NextEnd()
         {
@@ -816,7 +816,7 @@ public sealed class ParityTests
 
         return new JsonObject
         {
-            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, diagram.Index)).GetRawText()),
+            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, snapshot.TreesOf(diagram.Index))).GetRawText()),
             ["cases"] = cases
         };
     }
@@ -890,7 +890,7 @@ public sealed class ParityTests
 
         return new JsonObject
         {
-            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, index)).GetRawText()),
+            ["table"] = JsonNode.Parse(ScriptJson.ToElement(ScriptTables.Build(snapshot.Version, snapshot, snapshot.TreesOf(index))).GetRawText()),
             ["cases"] = cases,
             ["readings"] = readings
         };
@@ -904,21 +904,21 @@ public sealed class ParityTests
 
     private static void AddSelect(JsonArray cases, DiagramSnapshot snapshot, SchemaIndex index, string[] selection, DiagramPoint center)
     {
-        var (previous, next) = KeySelection.Siblings(snapshot, index, selection);
+        var (previous, next) = KeySelection.Siblings(snapshot, snapshot.TreesOf(index), selection);
         cases.Add(new JsonObject
         {
             ["selection"] = new JsonArray([.. selection.Select(static x => JsonValue.Create(x))]),
             ["center"] = new JsonObject { ["x"] = center.X, ["y"] = center.Y },
             ["expected"] = new JsonObject
             {
-                ["parent"] = KeySelection.CanSelectParent(snapshot, index, selection),
-                ["child"] = KeySelection.CanSelectFirstChild(snapshot, index, selection),
+                ["parent"] = KeySelection.CanSelectParent(snapshot, snapshot.TreesOf(index), selection),
+                ["child"] = KeySelection.CanSelectFirstChild(snapshot, snapshot.TreesOf(index), selection),
                 ["previous"] = previous,
                 ["next"] = next,
-                ["left"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Left),
-                ["right"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Right),
-                ["up"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Top),
-                ["down"] = KeySelection.HasNeighbor(snapshot, index, selection, center, DiagramSide.Bottom)
+                ["left"] = KeySelection.HasNeighbor(snapshot, snapshot.TreesOf(index), selection, center, DiagramSide.Left),
+                ["right"] = KeySelection.HasNeighbor(snapshot, snapshot.TreesOf(index), selection, center, DiagramSide.Right),
+                ["up"] = KeySelection.HasNeighbor(snapshot, snapshot.TreesOf(index), selection, center, DiagramSide.Top),
+                ["down"] = KeySelection.HasNeighbor(snapshot, snapshot.TreesOf(index), selection, center, DiagramSide.Bottom)
             }
         });
     }

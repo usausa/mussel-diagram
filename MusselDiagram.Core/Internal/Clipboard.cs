@@ -11,6 +11,10 @@ internal readonly record struct PasteParent(bool Replaces, string? Id, DiagramPo
     public static PasteParent To(string? id) => new(true, id, null);
 
     public static PasteParent Under(DiagramPoint point) => new(true, null, point);
+
+    public Func<string, bool>? IsHidden { get; init; }
+
+    public string? OuterId { get; init; }
 }
 
 internal static class Clipboard
@@ -174,7 +178,7 @@ internal static class Clipboard
             }
         }
 
-        var target = parent.At is { } point ? ParentAt(snapshot, index, elements.OfType<DiagramBox>().Where(x => (x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) && !IsCopied(x.ParentId)), point) : parent.Id;
+        var target = (parent.At is { } point ? ParentAt(snapshot, index, parent.IsHidden, elements.OfType<DiagramBox>().Where(x => (x is not DiagramGroup { Kind: DiagramGroupKind.Overlay }) && !IsCopied(x.ParentId)), point) : parent.Id) ?? parent.OuterId;
 
         var added = new List<DiagramElement>();
         foreach (var element in elements)
@@ -266,22 +270,22 @@ internal static class Clipboard
                 return target;
             }
 
-            return (box.ParentId is { } original) &&
+            return (box.ParentId is { } original) && (parent.IsHidden?.Invoke(original) != true) &&
                 (snapshot.Find(original) is DiagramGroup { Kind: DiagramGroupKind.Tree, Locked: false }) &&
                 (DiagramRules.CheckNesting(snapshot, index, null, box.Type, original) is null)
                     ? original
-                    : null;
+                    : parent.OuterId;
         }
     }
 
-    private static string? ParentAt(DiagramSnapshot snapshot, SchemaIndex index, IEnumerable<DiagramBox> roots, DiagramPoint point)
+    private static string? ParentAt(DiagramSnapshot snapshot, SchemaIndex index, Func<string, bool>? isHidden, IEnumerable<DiagramBox> roots, DiagramPoint point)
     {
         DiagramBox[] placed = [.. roots];
-        var trees = snapshot.TreesOf(index);
+        var hidden = isHidden ?? snapshot.TreesOf(index).IsHidden;
         var depths = new Dictionary<string, int>(StringComparer.Ordinal);
         return snapshot.Groups
             .Select(static (group, order) => (Group: group, Order: order))
-            .Where(x => (x.Group.Kind == DiagramGroupKind.Tree) && !x.Group.Locked && !index.IsFolded(x.Group) && !trees.IsHidden(x.Group.Id) &&
+            .Where(x => (x.Group.Kind == DiagramGroupKind.Tree) && !x.Group.Locked && !index.IsFolded(x.Group) && !hidden(x.Group.Id) &&
                 (point.X >= x.Group.Bounds.X) && (point.X <= x.Group.Bounds.Right) && (point.Y >= x.Group.Bounds.Y) && (point.Y <= x.Group.Bounds.Bottom))
             .OrderByDescending(x => Depth(snapshot, x.Group, depths))
             .ThenByDescending(static x => x.Order)

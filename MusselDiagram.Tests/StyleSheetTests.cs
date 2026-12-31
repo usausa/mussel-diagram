@@ -33,7 +33,7 @@ public sealed partial class StyleSheetTests
             .Where(static x => x.Contains("[data-reconnecting]", StringComparison.Ordinal) || x.Contains("[data-pending]", StringComparison.Ordinal) || x.Contains("[data-slot][data-editing]", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Equal(3, selectors.Count);
+        Assert.Equal(4, selectors.Count);
         Assert.All(selectors, static x => Assert.StartsWith(":where(.mussel-diagram) ", x, StringComparison.Ordinal));
     }
 
@@ -138,7 +138,7 @@ public sealed partial class StyleSheetTests
     public void FewerDetailsHideTheTextPortsBadgesAndCollapseButtonsOfTheStageOnly()
     {
         var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css"));
-        const string selector = ".mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges, .mussel-diagram-collapse)";
+        const string selector = ".mussel-diagram-stage.mussel-diagram-low-detail :is(.mussel-diagram-label, .mussel-diagram-link-label, .mussel-diagram-port, .mussel-diagram-badges, .mussel-diagram-collapse, .mussel-diagram-button)";
 
         Assert.Contains("display: none;", BodyOf(css, selector), StringComparison.Ordinal);
         Assert.True(css.IndexOf(selector, StringComparison.Ordinal) > css.IndexOf(".mussel-diagram-port[data-hidden][data-revealed] {", StringComparison.Ordinal));
@@ -166,7 +166,7 @@ public sealed partial class StyleSheetTests
         var forced = ForcedBlock(css);
         var plain = css[..css.IndexOf(ForcedMedia, StringComparison.Ordinal)];
         string[] selectors = [":where(.mussel-diagram)", ":where(.mussel-diagram-palette)", ":where(.mussel-diagram-minimap)"];
-        string[] notColors = ["--mussel-diagram-link-width", "--mussel-diagram-pending-opacity", "--mussel-diagram-font"];
+        string[] notColors = ["--mussel-diagram-link-width", "--mussel-diagram-pending-opacity", "--mussel-diagram-dimmed-opacity", "--mussel-diagram-font"];
 
         foreach (var selector in selectors)
         {
@@ -182,11 +182,11 @@ public sealed partial class StyleSheetTests
     public void ForcedColorsReplaceTheColorsOfElementsButKeepNone()
     {
         var forced = ForcedBlock(File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css")));
-        var element = Declarations(BodyOf(forced, ":where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape, .mussel-diagram-collapse)"));
+        var element = Declarations(BodyOf(forced, ":where(.mussel-diagram-shape, .mussel-diagram-link-line, .mussel-diagram-marker > *, .mussel-diagram-picker-shape, .mussel-diagram-palette-shape, .mussel-diagram-collapse, .mussel-diagram-port)"));
         var queries = Query().Matches(forced).ToDictionary(static x => Spaces().Replace(x.Groups["selector"].Value, " ").Trim(), static x => (Condition: x.Groups["condition"].Value.Trim(), Body: x.Groups["body"].Value));
         var (fillCondition, fillBody) = queries[".mussel-diagram-shape"];
         var (strokeCondition, strokeBody) = queries[":not(.mussel-diagram-error, .mussel-diagram-warning, .mussel-diagram-unregistered, [data-candidate], [data-drop-target], [data-not-allowed]) > .mussel-diagram-shape"];
-        string[] colors = ["--mussel-diagram-shape-fill", "--mussel-diagram-shape-stroke", "--mussel-diagram-override-fill", "--mussel-diagram-override-stroke", "--mussel-diagram-link-stroke", "--mussel-diagram-marker-color"];
+        string[] colors = ["--mussel-diagram-shape-fill", "--mussel-diagram-shape-stroke", "--mussel-diagram-override-fill", "--mussel-diagram-override-stroke", "--mussel-diagram-link-stroke", "--mussel-diagram-marker-color", "--mussel-diagram-port-kind-stroke"];
 
         Assert.All(colors, x => Assert.Equal("initial !important", element.GetValueOrDefault(x)));
         Assert.Equal("CanvasText !important", Declarations(BodyOf(forced, ":where(.mussel-diagram-node, .mussel-diagram-group, .mussel-diagram-link)")).GetValueOrDefault("--mussel-diagram-text-color"));
@@ -201,7 +201,7 @@ public sealed partial class StyleSheetTests
     public void ForcedColorsTellIssuesAndChoicesApartWithoutColors()
     {
         var forced = ForcedBlock(File.ReadAllText(Path.Combine(TestPaths.Root, "MusselDiagram", "wwwroot", "MusselDiagram.css")));
-        var error = BodyOf(forced, ".mussel-diagram-error > .mussel-diagram-shape, .mussel-diagram-error > .mussel-diagram-link-line");
+        var error = BodyOf(forced, ".mussel-diagram-error > .mussel-diagram-shape, .mussel-diagram-mismatched > .mussel-diagram-link-line, .mussel-diagram-error > .mussel-diagram-link-line");
         var warning = BodyOf(forced, ".mussel-diagram-warning > .mussel-diagram-shape, .mussel-diagram-warning > .mussel-diagram-link-line");
         var chosen = BodyOf(forced, ".mussel-diagram-picker-item[aria-selected=\"true\"], .mussel-diagram-palette-item[data-armed], .mussel-diagram-palette-item:hover");
 

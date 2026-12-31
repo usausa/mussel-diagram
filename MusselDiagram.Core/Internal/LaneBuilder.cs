@@ -91,6 +91,7 @@ internal sealed class LaneBuilder(LinkScene scene, ImmutableDictionary<string, L
         var counts = new int[Sides.Length];
         var step = links.Max(x => LinkLabels.MiddleSizeOf(x, Scene.Schema.FindLinkType(x.Type)).Height);
         step = Math.Max(step > 0 ? step + LabelGap : 0, LaneShift.Spacing);
+        var obstacles = Scene.Obstacles(Scene.Trees.FoldOf(id));
         foreach (var link in links)
         {
             var (source, target) = (Scene.Schema.EndOf(box, link.Source.PortId), Scene.Schema.EndOf(box, link.Target.PortId));
@@ -98,7 +99,7 @@ internal sealed class LaneBuilder(LinkScene scene, ImmutableDictionary<string, L
             var loop = Sides
                 .Where(x => ((source.Port ?? target.Port) is not { } port) || (port.Side == x) || (port.Side == LinkRouting.Turn(x, 1)))
                 .Select(x => new LinkLoop(x, counts[(int)x], step))
-                .OrderByDescending(x => x.IsFree(source, target, type, Scene.Obstacles(), id))
+                .OrderByDescending(x => x.IsFree(source, target, type, obstacles, id))
                 .ThenBy(static x => x.Lap)
                 .ThenBy(x => x.DistanceTo(source, target))
                 .First();

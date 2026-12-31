@@ -78,6 +78,10 @@ public static class DiagramCommands
 
     public const string CollapseAll = nameof(CollapseAll);
 
+    public const string EnterGroup = nameof(EnterGroup);
+
+    public const string ExitGroup = nameof(ExitGroup);
+
     public const string ZoomIn = nameof(ZoomIn);
 
     public const string ZoomOut = nameof(ZoomOut);

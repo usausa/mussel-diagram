@@ -16,6 +16,10 @@ internal sealed class DiagramLinkView : ComponentBase
 
     private string? renderedJumpPath;
 
+    private bool renderedHighlighted;
+
+    private LinkKind? renderedKind;
+
     [Parameter]
     [EditorRequired]
     public DiagramLink Link { get; set; } = default!;
@@ -30,8 +34,14 @@ internal sealed class DiagramLinkView : ComponentBase
     [Parameter]
     public string? JumpPath { get; set; }
 
+    [Parameter]
+    public bool Highlighted { get; set; }
+
+    [Parameter]
+    public LinkKind? Kind { get; set; }
+
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Link, renderedLink) || !ReferenceEquals(Context, renderedContext) || !ReferenceEquals(Look, renderedLook) || !String.Equals(JumpPath, renderedJumpPath, StringComparison.Ordinal);
+        !ReferenceEquals(Link, renderedLink) || !ReferenceEquals(Context, renderedContext) || !ReferenceEquals(Look, renderedLook) || !String.Equals(JumpPath, renderedJumpPath, StringComparison.Ordinal) || (Highlighted != renderedHighlighted) || !ReferenceEquals(Kind, renderedKind);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
@@ -39,6 +49,8 @@ internal sealed class DiagramLinkView : ComponentBase
         renderedContext = Context;
         renderedLook = Look;
         renderedJumpPath = JumpPath;
+        renderedHighlighted = Highlighted;
+        renderedKind = Kind;
         var link = Link;
         var type = Context.Index.FindLinkType(link.Type);
         var form = LinkRouting.FormOf(type, link.Look);
@@ -48,6 +60,11 @@ internal sealed class DiagramLinkView : ComponentBase
         builder.OpenElement(0, "g");
         var classes = new StringBuilder(type is null ? "mussel-diagram-link mussel-diagram-unregistered" : "mussel-diagram-link");
         DiagramBoxView.AppendLook(classes, Look);
+        if (Kind is { Mismatched: true })
+        {
+            classes.Append(" mussel-diagram-mismatched");
+        }
+
         if ((ScriptTables.PermissionsOf(link, Context.Index) & DiagramPermissions.Move) == 0)
         {
             classes.Append(" mussel-diagram-fixed");
@@ -56,9 +73,14 @@ internal sealed class DiagramLinkView : ComponentBase
         builder.AddAttribute(1, "class", classes.ToString());
         builder.AddAttribute(2, "data-id", link.Id);
         builder.AddAttribute(3, "data-type", link.Type);
-        if (StyleOf(type is null ? null : Context.Index.LookOf(type), link.Look, Look?.Style) is { } style)
+        if (StyleOf(type is null ? null : Context.Index.LookOf(type), Kind?.Kind, link.Look, Look?.Style) is { } style)
         {
             builder.AddAttribute(4, "style", style);
+        }
+
+        if (Highlighted)
+        {
+            builder.AddAttribute(7, "data-highlighted", string.Empty);
         }
 
         if (Context.Tooltips && (TooltipOf(link, type, Look) is { } tooltip))
@@ -76,7 +98,7 @@ internal sealed class DiagramLinkView : ComponentBase
         builder.OpenElement(20, "path");
         builder.AddAttribute(21, "class", "mussel-diagram-link-line");
         builder.AddAttribute(22, "d", JumpPath ?? LinkRouting.ToPath(link.Route, form, sourceCut, targetCut, radius));
-        var (start, end) = Context.ResolveMarkers(link);
+        var (start, end) = Context.ResolveMarkers(link, Kind);
         if (start is not null)
         {
             builder.AddAttribute(23, "marker-start", $"url(#{start})");
@@ -174,7 +196,7 @@ internal sealed class DiagramLinkView : ComponentBase
         builder.CloseElement();
     }
 
-    internal static string? StyleOf(ResolvedLook? look, DiagramLinkLook? own, DiagramRenderOverride? style)
+    internal static string? StyleOf(ResolvedLook? look, DiagramPortKind? kind, DiagramLinkLook? own, DiagramRenderOverride? style)
     {
         var builder = new StringBuilder();
         if (look?.Stroke is not null)
@@ -185,6 +207,16 @@ internal sealed class DiagramLinkView : ComponentBase
         if (look?.StrokeWidth is { } width)
         {
             builder.Append("--mussel-diagram-link-stroke-width: ").Append(Svg.Number(width)).Append(';');
+        }
+
+        if (kind?.Stroke is not null)
+        {
+            builder.Append("--mussel-diagram-link-stroke: ").Append(kind.Stroke).Append(';');
+        }
+
+        if (kind?.StrokeWidth is { } kindWidth)
+        {
+            builder.Append("--mussel-diagram-link-stroke-width: ").Append(Svg.Number(kindWidth)).Append(';');
         }
 
         if ((look is not null) && (Svg.Dash(look.Dash) is { } dash))

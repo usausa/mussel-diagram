@@ -4,7 +4,7 @@ using System.Collections.Immutable;
 
 using static MusselDiagram.TestDiagrams;
 
-internal sealed class RandomChanges(int seed, bool trees = true, bool hand = false, bool ends = false)
+internal sealed class RandomChanges(int seed, bool trees = true, bool hand = false, bool ends = false, bool kept = false)
 {
     private static readonly DiagramSchema PlainSchema = Schema with
     {
@@ -80,6 +80,12 @@ internal sealed class RandomChanges(int seed, bool trees = true, bool hand = fal
 
     private void Change(DiagramWriteOptions? options)
     {
+        if (kept && (Next(3) == 0))
+        {
+            ChangeContent(options);
+            return;
+        }
+
         var snapshot = Diagram.Snapshot;
         DiagramBox[] boxes = [.. snapshot.Nodes, .. snapshot.Groups];
         DiagramElement[] all = [.. boxes, .. snapshot.Links];
@@ -150,6 +156,32 @@ internal sealed class RandomChanges(int seed, bool trees = true, bool hand = fal
                 Diagram.Replace(Next(4) == 0 ? edited with { Route = [], RouteState = default } : edited with { Route = Bend(edited.OwnRoute), RouteState = DiagramRouteState.Manual }, options);
                 break;
         }
+    }
+
+    private void ChangeContent(DiagramWriteOptions? options)
+    {
+        var snapshot = Diagram.Snapshot;
+        var group = Pick([.. snapshot.Groups.Where(static x => x.Kind == DiagramGroupKind.Tree)]);
+        var id = $"e{created++}";
+        var node = Node(id, group.Bounds.X + (Next(30) * 10), group.Bounds.Y + (Next(30) * 10), group.Id, Pick(["server", "gateway", "topic"]));
+        var link = Link($"{id}l", id, Pick(snapshot.Nodes).Id, type: Pick(["arrow", "line", "branch"]));
+        var moved = Pick(snapshot.Nodes).Id;
+        var kind = Next(3);
+        Diagram.Write(options, DiagramChangeOrigin.User, editor =>
+        {
+            editor.KeptFold = group.Id;
+            if (kind == 0)
+            {
+                editor.SetParent([moved], group.Id);
+                return;
+            }
+
+            editor.Add(node);
+            if (kind == 1)
+            {
+                editor.Add(link);
+            }
+        });
     }
 
     private ImmutableArray<DiagramPoint> Bend(ImmutableArray<DiagramPoint> route)
