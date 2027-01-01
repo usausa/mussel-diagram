@@ -5,9 +5,9 @@ using System.Runtime.InteropServices;
 
 internal sealed class LinkSpacing(LinkSegments segments, double grid, Func<string, bool> isShown, Func<string, bool> isApart)
 {
-    private const double MaxShift = 160;
+    public const double Gap = LaneShift.Spacing / 2;
 
-    private const double Gap = LaneShift.Spacing / 2;
+    private const double MaxShift = 160;
 
     public ImmutableArray<DiagramPoint> Space(ImmutableArray<DiagramPoint> route, RouteRoom room)
     {
@@ -22,17 +22,11 @@ internal sealed class LinkSpacing(LinkSegments segments, double grid, Func<strin
         return route;
     }
 
-    public bool Overlaps(ImmutableArray<ImmutableArray<DiagramPoint>> routes)
+    public bool Overlaps(ReadOnlySpan<ImmutableArray<DiagramPoint>> routes)
     {
-        var length = routes.Min(static x => x.Length);
-        for (var i = 1; i < length - 2; i++)
+        for (var i = 1; i < LengthOf(routes) - 2; i++)
         {
-            var index = i;
-            var lines = routes.Select(x => LineOf(x, index)).ToArray();
-            var isLevel = lines[0].IsLevel;
-            var (low, high) = (lines.Min(static x => x.Line.At), lines.Max(static x => x.Line.At));
-            var middle = new LinkSegment(string.Empty, (low + high) / 2, lines.Average(static x => x.Line.From), lines.Average(static x => x.Line.To));
-            if (lines.All(x => x.IsLevel == isLevel) && segments.Overlaps(isLevel, middle, Gap + ((high - low) / 2), isApart))
+            if (TryMiddle(routes, i, out var isLevel, out var middle, out var spread) && segments.Overlaps(isLevel, middle, Gap + spread, isApart))
             {
                 return true;
             }
@@ -41,7 +35,40 @@ internal sealed class LinkSpacing(LinkSegments segments, double grid, Func<strin
         return false;
     }
 
-    private static (bool IsLevel, LinkSegment Line) LineOf(ImmutableArray<DiagramPoint> route, int index)
+    public static int LengthOf(ReadOnlySpan<ImmutableArray<DiagramPoint>> routes)
+    {
+        var length = routes[0].Length;
+        foreach (var route in routes[1..])
+        {
+            length = Math.Min(length, route.Length);
+        }
+
+        return length;
+    }
+
+    public static bool TryMiddle(ReadOnlySpan<ImmutableArray<DiagramPoint>> routes, int index, out bool isLevel, out LinkSegment middle, out double spread)
+    {
+        (isLevel, middle) = LineOf(routes[0], index);
+        var (low, high, from, to) = (middle.At, middle.At, middle.From, middle.To);
+        foreach (var route in routes[1..])
+        {
+            var (level, line) = LineOf(route, index);
+            if (level != isLevel)
+            {
+                spread = 0;
+                return false;
+            }
+
+            (low, high) = (Math.Min(low, line.At), Math.Max(high, line.At));
+            (from, to) = (from + line.From, to + line.To);
+        }
+
+        middle = new LinkSegment(string.Empty, (low + high) / 2, from / routes.Length, to / routes.Length);
+        spread = (high - low) / 2;
+        return true;
+    }
+
+    public static (bool IsLevel, LinkSegment Line) LineOf(ImmutableArray<DiagramPoint> route, int index)
     {
         var (a, b) = (route[index], route[index + 1]);
         return a.Y.Equals(b.Y)

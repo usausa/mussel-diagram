@@ -213,6 +213,11 @@ internal static class Clipboard
             }
         }
 
+        if ((parent.OuterId is { } outerId) && (snapshot.Find(outerId) is DiagramGroup { Locked: true }) && added.Exists(x => x is DiagramBox { ParentId: { } id } && String.Equals(id, outerId, StringComparison.Ordinal)))
+        {
+            return (null, Reason(DiagramReasonKind.Nesting));
+        }
+
         DiagramSnapshot trial;
         try
         {

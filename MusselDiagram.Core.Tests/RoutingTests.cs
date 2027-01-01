@@ -174,6 +174,46 @@ public sealed class RoutingTests
     }
 
     [Theory]
+    [InlineData("out", "out", 200, 25, "100,25 190,25 190,10 320,10 320,50 300,50")]
+    [InlineData("out", "out", 200, -25, "100,25 190,25 190,40 320,40 320,0 300,0")]
+    [InlineData("in", "in", 200, 25, "0,25 -20,25 -20,60 180,60 180,50 200,50")]
+    [InlineData("top", "top", 75, 120, "25,0 25,-20 110,-20 110,100 100,100 100,120")]
+    [InlineData("out", "out", 120, 25, "100,25 240,25 240,50 220,50")]
+    public void ALinkKeepsAwayFromTheEdgesOfItsEndsWhereThereIsRoom(string source, string target, double x, double y, string expected)
+    {
+        var diagram = Pair(x, y);
+
+        diagram.Connect(Link("ab", "a", "b", source, target));
+
+        Assert.Equal(expected, Text(Route(diagram, "ab")));
+    }
+
+    [Theory]
+    [InlineData("80,240,120,80 220,330,60,90", "0.out>0.bottom 1.out>0.in", "280,375 300,375 300,320 210,320 210,330 60,330 60,280 80,280")]
+    [InlineData("590,430,60,40 620,480,70,60 520,330,100,90", "1.bottom>2.bottom 0.bottom>1.bottom", "620,474 620,560 655,560 655,544")]
+    public void ALinkThatMovesOffAnotherKeepsAwayFromTheEdgesOfItsEndsWhereThereIsRoom(string nodes, string links, string expected)
+    {
+        var diagram = new Diagram(Schema);
+        foreach (var (index, node) in nodes.Split(' ').Index())
+        {
+            double[] at = [.. node.Split(',').Select(static x => Double.Parse(x, CultureInfo.InvariantCulture))];
+            diagram.Add(Node($"{index}", 0, 0, type: "service") with { Bounds = new DiagramRect(at[0], at[1], at[2], at[3]) });
+        }
+
+        using (diagram.BeginUpdate())
+        {
+            foreach (var link in links.Split(' '))
+            {
+                var ends = link.Split('.', '>');
+                diagram.Connect(Link(link, ends[0], ends[2], ends[1], ends[3]));
+            }
+        }
+
+        Assert.Equal(expected, Text(diagram.Snapshot.Links[^1].Route));
+    }
+
+    [Theory]
+    [InlineData("out", "out", 200, 25, false)]
     [InlineData("out", "in", 100, 200, false)]
     [InlineData("out", "in", 110, 200, true)]
     [InlineData("out", "top", 75, 200, false)]

@@ -133,6 +133,34 @@ public sealed class RootIdTests : BunitContext
     }
 
     [Fact]
+    public async Task NothingIsAddedToALockedGroup()
+    {
+        var diagram = CreateDiagram();
+        diagram.Replace((DiagramGroup)diagram.Find("g")! with { Locked = true });
+        var rejected = new List<DiagramCommitRejectedEventArgs>();
+        var cut = RenderView(diagram, "g", x => x.Add(static p => p.CommitRejected, rejected.Add));
+        var version = diagram.Snapshot.Version;
+        await SelectAsync(cut, "c");
+
+        await RunAsync(cut, DiagramCommands.Copy);
+        await RunAsync(cut, DiagramCommands.Paste);
+        await RunAsync(cut, DiagramCommands.Duplicate);
+        Assert.False(await PlaceAsync(new DiagramPoint(2000, 2000)));
+        Assert.False((await cut.InvokeAsync(() => cut.Instance.CommitDuplicateAsync(["c"], new DiagramPoint(20, 20), false, null, cut.Instance.ScriptVersion, 0))).Accepted);
+
+        Assert.Equal(version, diagram.Snapshot.Version);
+        Assert.Equal(Enumerable.Repeat((DiagramOperation.Paste, DiagramReasonKind.Nesting), 4), rejected.Select(static x => (x.Operation, x.Reason.Kind)));
+        Assert.True(await PlaceAsync(new DiagramPoint(720, 200)));
+        Assert.Equal("h", ((DiagramBox)diagram.Find(Assert.Single(cut.Instance.SelectedIds))!).ParentId);
+        cut.Render(static x => x.Add(static p => p.RootId, null));
+        await SelectAsync(cut, "c");
+        await RunAsync(cut, DiagramCommands.Duplicate);
+        Assert.Null(((DiagramBox)diagram.Find(Assert.Single(cut.Instance.SelectedIds))!).ParentId);
+
+        Task<bool> PlaceAsync(DiagramPoint point) => cut.InvokeAsync(() => cut.Instance.PlaceAsync([new DiagramNode { Id = "new", Type = "box", Bounds = new DiagramRect(0, 0, 100, 50) }], point));
+    }
+
+    [Fact]
     public async Task DeletingTheGroupShowsTheOuterGroupThatIsLeft()
     {
         var diagram = CreateDiagram();
@@ -438,6 +466,56 @@ public sealed class RootIdTests : BunitContext
 
         await cut.WaitForAssertionAsync(() => Assert.Contains("a", Drawn(cut)));
         Assert.Empty(controller.Invocations["setView"]);
+    }
+
+    [Fact]
+    public void AnotherDiagramWithoutTheGroupIsShownWhole()
+    {
+        var changes = new List<string?>();
+        var cut = RenderView(CreateDiagram(), "h", x => x.Add(static p => p.RootIdChanged, changes.Add));
+        cut.Render(static x => x.Add(static p => p.Diagram, CreateDiagram()));
+        Assert.Equal("h", Root());
+        Assert.Empty(changes);
+
+        var other = CreateDiagram();
+        other.Delete(["h"]);
+        cut.Render(x => x.Add(static p => p.Diagram, other));
+
+        Assert.Null(Root());
+        Assert.Contains("a", Drawn(cut));
+        Assert.Equal([null], changes);
+        cut.Render(static x => x.Add(static p => p.Diagram, CreateDiagram()));
+        Assert.Null(Root());
+        Assert.Equal([null], changes);
+    }
+
+    [Theory]
+    [InlineData("g", "g")]
+    [InlineData(null, null)]
+    public void AnotherDiagramWithItsOwnIdRaisesNothing(string? root, string? expected)
+    {
+        var changes = new List<string?>();
+        var cut = RenderView(CreateDiagram(), "h", x => x.Add(static p => p.RootIdChanged, changes.Add));
+        var other = CreateDiagram();
+        other.Delete(["h"]);
+
+        cut.Render(x => x.Add(static p => p.Diagram, other).Add(static p => p.RootId, root));
+
+        Assert.Equal(expected, Root());
+        Assert.Empty(changes);
+    }
+
+    [Fact]
+    public void AnIdThatWasNotShownWaitsInAnotherDiagram()
+    {
+        var changes = new List<string?>();
+        var cut = RenderView(new Diagram(Schema), "g", x => x.Add(static p => p.RootIdChanged, changes.Add));
+
+        cut.Render(static x => x.Add(static p => p.Diagram, new Diagram(Schema)));
+        cut.Render(static x => x.Add(static p => p.Diagram, CreateDiagram()));
+
+        Assert.Equal("g", Root());
+        Assert.Empty(changes);
     }
 
     [Fact]

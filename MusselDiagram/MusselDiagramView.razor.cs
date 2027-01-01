@@ -651,6 +651,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
             previous.SchemaChanged -= OnSchemaChanged;
         }
 
+        var formerRoot = previous is null ? null : RootGroupOf(previous.Snapshot, previous.Index, CurrentRootId);
         subscribed = diagram;
         pendingChanges.Clear();
         corrections.Clear();
@@ -672,6 +673,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
 
         replacedDiagram = true;
         leftViews.Clear();
+        LeaveMissingRoot(formerRoot, diagram);
         generation++;
         if (SelectedIds.Count > 0)
         {
@@ -773,7 +775,7 @@ public sealed partial class MusselDiagramView : IAsyncDisposable
         QuickAddSpacing = FiniteOr(QuickAddSpacing, DefaultQuickAddSpacing),
         LinkType = LinkType,
         DropEnabled = DropEnabled && !ReadOnly,
-        ExternalDrop = DropEnabled && !ReadOnly && ExternalDataReceived.HasDelegate,
+        ExternalDrop = DropEnabled && !ReadOnly && ExternalDataReceived.HasDelegate && (pick is null),
         ExternalPaste = !ReadOnly && ExternalDataReceived.HasDelegate,
         TextEditEnabled = TextEditEnabled && !ReadOnly,
         TooltipEnabled = TooltipEnabled,

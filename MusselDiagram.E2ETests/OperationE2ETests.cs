@@ -76,6 +76,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await ClickAsync(380, 190);
         await page.Keyboard.PressAsync("Control+L");
         await Expect(rect).ToHaveClassAsync(new Regex("mussel-diagram-locked"));
+        await Expect(opened.View.Locator(".mussel-diagram-handle[data-id='rect']")).ToHaveCountAsync(0);
         await page.Keyboard.DownAsync("Shift");
         await ClickAsync(250, 300);
         await page.Keyboard.UpAsync("Shift");
@@ -728,6 +729,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(frame).ToHaveAttributeAsync("data-selected", string.Empty);
         await opened.Page.Keyboard.PressAsync("Control+L");
         await Expect(frame).ToHaveClassAsync(new Regex("mussel-diagram-locked"));
+        await Expect(opened.View.Locator(".mussel-diagram-handle[data-id='frame']")).ToHaveCountAsync(0);
         var (left, top) = await OriginAsync();
         await opened.Page.Keyboard.DownAsync("Shift");
         await opened.Page.Mouse.ClickAsync((float)left + 250, (float)top + 170);

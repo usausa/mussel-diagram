@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 
 using MusselDiagram.Internal;
 
+using static MusselDiagram.QueueContext;
 using static MusselDiagram.TestDiagrams;
 
 public sealed class ParallelLinkTests
@@ -864,6 +865,113 @@ public sealed class ParallelLinkTests
     }
 
     private static DiagramPortDefinition Port(string id, DiagramSide side) => new() { Id = id, Side = side };
+
+    [Theory]
+    [InlineData("0,0,100,50 200,0,100,50 310,0,100,50", ">out >out", "100,20 280,20 280,25 300,25|100,30 280,30 280,25 300,25")]
+    [InlineData("200,0,100,50 0,0,100,50 310,0,100,50", "out> out>", "300,25 280,25 280,30 100,30|300,25 280,25 280,20 100,20")]
+    [InlineData("110,50,50,60 40,50,70,60 0,50,40,60", "in>in in>in", "110,80 90,80 90,75 60,75 60,80 40,80|110,80 90,80 90,85 60,85 60,80 40,80")]
+    [InlineData("40,75,130,80 180,25,60,100 240,0,40,60 290,25,130,60", "top> top>", "72.5,75 92.5,75 92.5,70 180,70|72.5,75 92.5,75 92.5,80 180,80")]
+    [InlineData("150,25,90,100 20,0,50,100 280,75,60,80 90,25,40,40", "in> bottom>out", "150,75 135,75 135,70 90,70 90,55 70,55|195,129 195,159 75,159 75,50 70,50")]
+    [InlineData("91,105,60,20 63,70,100,30 203,105,100,30 203,70,40,30 84,126,70,40 112,35,70,20", "top>bottom >bottom top> out>", "106,105 106,104.42 113,104.42 113,104|96,105 96,104.17 113,104.17 113,104|106,105 106,104.17 133,104.17 133,100|151,115 143,115 143,100")]
+    [InlineData("190,25,90,100 20,0,50,100 320,75,60,80 90,25,40,40", "in> bottom>out", "190,75 160,75 160,70 90,70 90,55 70,55|235,129 235,159 75,159 75,50 70,50")]
+    public void AnEndWithoutAWayOutPartsWithASquareStep(string nodes, string ends, string expected)
+    {
+        var diagram = Placed(nodes);
+
+        Connect(diagram, ends);
+
+        Assert.Equal(expected.Split('|'), Routes(diagram));
+    }
+
+    [Theory]
+    [InlineData("0,0,80,40 200,20,80,40", "out>out out>out", "80,20 100,20 100,15 165,15 165,-15 310,-15 310,45 290,45 290,40 280,40|80,20 100,20 100,25 175,25 175,-5 300,-5 300,35 290,35 290,40 280,40")]
+    [InlineData("0,0,100,60 140,-30,100,60", ">out >out", "100,25 120,25 120,30 255,30 255,5 247.5,5 247.5,0 240,0|100,35 120,35 120,30 265,30 265,-5 247.5,-5 247.5,0 240,0")]
+    [InlineData("0,0,100,60 140,-30,100,60", "in>in in>in", "0,30 -7.5,30 -7.5,35 -25,35 -25,0 140,0|0,30 -7.5,30 -7.5,25 -15,25 -15,0 140,0")]
+    public void ASetLeavesTheEdgeOfAnElementAtItsEnd(string nodes, string ends, string expected)
+    {
+        var diagram = Placed(nodes);
+
+        Connect(diagram, ends);
+
+        Assert.Equal(expected.Split('|'), Routes(diagram));
+    }
+
+    [Theory]
+    [InlineData("0,0,120,60 80,80,80,40 50,0,130,30", ">top out>", "100,60 100,80|120,30 90,30 90,80")]
+    [InlineData("0,0,60,60 80,30,80,60 110,-60,100,90", ">top >top", "60,25 77.5,25 77.5,30 100,30|60,35 77.5,35 77.5,30 100,30")]
+    public void ASetWithoutAWayOutLeavesTheElementsAtItsEndsStraight(string nodes, string ends, string expected)
+    {
+        var diagram = Placed(nodes);
+
+        Connect(diagram, ends);
+
+        Assert.Equal(expected.Split('|'), Routes(diagram));
+    }
+
+    [Fact]
+    public void ASetThatFitsKeepsItsRouteAlongTheEdge()
+    {
+        var diagram = Placed("460,360,110,90 270,410,60,80 130,370,130,90", 0);
+
+        Connect(diagram, ">in out>out");
+
+        Assert.Equal(["460,410 267.5,410 267.5,450 270,450", "570,405 590,405 590,450 330,450"], Routes(diagram));
+    }
+
+    [Fact]
+    public void ASetAtTheEdgeOfItsEndFollowsLaterOverTheBudget()
+    {
+        RunWith(static context =>
+        {
+            var expected = Placed("0,0,80,40 200,20,80,40");
+            var diagram = Placed("0,0,80,40 200,20,80,40");
+            diagram.RouteLimit = TimeSpan.Zero;
+            Connect(expected, "out>out out>out");
+
+            Connect(diagram, "out>out out>out");
+
+            Assert.All(diagram.Snapshot.Links, static x => Assert.Equal(DiagramRouteState.Provisional, x.RouteState));
+            while (context.Count > 0)
+            {
+                context.RunOne();
+            }
+
+            Assert.Equal(Routes(expected), Routes(diagram));
+        });
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(100)]
+    public void NoLinkOfASetRunsThroughTheElementsAtItsEnds(double gap)
+    {
+        string[] ports = [string.Empty, "in", "out", "top", "bottom"];
+        foreach (var (source, target) in ports.SelectMany(_ => ports, static (x, y) => (x, y)))
+        {
+            for (var y = -60; y <= 60; y += 10)
+            {
+                foreach (var count in new[] { 2, 3 })
+                {
+                    var diagram = Placed(FormattableString.Invariant($"0,0,100,60 {100 + gap},{y},100,60"));
+
+                    Connect(diagram, String.Join(' ', Enumerable.Repeat($"{source}>{target}", count)));
+
+                    AssertApart(diagram);
+                }
+            }
+        }
+    }
+
+    private static Diagram Placed(string nodes, double grid = 10)
+    {
+        var diagram = new Diagram(Schema with { GridSize = grid, LinkTypes = [new DiagramLinkType { Name = "arrow", AllowDuplicate = true }] });
+        foreach (var (i, bounds) in nodes.Split(' ').Index())
+        {
+            diagram.Add(Node(i switch { 0 => "a", 1 => "b", _ => $"n{i}" }, 0, 0, type: "service") with { Bounds = Rect(bounds) });
+        }
+
+        return diagram;
+    }
 
     [Theory]
     [InlineData(40, "order", "invoice")]

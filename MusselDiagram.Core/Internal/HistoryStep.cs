@@ -6,7 +6,9 @@ internal readonly record struct ElementChange(string Id, DiagramElement? From, D
 
 internal readonly record struct ElementPlace(string Id, int Index, string? Previous);
 
-internal sealed record HistoryStep(ImmutableArray<ElementChange> Elements, ImmutableArray<ElementPlace> Places, ImmutableArray<string> Targets, int Skips, int Answers)
+internal readonly record struct OpenRouteChange(string Id, OpenRoute? To);
+
+internal sealed record HistoryStep(ImmutableArray<ElementChange> Elements, ImmutableArray<OpenRouteChange> OpenRoutes, ImmutableArray<ElementPlace> Places, ImmutableArray<string> Targets, int Skips, int Answers)
 {
     public static HistoryStep? Create(DiagramSnapshot from, DiagramSnapshot to, ChangeSet changes, int skips, int answers)
     {
@@ -47,11 +49,20 @@ internal sealed record HistoryStep(ImmutableArray<ElementChange> Elements, Immut
             }
         }
 
+        var openRoutes = ImmutableArray.CreateBuilder<OpenRouteChange>(changes.OpenRoutes.Count);
+        foreach (var id in changes.OpenRoutes)
+        {
+            if ((from.Find(id) is DiagramLink now) && (to.Find(id) is DiagramLink former) && SnapshotContent.Same(now, former))
+            {
+                openRoutes.Add(new OpenRouteChange(id, former.OpenRoute));
+            }
+        }
+
         Collect(from.Nodes, to.Nodes);
         Collect(from.Groups, to.Groups);
         Collect(from.Links, to.Links);
         Collect(from.SharedItems, to.SharedItems);
-        return (elements.Count == 0) && (places.Count == 0) ? null : new HistoryStep(elements.ToImmutable(), places.ToImmutable(), [.. changes.Targets], skips, answers);
+        return (elements.Count == 0) && (places.Count == 0) ? null : new HistoryStep(elements.ToImmutable(), openRoutes.DrainToImmutable(), places.ToImmutable(), [.. changes.Targets], skips, answers);
 
         void Collect<T>(ImmutableArray<T> now, ImmutableArray<T> former)
             where T : DiagramElement

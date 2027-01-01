@@ -848,8 +848,8 @@ function framedBy(overlay) {
 }
 
 function framesOnly(overlay, ids) {
-    const framed = framedBy(overlay);
-    return !overlay.partial && (framed.length > 0) && framed.every((id) => ids.has(id));
+    const framed = [...framedBy(overlay), ...(overlay.hiddenFrames ?? [])];
+    return (framed.length > 0) && framed.every((id) => ids.has(id));
 }
 
 export function elementBounds(table, ids) {
@@ -1762,6 +1762,19 @@ class LaneShift {
             const middle = aside(stepOut(start, from.side, head / 2), across, offset);
             return simplify([start, middle, stepOut(middle, across, Math.abs(step)), end]);
         }
+        if ((count === 1) && (from.side !== turn(to.side, 2)) && ((fromJoin === 'branch') || (toJoin === 'branch'))) {
+            const along = headingOf(route[0], route[1]);
+            const side = fromJoin === 'slide' ? from.side : turn(to.side, 2);
+            const reach = Math.min(stub, ahead(along, route[0], route[1]) / 3);
+            const leaving = stepOut(start, along, reach);
+            const arriving = stepOut(end, along, -reach);
+            return simplify([
+                start,
+                ...(fromJoin === 'branch' ? [leaving, aside(leaving, side, offset)] : []),
+                ...(toJoin === 'branch' ? [aside(arriving, side, offset), arriving] : []),
+                end,
+            ]);
+        }
         const ratio = this.ratioOf(route, head, tail);
         const inner = offset * ratio;
         const shifts = { slide: offset, branch: inner, fixed: 0 };
@@ -2548,7 +2561,7 @@ export function canNestAll(schema, type, parent) {
 
 export function canHold(schema, table, parent, count) {
     const max = schema.types.get(parent.type)?.maxChildren ?? null;
-    return (max === null) || ((table.children.get(parent.id)?.length ?? 0) + count <= max);
+    return (max === null) || ((table.children.get(parent.id)?.length ?? 0) + (parent.hiddenChildren ?? 0) + count <= max);
 }
 
 export function isFull(schema, type, countOf) {
@@ -2883,7 +2896,7 @@ function resolveEnd(table, end) {
 }
 
 function linksAt(table, element, portId, exceptLinkId) {
-    let count = 0;
+    let count = table.boxes.get(element)?.hiddenLinks?.[portId] ?? 0;
     for (const link of table.linksByBox.get(element) ?? []) {
         if (link.id === exceptLinkId) {
             continue;
@@ -3091,6 +3104,14 @@ export class DiagramTable {
         this.boxes = new Map(data.boxes.map((b) => [b.id, b]));
         this.links = new Map(data.links.map((l) => [l.id, l]));
         this.root = data.root ?? null;
+        this.hiddenCounts = data.hiddenCounts ?? {};
+        this.carried = new Map(Object.entries(data.carried ?? {}));
+        this.carriers = new Map();
+        for (const [id, ids] of this.carried) {
+            for (const other of ids) {
+                pushTo(this.carriers, other, id);
+            }
+        }
         this.index();
     }
 
@@ -3247,23 +3268,26 @@ export class DiagramTable {
                 for (let i = children.length - 1; i >= 0; i--) {
                     stack.push(children[i]);
                 }
-                if (!box?.attachment) {
+                if (isTreeBox(box)) {
                     for (const link of this.linksByBox.get(id) ?? []) {
-                        if (link.tree && ((link.source === id) || (link.sourceBand === id)) && !this.boxes.get(link.target)?.attachment) {
+                        if (link.tree && (link.source === id) && isTreeBox(this.boxes.get(link.target))) {
                             stack.push(link.target);
                         }
                     }
+                }
+                for (const next of this.carried.get(id) ?? []) {
+                    stack.push(next);
                 }
             }
         };
         for (const id of roots) {
             const box = this.boxes.get(id);
-            for (const start of box?.kind === 'overlay' ? (box.members ?? []) : [id]) {
+            for (const start of box?.kind === 'overlay' ? [...(box.members ?? []), ...(this.carried.get(id) ?? [])] : [id]) {
                 visit(start);
             }
         }
         for (const box of this.boxes.values()) {
-            if ((box.kind === 'overlay') && (framesOnly(box, result) || (box.partial && roots.includes(box.id)))) {
+            if ((box.kind === 'overlay') && framesOnly(box, seen)) {
                 result.add(box.id);
             }
         }
@@ -3439,7 +3463,7 @@ export class DiagramTable {
     }
 
     countOfType(type) {
-        let count = 0;
+        let count = this.hiddenCounts[type] ?? 0;
         for (const box of this.boxes.values()) {
             if (box.registered && (box.type === type)) {
                 count++;
@@ -3450,6 +3474,10 @@ export class DiagramTable {
 
     innerBounds(id, padding) {
         const children = (this.children.get(id) ?? []).map((child) => this.boxes.get(child)).filter((b) => b && !b.attachment);
+        const hidden = this.boxes.get(id)?.hiddenBounds;
+        if (hidden) {
+            children.push({ x: hidden[0], y: hidden[1], w: hidden[2] - hidden[0], h: hidden[3] - hidden[1] });
+        }
         if (children.length === 0) {
             return null;
         }
@@ -3634,6 +3662,15 @@ export function applyEntry(table, id, change) {
     }
     table.set(id, { ...current, ...change });
     return new Map([[id, current]]);
+}
+
+function shiftBox(box, dx, dy) {
+    const moved = { ...box, x: box.x + dx, y: box.y + dy };
+    if (box.hiddenBounds) {
+        const [left, top, right, bottom] = box.hiddenBounds;
+        moved.hiddenBounds = [left + dx, top + dy, right + dx, bottom + dy];
+    }
+    return moved;
 }
 
 export function scrollToShow(scrollTop, viewHeight, top, height) {
@@ -4873,6 +4910,7 @@ export class DiagramController {
         if (picks) {
             this.finishEdit(true);
             this.closePicker();
+            this.loseExternal();
         }
         this.connectBar();
         this.syncSink();
@@ -7228,7 +7266,7 @@ export class DiagramController {
             excluded,
             lines: this.snapLines(excluded),
             canReparent,
-            attachable: (rootBoxes.length === 1) && (boxes.length === 1) && (rootBoxes[0].kind === 'node') && rootBoxes[0].registered && !!types[0]?.attachable,
+            attachable: (rootBoxes.length === 1) && (boxes.length === 1) && (rootBoxes[0].kind === 'node') && rootBoxes[0].registered && !!types[0]?.attachable && !rootBoxes[0].hiddenBranch,
             parent: canReparent ? [...parents][0] : undefined,
             rootTypes: rootBoxes.map((b) => b.type),
             stays: rootBoxes.filter((b, i) => types[i]?.stay && b.parent).map((b) => ({ box: b, parent: this.table.parentBox(b) })).filter((x) => x.parent && !this.schema.types.get(x.parent.type)?.content),
@@ -7258,7 +7296,8 @@ export class DiagramController {
         const stack = [id];
         while (stack.length > 0) {
             const current = stack.pop();
-            for (const next of [this.table.treeParent(current)?.source, this.table.boxes.get(current)?.parent]) {
+            const parent = this.table.treeParent(current)?.source;
+            for (const next of [this.table.boxes.get(current)?.parent, ...(parent ? [parent] : (this.table.carriers.get(current) ?? []))]) {
                 if (!next || seen.has(next)) {
                     continue;
                 }
@@ -7452,7 +7491,7 @@ export class DiagramController {
         const rect = this.root.getBoundingClientRect();
         const point = drag.at === drag.world ? drag.point : { x: (drag.at.x * this.view.zoom) + this.view.x, y: (drag.at.y * this.view.zoom) + this.view.y };
         const client = point ? { x: point.x + rect.left, y: point.y + rect.top } : null;
-        const split = !drag.copy && !drag.attach && !drag.treeTarget && !drag.nestBlocked && (root?.kind === 'node') && (drag.links.size === 0) && !drag.alt && client
+        const split = !drag.copy && !drag.attach && !drag.treeTarget && !drag.nestBlocked && (root?.kind === 'node') && (drag.links.size === 0) && !root.hiddenLinks && !drag.alt && client
             ? this.spliceAt(client, { ...root, x: root.x + drag.dx, y: root.y + drag.dy, parent: drag.canReparent && (drag.target !== undefined) ? drag.target : root.parent }, root.id)
             : null;
         this.markSplit(drag, split);
@@ -7667,7 +7706,7 @@ export class DiagramController {
                 const root = drag.roots.includes(id);
                 const parent = reparent && root ? parentId : box.parent;
                 const attachment = root && drag.attachable ? (attach ? { side: attach.side, ratio: attach.ratio } : null) : box.attachment;
-                this.table.boxes.set(id, { ...box, x: box.x + drag.dx, y: box.y + drag.dy, parent, attachment });
+                this.table.boxes.set(id, { ...shiftBox(box, drag.dx, drag.dy), parent, attachment });
             }
         }
         if (reparent || (previousLinks.size > 0)) {
@@ -7835,7 +7874,7 @@ export class DiagramController {
             if (box) {
                 previous.set(id, box);
                 const attachment = nudge.attach && (id === nudge.roots[0]) ? nudge.attach : box.attachment;
-                this.table.boxes.set(id, { ...box, x: box.x + nudge.dx, y: box.y + nudge.dy, attachment });
+                this.table.boxes.set(id, { ...shiftBox(box, nudge.dx, nudge.dy), attachment });
             }
         }
         if (previousLinks.size > 0) {
@@ -10622,7 +10661,7 @@ export class DiagramController {
 
     enterExternal(carry) {
         const type = carry.item ? itemType(carry.item) : this.schema.types.get(carry.typeName);
-        if (!this.options.dropEnabled || this.waiting || this.drag || this.external || !type || type.overlay) {
+        if (!this.options.dropEnabled || this.options.picking || this.waiting || this.drag || this.external || !type || type.overlay) {
             return false;
         }
         this.finishEdit(true);

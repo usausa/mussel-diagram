@@ -249,7 +249,7 @@ public sealed partial class MusselDiagramView
 
         FollowRoot(e);
         var (before, after) = (TreesOf(e.Before), TreesOf(e.After));
-        if (e.IsReset || tableChanged || !ScriptTables.KeepsOrder(e) || !ScriptTables.SameTrees(e, before, after))
+        if (e.IsReset || tableChanged || !ScriptTables.KeepsOrder(e) || !ScriptTables.SameTrees(e, before, after) || !ScriptTables.SameHiddenTypes(e, after) || !HiddenPassages.Same(e, before, after))
         {
             pendingChanges.Clear();
             tableChanged = true;

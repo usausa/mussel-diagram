@@ -168,6 +168,7 @@ public sealed class PlaceE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(toolLock).ToHaveAttributeAsync("aria-pressed", "true");
 
         await Star.ClickAsync();
+        await Expect(opened.Page.Locator("[data-tool='box-select']")).ToHaveAttributeAsync("aria-pressed", "false");
         await ClickAsync(200, 510);
         await Expect(Nodes).ToHaveCountAsync(14);
         await ClickAsync(320, 510);

@@ -128,6 +128,19 @@ public sealed class MaxChildrenTests
         Assert.Equal(DiagramReasonKind.Nesting, Grouping.Ungroup(diagram.Snapshot, diagram.Index, ["first", "second"]).Reason?.Kind);
     }
 
+    [Fact]
+    public void UngroupingAGroupElsewhereMakesNoRoom()
+    {
+        var diagram = CreateDiagram();
+        diagram.Add(new DiagramGroup { Id = "inner", Type = "room", Bounds = new DiagramRect(20, 340, 200, 200), ParentId = "table" });
+        for (var i = 0; i < 4; i++)
+        {
+            diagram.Add(Person($"n{i}", "inner"));
+        }
+
+        Assert.Equal(DiagramReasonKind.Nesting, Grouping.Ungroup(diagram.Snapshot, diagram.Index, ["inner", "room"]).Reason?.Kind);
+    }
+
     private static Diagram CreateDiagram()
     {
         var diagram = new Diagram(Schema);

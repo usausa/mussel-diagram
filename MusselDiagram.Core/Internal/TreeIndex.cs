@@ -271,9 +271,11 @@ internal sealed class TreeIndex
     public IEnumerable<string> ReframedFrom(TreeIndex former) =>
         frames is null ? [] : frames.Values.Where(x => (former.frames?.GetValueOrDefault(x.Id) is not { } frame) || (frame.Bounds != x.Bounds)).Select(static x => x.Id);
 
+    public bool SharesTrees(TreeIndex other) => ReferenceEquals(children, other.children) || ((children.Count == 0) && (other.children.Count == 0));
+
     public bool SameConflicts(TreeIndex other) => conflicts.SetEquals(other.conflicts);
 
-    private static bool IsTreeBox(DiagramElement? element) => element is DiagramBox and not DiagramNode { Attachment: not null } and not DiagramGroup { Kind: DiagramGroupKind.Overlay };
+    public static bool IsTreeBox(DiagramElement? element) => element is DiagramBox and not DiagramNode { Attachment: not null } and not DiagramGroup { Kind: DiagramGroupKind.Overlay };
 
     private void Connect(IEnumerable<DiagramLink> links, Func<string, DiagramElement?> find)
     {

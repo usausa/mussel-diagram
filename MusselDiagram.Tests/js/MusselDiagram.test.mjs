@@ -7,7 +7,7 @@ import {
     canDrawAt, embedImages, linePoints, pointAlong, linkLabelOffset, linkBadgeStart, routePoints, translateOf, nearestAlong, labelAlong,
     isMenuKey, isTextField, scrollsPage, screenRect, clipRect, barPlacement, nearestOnFrame, attachmentPoint, previewBox, previewRadius, exportArea, isOutside, contentSize, fitMessages,
     parseColor, hexColor, exportPaint, exportOpacity, pathSegments, transformPath, composeView, glideView, scrollBarSpan, minimapBounds, fitMinimap, minimapPaint, nextLoop,
-    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, angledBend, groupEnds, nearestPorts, cornersOf, handlePlace, resizePlaces, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, isFull, previewSize, previewPosition, cleanExport, editedText, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
+    fitRoute, segmentsOfRoute, moveSegment, moveBend, besideBend, angledBend, groupEnds, nearestPorts, cornersOf, handlePlace, resizePlaces, keepsTool, currentTool, itemType, samePlacement, placementAnchor, canNestAll, canHold, isFull, previewSize, previewPosition, cleanExport, editedText, externalKinds, externalUrl, externalContent, addressOf, clipboardContent, copiedElements, openClipboardWrite, dropEffectOf, DiagramController, DragSource,
 } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const measure = (text) => [...text].length * 10;
@@ -162,6 +162,14 @@ test('links are routed the same way as in C#', () => {
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 300, 0)), 'orthogonal', 10, 10), 'M110,25L290,25');
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 403, 100), 10)), 'M100,25L250,25L250,125L403,125');
     assert.equal(toPath(routeLink(link('a', 'b'), box('a', 0, 0), box('b', 403, 100))), 'M100,25L251.5,25L251.5,125L403,125');
+});
+
+test('parallel links part with a square step where the end leaves no way out', () => {
+    const lane = { reversed: false, ends: [[null, 'out'], [null, 'out']], width: 0, height: 0 };
+    const target = { ...service('b', 100, 10), w: 90, h: 20 };
+    const route = (index) => toPath(routeLink({ targetPort: 'out', stub: 20, form: 'orthogonal', lane: { ...lane, index } }, { ...box('a', 30, 0), w: 40, h: 40 }, target));
+    assert.equal(route(0), 'M70,15L170,15L170,20L190,20');
+    assert.equal(route(1), 'M70,25L170,25L170,20L190,20');
 });
 
 test('an orthogonal link between sides that overlap runs straight at their shared middle', () => {
@@ -614,7 +622,8 @@ test('the table knows descendants, moving sets and links', () => {
     assert.deepEqual([...table.movingSet(['asg'])], ['b', 'asg']);
     assert.deepEqual([...table.movingSet(['a'])], ['a']);
     assert.deepEqual([...table.movingSet(['b'])], ['b', 'asg']);
-    table.boxes.get('asg').partial = true;
+    table.boxes.get('asg').hiddenFrames = ['hidden'];
+    table.carried.set('asg', ['hidden']);
     assert.deepEqual([...table.movingSet(['b'])], ['b']);
     assert.deepEqual([...table.movingSet(['asg'])], ['b', 'asg']);
     assert.deepEqual([...table.linksOf(['a'])].map((l) => l.id), ['ab']);
@@ -631,6 +640,114 @@ test('the table knows descendants, moving sets and links', () => {
         table.apply({ version: 6, boxes: [], labels: [], links: [], removed: [], root });
         assert.equal(table.root.w, expected);
     }
+});
+
+test('what is hidden counts for the limits', () => {
+    const schema = {
+        types: new Map([['area', { name: 'area', maxChildren: 4 }], ['few', { name: 'few', max: 3 }]]),
+        linkTypes: new Map([['arrow', { name: 'arrow', allowSelf: true, allowDuplicate: true, allowCrossParent: true, allowCycles: true }]]),
+    };
+    const plug = (id, x, more) => ({ ...box(id, x, 400, [{ id: 'in', side: 'left', ratio: 0.5, offset: 0, max: 2 }]), registered: true, connectable: true, whole: true, ...more });
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [
+            { ...box('g', 0, 0), kind: 'group', type: 'area', w: 400, h: 300, hiddenChildren: 2, hiddenBounds: [20, 20, 300, 170] },
+            { ...box('c', 40, 200), parent: 'g' },
+            { ...box('few', 600, 0), type: 'few', registered: true },
+            plug('p', 600),
+            plug('q', 900, { hiddenLinks: { in: 1 } }),
+        ],
+        links: [{ id: 'pq', source: 'p', target: 'q', targetPort: 'in' }],
+        hiddenCounts: { few: 1 },
+    });
+    const countOf = (name) => table.countOfType(name);
+    assert.ok(canHold(schema, table, table.boxes.get('g'), 1));
+    assert.ok(!canHold(schema, table, table.boxes.get('g'), 2));
+    assert.ok(!isFull(schema, { name: 'few' }, countOf));
+    assert.ok(isFull(schema, { item: { counts: { few: 2 } } }, countOf));
+    assert.equal(checkConnection(table, schema, { element: 'p' }, { element: 'q', port: 'in' }, 'arrow'), 'limit');
+    assert.equal(checkConnection(table, schema, { element: 'p' }, { element: 'q', port: 'in' }, 'arrow', 'pq'), null);
+    assert.deepEqual(table.innerBounds('g', [10, 10, 10, 10]), { left: 10, top: 10, right: 310, bottom: 260 });
+    table.boxes.delete('c');
+    table.index();
+    assert.deepEqual(table.innerBounds('g', [10, 10, 10, 10]), { left: 10, top: 10, right: 310, bottom: 180 });
+    table.set({ version: 2, boxes: [], links: [] });
+    assert.equal(table.countOfType('few'), 0);
+});
+
+test('what is hidden moves with its group before the answer', async () => {
+    const hidden = [620, 20, 900, 170];
+    const start = () => {
+        const table = new DiagramTable({
+            version: 1,
+            boxes: [
+                { ...box('g', 600, 0), kind: 'group', type: 'area', w: 400, h: 300, resizable: true, hiddenBounds: hidden },
+                { ...box('inner', 620, 180), kind: 'group', type: 'area', parent: 'g', hiddenBounds: [630, 190, 680, 220] },
+                { ...box('other', 0, 600), kind: 'group', type: 'area', hiddenBounds: [10, 610, 60, 640] },
+            ],
+            links: [],
+        });
+        const controller = Object.create(DiagramController.prototype);
+        const clear = { replaceChildren() { } };
+        Object.assign(controller, {
+            table, schema: { types: new Map([['area', { name: 'area', padding: [10, 10, 10, 10] }]]) }, options: { resizeEnabled: true, optimistic: true }, layers: { guides: clear, preview: clear }, view: { x: 0, y: 0, zoom: 1 },
+            root: { dataset: { version: '1' } }, pending: [], commits: Promise.resolve(), selectionNumber: 0, sink: { value: '' },
+            dotnet: { invokeMethodAsync: () => Promise.resolve({ accepted: false }) }, answered: (call) => call, snapLines: () => ({ x: [], y: [] }), beginDrag(drag) { this.drag = drag; },
+        });
+        for (const name of ['markSplit', 'drawSelection', 'syncSink', 'track', 'takeMoved', 'placeEditor', 'rebaseDrag', 'refreshDrag', 'flushTyped', 'selectionArgument']) {
+            controller[name] = () => { };
+        }
+        return controller;
+    };
+    const move = { roots: ['g'], moving: new Set(['g', 'inner']), links: new Set(), dx: -500, dy: 40, elements: new Map(), badgeSets: new Map(), paths: new Map(), saved: new Map(), written: new Map() };
+    const boundsOf = (controller) => ['g', 'inner', 'other'].map((id) => controller.table.boxes.get(id).hiddenBounds);
+    for (const finish of [
+        (controller) => controller.finishMove({ ...move }),
+        (controller) => {
+            controller.nudge = { ...move, timer: 0, watcher: { disconnect() { } }, bounds: { x: 600, y: 0, w: 400, h: 300 } };
+            controller.flushNudge();
+        },
+    ]) {
+        const controller = start();
+        finish(controller);
+        assert.deepEqual(boundsOf(controller), [[120, 60, 400, 210], [130, 230, 180, 260], [10, 610, 60, 640]]);
+        const g = controller.table.boxes.get('g');
+        controller.startResize({ hit: { id: 'g', handle: 'e' }, world: { x: 0, y: 0 } });
+        assert.deepEqual(limitResize({ left: g.x, top: g.y, right: g.x + g.w + 20, bottom: g.y + g.h }, 'e', controller.drag.limits), { x: 100, y: 40, w: 420, h: 300 });
+        controller.drag = null;
+        await controller.commits;
+        assert.deepEqual(boundsOf(controller), [hidden, [630, 190, 680, 220], [10, 610, 60, 640]]);
+    }
+});
+
+test('nothing is dragged in while an element is picked', () => {
+    const entered = (picking) => {
+        const controller = Object.create(DiagramController.prototype);
+        Object.assign(controller, {
+            options: { dropEnabled: true, picking }, schema: { types: new Map([['box', { name: 'box', w: 100, h: 50 }]]) }, table: { version: 1 }, root: { classList: { add() { } } },
+            finishEdit() { }, closePicker() { }, endLinking() { }, hideReason() { }, watchDrawn() { }, placeSelectionBar() { },
+        });
+        return [controller.enterExternal({ typeName: 'box' }), Boolean(controller.external)];
+    };
+    assert.deepEqual(entered(null), [true, true]);
+    assert.deepEqual(entered(3), [false, false]);
+});
+
+test('a drag from outside is let go when an element is to be picked', () => {
+    const lost = [];
+    const controller = Object.create(DiagramController.prototype);
+    Object.assign(controller, { options: {}, labels: { tooltips: true }, view: { x: 0, y: 0, zoom: 1 }, toolNumber: 0 });
+    for (const name of ['finishEdit', 'closePicker', 'connectBar', 'syncSink', 'applyDetail', 'clearHover', 'endLinking', 'applyTool', 'refreshDrag', 'applyOptionClasses', 'syncScrollBars', 'updateGrid', 'updatePages', 'drawSelection', 'leaveExternal']) {
+        controller[name] = () => { };
+    }
+    controller.external = { carry: { source: { lost: (view) => lost.push(view) } } };
+    const options = { minZoom: 0.05, maxZoom: 8, toolNumber: 0 };
+    controller.setOptions(options);
+    assert.equal(lost.length, 0);
+    controller.setOptions({ ...options, picking: 1 });
+    assert.deepEqual(lost, [controller]);
+    controller.setOptions({ ...options, picking: 1 });
+    assert.equal(lost.length, 1);
 });
 
 test('the moving set follows tree links forward once each and not through nodes on a frame', () => {
@@ -714,6 +831,7 @@ test('the table knows the header that hides the ends of links and the members of
             { id: 'cm', source: 'c', target: 'm', targetBand: 'g', tree: true, selectable: true },
             { id: 'md', source: 'm', sourceBand: 'g', target: 'd' },
         ],
+        carried: { g: ['n'], n: ['b'] },
     });
     assert.deepEqual(elementBounds(table, ['nb']), { x: 0, y: 0, width: 700, height: 50 });
     assert.deepEqual(elementBounds(table, ['both']), { x: 0, y: 0, width: 700, height: 50 });
@@ -744,10 +862,38 @@ test('the moving set goes on through a hidden element to the nodes that its tree
             { id: 'mp', source: 'm', sourceBand: 'g', target: 'p', targetBand: 'h', tree: true },
             { id: 'pm', source: 'p', sourceBand: 'h', target: 'm', targetBand: 'g', tree: true },
         ],
+        carried: { a: ['m'], g: ['m'], m: ['b', 'p'], h: ['p'], p: ['m'] },
     });
     assert.deepEqual([...table.movingSet(['a'])].sort(), ['a', 'b', 'c']);
     assert.deepEqual([...table.movingSet(['g'])].sort(), ['b', 'c', 'g']);
     assert.deepEqual([...table.movingSet(['h'])].sort(), ['b', 'c', 'h']);
+});
+
+test('what follows through hidden elements moves too', () => {
+    const table = new DiagramTable({
+        version: 1,
+        boxes: [
+            box('n', 0, 0),
+            box('k', 400, 0),
+            box('e', 600, 0),
+            box('s', 0, 300),
+            { ...box('gw', 0, 600), attachment: { side: 'top', ratio: 0.5 } },
+            { ...box('o', 0, 0), kind: 'overlay', members: ['n'], hiddenFrames: ['inner'] },
+            { ...box('apart', 0, 0), kind: 'overlay', members: ['n'], hiddenFrames: ['inner', 'other'] },
+            { ...box('stays', 0, 0), kind: 'overlay', members: ['n'], hiddenFrames: ['band'] },
+        ],
+        links: [{ id: 'ke', source: 'k', target: 'e', tree: true }, { id: 'egw', source: 'e', target: 'gw', tree: true }],
+        carried: { n: ['m'], m: ['constructor', 'inner'], constructor: ['k', 'm'], o: ['inner'], apart: ['inner', 'other'] },
+    });
+    assert.deepEqual([...table.movingSet(['n'])].sort(), ['e', 'k', 'n', 'o']);
+    assert.deepEqual([...table.movingSet(['k'])].sort(), ['e', 'k']);
+    assert.deepEqual([...table.movingSet(['s'])], ['s']);
+    assert.deepEqual([...table.movingSet(['stays'])].sort(), ['e', 'k', 'n', 'o']);
+    const controller = Object.assign(Object.create(DiagramController.prototype), { table });
+    assert.deepEqual([['k', 'n'], ['e', 'n'], ['n', 'k'], ['s', 'n']].map(([id, chosen]) => controller.treeCovered(id, new Set([id, chosen]))), [true, true, false, false]);
+    table.set({ version: 2, boxes: [box('n', 0, 0), box('k', 400, 0)], links: [] });
+    assert.deepEqual([...table.movingSet(['n'])], ['n']);
+    assert.ok(!controller.treeCovered('k', new Set(['k', 'n'])));
 });
 
 test('a link to a header comes in the tab order between the header and its other end', () => {
@@ -2729,6 +2875,30 @@ test('an element does not split a link over a full group', () => {
         return state.split?.linkId ?? null;
     });
     assert.deepEqual([free, blocked], ['l', null]);
+});
+
+test('an element with a hidden branch does not go on a frame', () => {
+    const controller = Object.assign(limitedController(), { snapLines: () => null });
+    const attachable = (id, parts) => {
+        controller.table.boxes.set(id, { ...controller.table.boxes.get(id), ...parts });
+        return controller.moveBasis([id], new Set([id]), id).attachable;
+    };
+    assert.deepEqual([attachable('b', {}), attachable('b', { hiddenBranch: true }), attachable('c', { hiddenLinks: { '': 1 } })], [true, false, true]);
+});
+
+test('an element with a hidden link does not split a link', () => {
+    const controller = limitedController();
+    controller.root = { getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+    controller.spliceAt = () => ({ linkId: 'l' });
+    controller.markSplit = (state, split) => { state.split = split; };
+    const at = { x: 70, y: 90 };
+    const split = [undefined, { '': 1 }, { in: 1 }].map((hiddenLinks) => {
+        const state = { roots: ['b'], links: new Set(), at, world: at, point: at, dx: 0, dy: 0 };
+        controller.table.boxes.set('b', { ...controller.table.boxes.get('b'), hiddenLinks });
+        controller.updateSplit(state);
+        return state.split?.linkId ?? null;
+    });
+    assert.deepEqual(split, ['l', null, null]);
 });
 
 test('a new element is not selected while the selection is off', () => {

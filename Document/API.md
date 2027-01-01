@@ -68,7 +68,7 @@ A `double` that is not finite counts as its default.
 | `ContextMenuRequested` | `DiagramContextMenuEventArgs` | `ElementId`, `SelectedIds`, `Position`, `Anchor`, `Input` and `Version`; see Menus and selection buttons |
 | `BadgeClicked` | `DiagramBadgeClickedEventArgs` | `ElementId` and `Badge`, for kinds with `Clickable` |
 | `ElementButtonClicked` | `DiagramElementButtonClickedEventArgs` | `ElementId` and `Button`, for the `Buttons` of node types |
-| `RootIdChanged` | `string?` | The view entered or left a group, or the group is no longer in the diagram |
+| `RootIdChanged` | `string?` | The view entered or left a group, or the group is no longer in the diagram, another diagram included |
 | `Moving`, `Moved` | `DiagramMovingEventArgs`, `DiagramMovedEventArgs` | `ElementIds`, `Offset`, `ParentChanged`, `NewParentId` (`null` for the top level) and `TargetId` (the new parent of a drop on a node of an arranged tree, otherwise `null`) |
 | `Resizing`, `Resized` | `DiagramResizingEventArgs`, `DiagramResizedEventArgs` | `ElementId` and `Bounds` |
 | `Connecting`, `Connected` | `DiagramConnectingEventArgs`, `DiagramConnectedEventArgs` | `Source`, `Target`, `LinkType` and `PlacedElement` (from the type picker); `Connected` also has `LinkId` |
@@ -199,7 +199,7 @@ Nodes and groups are boxes in the colors of their `Look`, or of their type. Link
 
 ## 🖐️ MusselDiagramDragSource
 
-Wraps HTML of the app so that a drag into a view starts from it. It does not name a view: the view under the pointer takes it. A view that does not register the type, is read-only, has `DropEnabled` off or awaits an answer shows the not-allowed cursor instead. Other attributes such as `class` and `id` go to the root element.  
+Wraps HTML of the app so that a drag into a view starts from it. It does not name a view: the view under the pointer takes it. A view that does not register the type, is read-only, has `DropEnabled` off, awaits an answer or waits for `PickAsync` shows the not-allowed cursor instead. Other attributes such as `class` and `id` go to the root element.  
 
 | Name | Type | Default | Description |
 |---|---|---|---|
@@ -468,7 +468,7 @@ On links, badges line up at the middle of the route, after a label on the line t
 |---|---|
 | Node | `id`, `type`, `x`, `y`, `width`, `height`, `parent`, `attachment` (`side`: `top`, `right`, `bottom` or `left`, and `ratio`), `label`, `texts`, `labelSizes` (`width` and `height` by slot name), `icon`, `look`, `data`, `locked`, `permissions`, `collapsed` |
 | Group | The fields of a node except `attachment`, and `kind` (`tree` or `overlay`) and `members`. An overlay group has no `x`, `y`, `width`, `height` or `parent` |
-| Link | `id`, `type`, `source`, `target` (`element` and `port`), `route` (points as `[x, y]`, only when routed or hand-made), `manual` (`true` for a hand-made route), `label`, `texts`, `labelPositions` (`along`, `x` and `y` by slot name), `look`, `data`, `locked`, `permissions` |
+| Link | `id`, `type`, `source`, `target` (`element` and `port`), `route` (points as `[x, y]`, only when routed or hand-made), `openRoute`, `openBeside` and `openUnseen` (the route from before a collapse, the IDs of the links that lay on it and of the nodes near it that were already hidden, only on an automatic link that has one to get back), `manual` (`true` for a hand-made route), `label`, `texts`, `labelPositions` (`along`, `x` and `y` by slot name), `look`, `data`, `locked`, `permissions` |
 | Shared item | `id`, `type`, `label`, `data` |
 
 Fields without a value and default values are not written, except `kind`, `x`, `y`, `width` and `height`. `permissions` is a list of names such as `["select", "move"]`. `look` has the members of the look in camel case, with names for `dash` (`solid`, `dashed`, `dotted`), the markers (`none`, `arrow`, `openArrow`, `circle`, `diamond`), `form` (`orthogonal`, `straight`, `curved`) and `jump` (`none`, `arc`, `gap`).  

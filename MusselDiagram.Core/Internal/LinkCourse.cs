@@ -98,7 +98,11 @@ internal readonly struct LinkCourse
 
         var course = this;
         var least = Math.Min(Type?.ObstacleMargin ?? LinkRouting.DefaultObstacleMargin, (Type?.StubLength ?? LinkRouting.DefaultStubLength) / 2);
-        return space(route, new RouteRoom(Start, End, least, 0, points => course.Avoids(points, obstacles, sourceId, targetId)));
+        return space(route, new RouteRoom(Start, End, least, 0, OrthogonalRouter.RunsAlong(route, Start, End) ? Avoids : KeepsOff));
+
+        bool Avoids(ImmutableArray<DiagramPoint> points) => course.Avoids(points, obstacles, sourceId, targetId);
+
+        bool KeepsOff(ImmutableArray<DiagramPoint> points) => Avoids(points) && !OrthogonalRouter.RunsAlong(points, course.Start, course.End);
     }
 
     public bool IsSpaced(ImmutableArray<DiagramPoint> route, ObstacleIndex obstacles, string sourceId, string targetId, RouteSpacing space) =>

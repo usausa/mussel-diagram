@@ -289,6 +289,37 @@ public sealed class LinkSpacingTests
         Assert.Equal((10d, 10d), (Math.Abs(first[0].Y - second[0].Y), Math.Abs(first[^1].Y - second[^1].Y)));
     }
 
+    [Theory]
+    [InlineData(1, 372, 100, 360)]
+    [InlineData(2, 375, 100, 360)]
+    [InlineData(2, 372, 100, 490)]
+    [InlineData(2, 372, 200, 350)]
+    [InlineData(3, 375, 100, 210)]
+    public void ASetThatMovesKeepsItsLinksClearOfTheNodes(int count, double near, double width, double middle)
+    {
+        var diagram = new Diagram(Spaced);
+        diagram.Add(Node("a", 0, 0));
+        diagram.Add(Node("b", 600, 200));
+        diagram.Add(Node("near", 0, 0) with { Bounds = new DiagramRect(near, 90, width, 50) });
+        diagram.Add(Node("far", 0, 0) with { Bounds = new DiagramRect(330 - width, 90, width, 50) });
+        diagram.Add(Node("up", 300, -400));
+        diagram.Add(Node("down", 300, 400));
+        diagram.Connect(Link("line", "up", "down", type: "line"));
+
+        using (diagram.BeginUpdate())
+        {
+            for (var i = 0; i < count; i++)
+            {
+                diagram.Connect(Link($"{i}", "a", "b"));
+            }
+        }
+
+        double[] lines = [.. diagram.Snapshot.Links.Skip(1).Select(static x => x.Route[1].X)];
+        Assert.Equal(middle, lines.Average());
+        Assert.All(lines, x => Assert.True((x <= near - 10) || (x >= near + width + 10), $"{x}"));
+        Assert.All(lines, x => Assert.True((x >= 340) || (x <= 320 - width), $"{x}"));
+    }
+
     [Fact]
     public void ACurveThatGoesAroundGivesWay()
     {

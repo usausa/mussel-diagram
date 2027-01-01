@@ -23,7 +23,8 @@ public sealed class SelectionCommandTests : BunitContext
                     new DiagramPortDefinition { Id = "far", Direction = DiagramPortDirection.Out, Side = DiagramSide.Left, Ratio = 0.8, LinkType = "dashed" },
                     new DiagramPortDefinition { Id = "near", Direction = DiagramPortDirection.Out, Side = DiagramSide.Right }
                 ]
-            }
+            },
+            new DiagramNodeType { Name = "table", Ports = [.. Enumerable.Range(0, 60).Select(static x => new DiagramPortDefinition { Id = $"{x}", Side = x % 2 == 0 ? DiagramSide.Left : DiagramSide.Right, Ratio = (x + 1) / 62d, MaxLinks = 1 })] }
         ],
         GroupTypes = [new DiagramGroupType { Name = "area", Collapsible = true, ConnectsAsWhole = true }],
         LinkTypes = [new DiagramLinkType { Name = "arrow" }, new DiagramLinkType { Name = "dashed" }, new DiagramLinkType { Name = "branch", Tree = true }, new DiagramLinkType { Name = "apart", EndsAtGroup = true }],
@@ -233,6 +234,32 @@ public sealed class SelectionCommandTests : BunitContext
             diagram.Snapshot.Links.Select(static x => (x.Source, x.Target, x.Type)));
         await cut.InvokeAsync(() => cut.Instance.SelectAsync(["c", "b"]));
         Assert.False(cut.Instance.Commands[DiagramCommands.ConnectSelected].IsEnabled);
+    }
+
+    [Fact]
+    public async Task ConnectSelectedFindsAPairOfManyPortsWithoutLookingAtThemAll()
+    {
+        var diagram = new Diagram(Schema);
+        diagram.Add(new DiagramNode { Id = "a", Type = "table", Bounds = new DiagramRect(0, 0, 100, 620) });
+        diagram.Add(new DiagramNode { Id = "b", Type = "table", Bounds = new DiagramRect(300, 300, 100, 620) });
+        var cut = Render<MusselDiagramView>(parameters => parameters.Add(static p => p.Diagram, diagram));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["a", "b"]));
+        await cut.InvokeAsync(() => cut.Instance.SelectAsync(["b"]));
+
+        var allocated = await cut.InvokeAsync(() =>
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            _ = cut.Instance.SelectAsync(["b", "a"]);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+
+        Assert.InRange(allocated, 1, 100_000);
+        for (var i = 0; i < 3; i++)
+        {
+            await RunAsync(cut, DiagramCommands.ConnectSelected, "a", "b");
+        }
+
+        Assert.Equal([("29", "0"), ("31", "2"), ("33", "4")], diagram.Snapshot.Links.Select(static x => (x.Source.PortId, x.Target.PortId)));
     }
 
     [Theory]

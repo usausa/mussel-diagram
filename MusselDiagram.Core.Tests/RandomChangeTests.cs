@@ -224,6 +224,7 @@ public sealed class RandomChangeTests
         }
 
         Assert.Equal(snapshot.Links.Count(static x => x.IsManual), snapshot.ManualLinks);
+        Assert.True(trees.HasCollapsed || snapshot.Links.All(static x => x.OpenRoute is null));
         foreach (var link in snapshot.Links)
         {
             var (source, target) = trees.ShownEnds(link);
@@ -232,6 +233,11 @@ public sealed class RandomChangeTests
                 Assert.Null(lanes.Find(link.Id));
                 CheckManual(link);
                 Assert.True((source != link.Source) || (target != link.Target) || IsFolded(source) || IsFolded(target) || link.OwnRoute.SequenceEqual(link.Route), $"{link.Id}");
+                continue;
+            }
+
+            if (trees.IsInClosedBranch(link.Id))
+            {
                 continue;
             }
 

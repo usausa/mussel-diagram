@@ -81,7 +81,7 @@ internal sealed partial class SnapshotEditor
     private ImmutableArray<DiagramPoint> SpaceOut(DiagramLink link, ImmutableArray<DiagramPoint> route, RouteRoom room) =>
         route.Length < 4 ? route : SpacingOf(link).Space(route, room);
 
-    private LinkSpacing SpacingOf(DiagramLink link)
+    private LinkSpacing SpacingOf(DiagramLink link, IReadOnlyCollection<string>? beside = null)
     {
         var (from, to) = ShownEnds(link);
         var fold = FoldOf(link);
@@ -96,7 +96,7 @@ internal sealed partial class SnapshotEditor
 
         bool IsApart(string id)
         {
-            if (!IsShown(id))
+            if (!IsShown(id) || (beside?.Contains(id) == true))
             {
                 return false;
             }

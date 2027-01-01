@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { nearestPorts, routeLink, fitRoute, segmentsOfRoute, moveSegment, moveBend, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, resizeEdges, limitResize, aspectAxis, aspectResize, linePoints, pointAlong, previewBox, previewRadius, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
+import { DiagramController, nearestPorts, routeLink, fitRoute, segmentsOfRoute, moveSegment, moveBend, toPath, checkConnection, formatNumber, searchTypes, DiagramTable, resizeEdges, limitResize, aspectAxis, aspectResize, linePoints, pointAlong, previewBox, previewRadius, readingOrder } from '../../MusselDiagram/wwwroot/MusselDiagram.js';
 
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const table = new DiagramTable(data.table);
@@ -127,6 +127,32 @@ if (data.switches) {
         const actual = `${ports ? ports.sourcePort : link.sourcePort ?? null} ${ports ? ports.targetPort : link.targetPort ?? null}`;
         if (actual !== item.expected) {
             mismatches.push({ kind: 'switch', item, actual });
+        }
+    }
+}
+for (const { steps } of data.views ?? []) {
+    const viewTable = new DiagramTable({ version: 0, boxes: [], links: [] });
+    const controller = Object.assign(Object.create(DiagramController.prototype), { table: viewTable, schema: { types: new Map([['box', { attachable: true }]]) }, options: {}, snapLines: () => null });
+    for (const step of steps) {
+        for (const { table: whole, changes } of step.sent) {
+            if (whole) {
+                viewTable.set(whole);
+            } else {
+                viewTable.apply(changes);
+            }
+        }
+        for (const item of step.cases) {
+            const moving = viewTable.movingSet(item.roots);
+            const actual = {
+                moving: [...moving].filter((id) => viewTable.boxes.get(id)?.kind !== 'overlay').sort(),
+                frames: [...moving].filter((id) => viewTable.boxes.get(id)?.kind === 'overlay').sort(),
+                linked: item.expected.linked === null ? null : ((viewTable.linksOf(moving).size > 0) || Boolean(viewTable.boxes.get(item.roots[0]).hiddenLinks)),
+                attachable: item.expected.attachable === null ? null : controller.moveBasis(item.roots, moving, item.roots[0]).attachable,
+                movers: item.expected.movers && item.roots.filter((id) => !controller.treeCovered(id, new Set(item.roots))),
+            };
+            if (JSON.stringify(actual) !== JSON.stringify(item.expected)) {
+                mismatches.push({ kind: 'follow', item, actual, step: step.name });
+            }
         }
     }
 }

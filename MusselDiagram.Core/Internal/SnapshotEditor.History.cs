@@ -46,6 +46,11 @@ internal sealed partial class SnapshotEditor
             }
         }
 
+        foreach (var (id, open) in step.OpenRoutes)
+        {
+            Put((DiagramLink)elements[id] with { OpenRoute = open });
+        }
+
         Place(step.Places);
         TreesChanged();
         if (treesEdited)

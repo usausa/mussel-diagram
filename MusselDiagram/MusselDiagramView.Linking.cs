@@ -4,7 +4,7 @@ using MusselDiagram.Internal;
 
 public sealed partial class MusselDiagramView
 {
-    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, string? LinkType, Connection? Connection) connectable;
+    private (DiagramSnapshot Snapshot, SchemaIndex Index, IReadOnlyList<string> Selection, string? LinkType, bool IsAllowed) connectable;
 
     private void RegisterSelections()
     {
@@ -14,7 +14,7 @@ public sealed partial class MusselDiagramView
         RegisterReach(DiagramCommands.SelectUpstream, DiagramLinkDirection.In);
         RegisterReach(DiagramCommands.SelectDownstream, DiagramLinkDirection.Out);
         RegisterReach(DiagramCommands.SelectConnected, DiagramLinkDirection.Both);
-        Register(DiagramCommands.ConnectSelected, [], c => ConnectionOf(c.SelectedIds) is not null, c => ConnectSelectedAsync(c.SelectedIds));
+        Register(DiagramCommands.ConnectSelected, [], c => CanConnect(c.SelectedIds), c => ConnectSelectedAsync(c.SelectedIds));
         Register(DiagramCommands.ChangeType, [], c => CanChangeType(c.SelectedIds, c.Argument as string), c => ChangeTypeAsync(c.SelectedIds, c.Argument as string));
     }
 
@@ -93,43 +93,71 @@ public sealed partial class MusselDiagramView
     private Task SelectWhereAsync(Func<DiagramElement, bool> isTarget) =>
         SelectAsync(Snapshot.Groups.Concat<DiagramElement>(Snapshot.Nodes).Concat(Snapshot.Links).Where(x => ElementPermissions.Allows(x, Diagram.Index, DiagramPermissions.Select) && isTarget(x)).Select(static x => x.Id));
 
-    private Connection? ConnectionOf(IReadOnlyList<string> selection)
+    private bool CanConnect(IReadOnlyList<string> selection)
     {
         if (ReadOnly || !ConnectEnabled)
         {
-            return null;
+            return false;
         }
 
         if (!ReferenceEquals(connectable.Snapshot, Snapshot) || !ReferenceEquals(connectable.Index, Diagram.Index) || !ReferenceEquals(connectable.Selection, selection) || !String.Equals(connectable.LinkType, LinkType, StringComparison.Ordinal))
         {
-            connectable = (Snapshot, Diagram.Index, selection, LinkType, FindConnection(selection));
+            connectable = (Snapshot, Diagram.Index, selection, LinkType, HasConnection(selection));
         }
 
-        return connectable.Connection;
+        return connectable.IsAllowed;
+    }
+
+    private bool HasConnection(IReadOnlyList<string> selection)
+    {
+        if (BoxesOf(selection) is not var (source, target))
+        {
+            return false;
+        }
+
+        var ends = DiagramRules.EndsOf(Diagram.Index, target);
+        return DiagramRules.EndsOf(Diagram.Index, source).Any(x => LinkTypeOf(source, x) is var type && ends.Exists(y => CheckConnect(x, y, type) is null));
     }
 
     private Connection? FindConnection(IReadOnlyList<string> selection)
     {
-        if ((selection.Count != 2) || (Snapshot.Find(selection[0]) is not DiagramBox source) || (Snapshot.Find(selection[1]) is not DiagramBox target))
+        if (BoxesOf(selection) is not var (source, target))
         {
             return null;
         }
 
-        var index = Diagram.Index;
-        var ends = DiagramRules.EndsOf(index, target);
-        return DiagramRules.EndsOf(index, source)
-            .SelectMany(x => ends.Select(y => (Connection: new Connection(x, y, index.FindPort(source, x.PortId)?.Definition.LinkType ?? LinkType ?? Diagram.Schema.DefaultLinkType ?? string.Empty), Ports: (x.PortId is null ? 0 : 1) + (y.PortId is null ? 0 : 1), Distance: Distance(index.EndOf(source, x.PortId).Reference, index.EndOf(target, y.PortId).Reference))))
-            .OrderBy(static x => x.Ports)
-            .ThenBy(static x => x.Distance)
-            .Select(static x => x.Connection)
-            .FirstOrDefault(x => CheckConnect(x.Source, x.Target, x.LinkType) is null);
+        var ends = PlacesOf(target);
+        Connection? nearest = null;
+        var least = (Ports: Int32.MaxValue, Distance: Double.PositiveInfinity);
+        foreach (var (from, fromAt) in PlacesOf(source))
+        {
+            var type = LinkTypeOf(source, from);
+            foreach (var (to, toAt) in ends)
+            {
+                var rank = ((from.PortId is null ? 0 : 1) + (to.PortId is null ? 0 : 1), Distance(fromAt, toAt));
+                if ((rank.CompareTo(least) < 0) && (CheckConnect(from, to, type) is null))
+                {
+                    (nearest, least) = (new Connection(from, to, type), rank);
+                }
+            }
+        }
+
+        return nearest;
+
+        (DiagramLinkEnd End, DiagramPoint At)[] PlacesOf(DiagramBox box) => [.. DiagramRules.EndsOf(Diagram.Index, box).Select(x => (x, Diagram.Index.EndOf(box, x.PortId).Reference))];
     }
+
+    private (DiagramBox Source, DiagramBox Target)? BoxesOf(IReadOnlyList<string> selection) =>
+        (selection.Count == 2) && (Snapshot.Find(selection[0]) is DiagramBox source) && (Snapshot.Find(selection[1]) is DiagramBox target) ? (source, target) : null;
+
+    private string LinkTypeOf(DiagramBox source, DiagramLinkEnd end) =>
+        Diagram.Index.FindPort(source, end.PortId)?.Definition.LinkType ?? LinkType ?? Diagram.Schema.DefaultLinkType ?? string.Empty;
 
     private static double Distance(DiagramPoint from, DiagramPoint to) => Math.Sqrt(((from.X - to.X) * (from.X - to.X)) + ((from.Y - to.Y) * (from.Y - to.Y)));
 
     private Task ConnectSelectedAsync(IReadOnlyList<string> selection)
     {
-        if (ConnectionOf(selection) is not { } connection)
+        if (FindConnection(selection) is not { } connection)
         {
             return Task.CompletedTask;
         }

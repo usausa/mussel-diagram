@@ -188,6 +188,22 @@ public sealed class PickTests : BunitContext
         Assert.Equal("a", await picked.ConfigureAwait(true));
     }
 
+    [Fact]
+    public async Task NothingIsDroppedFromOutsideWhileItWaits()
+    {
+        var cut = Render<MusselDiagramView>(static parameters => parameters.Add(static p => p.Diagram, CreateDiagram()).Add(static p => p.ExternalDataReceived, static _ => { }));
+        var picked = Start(cut, static x => x.Id == "a");
+        Assert.False(Sent("externalDrop"));
+        Assert.True(Sent("dropEnabled"));
+
+        await PressAsync(cut, "a", SentPicking()!.Value);
+
+        Assert.Equal("a", await picked.ConfigureAwait(true));
+        Assert.True(Sent("externalDrop"));
+
+        bool Sent(string name) => ((JsonElement)controller.Invocations["setOptions"][^1].Arguments[0]!).GetProperty(name).GetBoolean();
+    }
+
     private static Task<string?> Start(IRenderedComponent<MusselDiagramView> cut, Func<DiagramElement, bool> condition, CancellationToken? cancellationToken = null)
     {
         Task<string?>? picked = null;

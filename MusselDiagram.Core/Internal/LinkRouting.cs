@@ -157,7 +157,7 @@ internal static class LinkRouting
             grid,
             0,
             turnsBack);
-        return route is { } clear ? Extend(clear, start, end) : null;
+        return (route is { } clear) && !OrthogonalRouter.RunsAlong(clear, start, end) ? Extend(clear, start, end) : null;
     }
 
     public static bool Avoids(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end, DiagramLinkType? linkType, ObstacleIndex obstacles, string sourceId, string targetId) =>

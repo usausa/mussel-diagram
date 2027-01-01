@@ -7,6 +7,42 @@ using static Microsoft.Playwright.Assertions;
 
 public sealed class ScopeE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
 {
+    private const string Followers =
+        """
+        {
+          "format": "mussel-diagram",
+          "version": 1,
+          "groups": [
+            { "id": "frame", "type": "frame", "x": 20, "y": 20, "width": 760, "height": 420 },
+            { "id": "group", "type": "group", "x": 160, "y": 60, "width": 600, "height": 360, "parent": "frame" },
+            { "id": "left", "type": "dashed", "label": "点線グループ 1", "x": 180, "y": 100, "width": 270, "height": 300, "parent": "group" }
+          ],
+          "nodes": [
+            { "id": "leader", "type": "rectangle", "x": 200, "y": 150, "width": 100, "height": 60, "parent": "left" },
+            { "id": "follower", "type": "rectangle", "x": 200, "y": 250, "width": 100, "height": 60, "parent": "left" },
+            { "id": "between", "type": "rectangle", "x": 520, "y": 200, "width": 100, "height": 60, "parent": "group" }
+          ],
+          "links": [
+            { "id": "first", "type": "branch", "source": { "element": "leader" }, "target": { "element": "between" } },
+            { "id": "second", "type": "branch", "source": { "element": "between" }, "target": { "element": "follower" } }
+          ]
+        }
+        """;
+
+    private const string Branch =
+        """
+        {
+          "format": "mussel-diagram",
+          "version": 1,
+          "groups": [{ "id": "group", "type": "group", "x": 400, "y": 40, "width": 300, "height": 300 }],
+          "nodes": [
+            { "id": "parent", "type": "pin", "x": 40, "y": 160, "width": 48, "height": 48, "collapsed": true },
+            { "id": "child", "type": "star", "x": 200, "y": 160, "width": 48, "height": 48 }
+          ],
+          "links": [{ "id": "link", "type": "branch", "source": { "element": "parent" }, "target": { "element": "child" } }]
+        }
+        """;
+
     private SamplePage? opened;
 
     public static TheoryData<string> Modes => ["server", "wasm"];
@@ -80,11 +116,116 @@ public sealed class ScopeE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(Nodes).ToHaveCountAsync(3);
 
         await opened.Page.Locator("[data-tool='connect']").ClickAsync();
+        await Expect(Canvas).ToHaveClassAsync(new Regex("mussel-diagram-connect-tool"));
         var (from, to) = (await CenterAsync("star1"), await CenterAsync("star2"));
         await DragAsync(from, to.X - from.X, to.Y - from.Y);
         await Expect(Links).ToHaveCountAsync(1);
         await Path.First.ClickAsync();
         await Expect(Links).ToHaveCountAsync(11);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AnElementLinkedToTheOutsideDoesNotSplitALink(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        await EnterAsync();
+        await opened.Page.Locator("[data-tool='connect']").ClickAsync();
+        await Expect(Canvas).ToHaveClassAsync(new Regex("mussel-diagram-connect-tool"));
+        var (from, to) = (await CenterAsync("star1"), await CenterAsync("star2"));
+        await DragAsync(from, to.X - from.X, to.Y - from.Y);
+        await Expect(Links).ToHaveCountAsync(1);
+        await opened.Page.Locator("[data-tool='box-select']").ClickAsync();
+        await Expect(Canvas).Not.ToHaveClassAsync(new Regex("mussel-diagram-connect-tool"));
+        var node = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
+        var place = await node.GetAttributeAsync("transform") ?? string.Empty;
+
+        var (x, y) = await CenterAsync("rect");
+        await opened.Page.Mouse.MoveAsync(x, y);
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync((from.X + to.X) / 2, (from.Y + to.Y) / 2, new() { Steps = 8 });
+        await Expect(node).Not.ToHaveAttributeAsync("transform", place);
+        await Expect(opened.View.Locator("[data-split-target]")).ToHaveCountAsync(0);
+        var dropped = await node.GetAttributeAsync("transform") ?? string.Empty;
+        await opened.Page.Mouse.UpAsync();
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='rect'][data-selected]")).ToHaveCountAsync(1);
+        await Path.First.ClickAsync();
+        await Expect(Links).ToHaveCountAsync(11);
+        await Expect(node).ToHaveAttributeAsync("transform", dropped);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task WhatFollowsThroughAnElementOutsideMovesWithTheDrag(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        await Expect(Nodes).ToHaveCountAsync(13);
+        var before = await TransformAsync();
+        await opened.Page.Locator("[data-action='open-file']").SetInputFilesAsync(new FilePayload { Name = "diagram.json", MimeType = "application/json", Buffer = Encoding.UTF8.GetBytes(Followers) });
+        await Expect(Nodes).ToHaveCountAsync(3);
+        await Expect(Canvas.Locator("> g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", before);
+        await EnterAsync();
+        await Expect(Nodes).ToHaveCountAsync(2);
+        await Expect(Links).ToHaveCountAsync(0);
+        var follower = opened.View.Locator("g.mussel-diagram-node[data-id='follower']");
+        var place = await follower.GetAttributeAsync("transform") ?? string.Empty;
+
+        var (x, y) = await CenterAsync("leader");
+        await opened.Page.Mouse.MoveAsync(x, y);
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(x + 40, y + 60, new() { Steps = 8 });
+        await Expect(follower).Not.ToHaveAttributeAsync("transform", place);
+        var dropped = await follower.GetAttributeAsync("transform") ?? string.Empty;
+        await opened.Page.Mouse.UpAsync();
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='leader'][data-selected]")).ToHaveCountAsync(1);
+        await opened.Page.Keyboard.PressAsync("Control+Shift+Home");
+        await Expect(Nodes).ToHaveCountAsync(3);
+        await Expect(follower).ToHaveAttributeAsync("transform", dropped);
+
+        await Expect(opened.View.Locator("g.mussel-diagram-group[data-id='left'][data-selected]")).ToHaveCountAsync(1);
+        await opened.Page.Keyboard.PressAsync("Control+Shift+End");
+        await Expect(Nodes).ToHaveCountAsync(2);
+        var (left, top) = await CenterAsync("leader");
+        await opened.Page.Mouse.ClickAsync(left, top);
+        await opened.Page.Keyboard.PressAsync("ArrowRight");
+        await Expect(follower).Not.ToHaveAttributeAsync("transform", dropped);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ACollapsedBranchMovesToTheFrameOfAGroupWithWhatItHides(string mode)
+    {
+        opened = await app.OpenAsync(string.Empty, mode);
+        await Expect(Nodes).ToHaveCountAsync(13);
+        var before = await TransformAsync();
+        await opened.Page.Locator("[data-action='open-file']").SetInputFilesAsync(new FilePayload { Name = "diagram.json", MimeType = "application/json", Buffer = Encoding.UTF8.GetBytes(Branch) });
+        await Expect(Nodes).ToHaveCountAsync(1);
+        await Expect(Canvas.Locator("> g.mussel-diagram-viewport")).Not.ToHaveAttributeAsync("transform", before);
+        var parent = opened.View.Locator("g.mussel-diagram-node[data-id='parent']");
+        var group = opened.View.Locator("g.mussel-diagram-group[data-id='group']");
+        var place = await parent.GetAttributeAsync("transform") ?? string.Empty;
+        var frame = await SamplePage.BoxOfAsync(group.Locator("> .mussel-diagram-shape").First);
+
+        var (x, y) = await CenterAsync("parent");
+        await opened.Page.Mouse.MoveAsync(x, y);
+        await opened.Page.Keyboard.DownAsync("Alt");
+        await opened.Page.Mouse.DownAsync();
+        await opened.Page.Mouse.MoveAsync(frame.X - 4, frame.Y + (frame.Height * 0.7f), new() { Steps = 8 });
+        await Expect(parent).Not.ToHaveAttributeAsync("transform", place);
+        await Expect(group).Not.ToHaveAttributeAsync("data-drop-target", string.Empty);
+        await opened.Page.Mouse.UpAsync();
+        await opened.Page.Keyboard.UpAsync("Alt");
+
+        await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='parent'][data-selected]")).ToHaveCountAsync(1);
+        await Expect(Nodes).ToHaveCountAsync(1);
+        await parent.Locator("> .mussel-diagram-collapse > circle").ClickAsync();
+        await Expect(Nodes).ToHaveCountAsync(2);
+        var (moved, top) = await CenterAsync("parent");
+        var (child, level) = await CenterAsync("child");
+        Assert.InRange(moved, frame.X - 6, frame.X - 2);
+        Assert.InRange(child - moved, ((frame.Width / 300) * 160) - 2, ((frame.Width / 300) * 160) + 2);
+        Assert.InRange(level - top, -2, 2);
     }
 
     [Theory]
@@ -162,6 +303,27 @@ public sealed class ScopeE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task NothingIsDraggedInWhileATargetIsPicked(string mode)
+    {
+        opened = await app.OpenAsync("workflow", mode);
+        await opened.View.Locator("g.mussel-diagram-node[data-id='fetch']").ClickAsync();
+        var count = await Nodes.CountAsync();
+        await opened.Page.Locator("[data-action='pick-target']").ClickAsync();
+        await Expect(Canvas).ToHaveAttributeAsync("data-picking", string.Empty);
+
+        await DragInAsync();
+        await Expect(Canvas).ToHaveAttributeAsync("data-picking", string.Empty);
+        await Expect(Nodes).ToHaveCountAsync(count);
+        await opened.Page.Keyboard.PressAsync("Escape");
+        await Expect(Canvas).Not.ToHaveAttributeAsync("data-picking", string.Empty);
+        await Expect(Nodes).ToHaveCountAsync(count);
+
+        await DragInAsync();
+        await Expect(Nodes).ToHaveCountAsync(count + 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheKindsOfThePortsColorTheLinksAndTheLinkThatIsDrawn(string mode)
     {
         opened = await app.OpenAsync("workflow", mode);
@@ -179,6 +341,16 @@ public sealed class ScopeE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await opened.Page.Keyboard.PressAsync("Escape");
         await opened.Page.Mouse.UpAsync();
         Assert.True(await line.CountAsync() >= 7);
+    }
+
+    private async Task DragInAsync()
+    {
+        var item = await SamplePage.BoxOfAsync(opened!.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='http']")).ConfigureAwait(true);
+        var view = await SamplePage.BoxOfAsync(opened.View).ConfigureAwait(true);
+        await opened.Page.Mouse.MoveAsync(item.X + (item.Width / 2), item.Y + (item.Height / 2)).ConfigureAwait(true);
+        await opened.Page.Mouse.DownAsync().ConfigureAwait(true);
+        await opened.Page.Mouse.MoveAsync(view.X + (view.Width / 2), view.Y + view.Height - 80, new() { Steps = 12 }).ConfigureAwait(true);
+        await opened.Page.Mouse.UpAsync().ConfigureAwait(true);
     }
 
     private async Task EnterAsync()

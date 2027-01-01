@@ -127,9 +127,10 @@ internal static class Grouping
             after.AddRange(children.Select(static x => x.Id));
         }
 
+        var left = groups.ToLookup(static x => x.ParentId, StringComparer.Ordinal);
         foreach (var landed in moves.GroupBy(static x => x.ParentId, StringComparer.Ordinal))
         {
-            var change = landed.Sum(static x => x.Children.Length) - groups.Count(x => String.Equals(x.ParentId, landed.Key, StringComparison.Ordinal));
+            var change = landed.Sum(static x => x.Children.Length) - left[landed.Key].Count();
             if ((change > 0) && (DiagramRules.CheckRoom(snapshot, index, landed.Key, change) is { } full))
             {
                 return GroupingResult.Rejected(full);

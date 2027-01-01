@@ -109,7 +109,7 @@ internal static class KeySelection
     {
         foreach (var link in snapshot.GetLinks(box.Id, DiagramLinkDirection.In))
         {
-            if (trees.IsTreeLink(link) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source) && !trees.IsHidden(source.Id))
+            if (trees.IsTreeLink(link) && !trees.IsHidden(link.Id) && !String.Equals(link.Source.ElementId, box.Id, StringComparison.Ordinal) && (snapshot.Find(link.Source.ElementId) is DiagramBox source) && !trees.IsHidden(source.Id))
             {
                 return (source, true);
             }
@@ -126,7 +126,7 @@ internal static class KeySelection
 
     private static IEnumerable<DiagramBox> TreeChildren(DiagramSnapshot snapshot, TreeIndex trees, DiagramBox box) =>
         snapshot.GetLinks(box.Id, DiagramLinkDirection.Out)
-            .Where(x => trees.IsTreeLink(x) && !String.Equals(x.Target.ElementId, box.Id, StringComparison.Ordinal))
+            .Where(x => trees.IsTreeLink(x) && !trees.IsHidden(x.Id) && !String.Equals(x.Target.ElementId, box.Id, StringComparison.Ordinal))
             .Select(x => snapshot.Find(x.Target.ElementId))
             .OfType<DiagramBox>()
             .DistinctBy(static x => x.Id, StringComparer.Ordinal);

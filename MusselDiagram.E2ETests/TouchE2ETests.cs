@@ -30,13 +30,11 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await OpenAsync(mode);
         var viewport = opened!.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
 
-        await TouchAsync("touchStart", (700, 470));
-        await MoveAsync([(700, 470)], [(700, 370)]);
+        await PullAsync((700, 470), (700, 370));
         await TouchAsync("touchEnd");
         await Expect(viewport).ToHaveAttributeAsync("transform", new Regex(@"^translate\(0,-9\d\) scale\(1\)$"));
 
-        await TouchAsync("touchStart", (250, 170 - 90));
-        await TouchAsync("touchEnd");
+        await TapAsync((250, 170 - 90));
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
         await Expect(opened.View).ToBeFocusedAsync();
     }
@@ -54,8 +52,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var point = (box.X + (box.Width / 2) - origin.X, box.Y + (box.Height / 2) - origin.Y);
         await Expect(port).ToBeHiddenAsync();
 
-        await TouchAsync("touchStart", point);
-        await TouchAsync("touchEnd");
+        await TapAsync(point);
         await Expect(occur).ToHaveAttributeAsync("data-selected", string.Empty);
         await Expect(port).ToBeVisibleAsync();
 
@@ -76,8 +73,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var box = await start.Locator("> .mussel-diagram-button").BoundingBoxAsync() ?? throw new InvalidOperationException("The button is not shown.");
         var point = (X: box.X + (box.Width / 2) - origin.X, Y: box.Y + (box.Height / 2) - origin.Y);
 
-        await TouchAsync("touchStart", point);
-        await MoveAsync([point], [(point.X, point.Y + 80)]);
+        await PullAsync(point, (point.X, point.Y + 80));
         await TouchAsync("touchEnd");
         await Expect(view.Locator(".mussel-diagram-badge-set[data-for='start']")).ToHaveCountAsync(0);
         await Expect(start).ToHaveAttributeAsync("transform", "translate(40,200)");
@@ -86,8 +82,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await opened.Page.Keyboard.PressAsync("Control+Shift+H");
         await Task.Delay(600, TestContext.Current.CancellationToken);
         box = await start.Locator("> .mussel-diagram-button").BoundingBoxAsync() ?? throw new InvalidOperationException("The button is not shown.");
-        await TouchAsync("touchStart", (box.X + (box.Width / 2) - origin.X, box.Y + (box.Height / 2) - origin.Y));
-        await TouchAsync("touchEnd");
+        await TapAsync((box.X + (box.Width / 2) - origin.X, box.Y + (box.Height / 2) - origin.Y));
         await Expect(view.Locator(".mussel-diagram-badge-set[data-for='start']")).ToHaveCountAsync(1);
         await Expect(view.Locator("[data-id][data-selected]")).ToHaveCountAsync(0);
     }
@@ -99,8 +94,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await OpenAsync(mode);
         var selected = opened!.View.Locator("g.mussel-diagram-node[data-selected]");
 
-        await TouchAsync("touchStart", (250, 170));
-        await TouchAsync("touchEnd");
+        await TapAsync((250, 170));
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
         await LongPressAsync((250, 300));
         await Expect(selected).ToHaveCountAsync(2);
@@ -127,8 +121,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await TapAsync((160, 200));
         await Expect(handles).ToHaveCountAsync(3);
 
-        await TouchAsync("touchStart", (160, 240));
-        await MoveAsync([(160, 240)], [(190, 240)]);
+        await PullAsync((160, 240), (190, 240));
         await TouchAsync("touchEnd");
         await Expect(line).ToHaveAttributeAsync("d", "M94,180L190,180L190,300L226,300");
         await Expect(handles).ToHaveCountAsync(3);
@@ -144,8 +137,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     public async Task ALongPressOnTheBackgroundOpensTheMenuThere(string mode)
     {
         await OpenAsync(mode);
-        await TouchAsync("touchStart", (250, 170));
-        await TouchAsync("touchEnd");
+        await TapAsync((250, 170));
         await Expect(opened!.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
 
         await LongPressAsync((700, 470));
@@ -167,8 +159,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await OpenAsync(mode);
         var selected = opened!.View.Locator("g.mussel-diagram-node[data-selected]");
 
-        await TouchAsync("touchStart", (250, 170));
-        await TouchAsync("touchEnd");
+        await TapAsync((250, 170));
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1'][data-selected]")).ToHaveCountAsync(1);
 
         await TouchAsync("touchStart", (250, 300));
@@ -187,8 +178,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var star1 = opened!.View.Locator("g.mussel-diagram-node[data-id='star1']");
         await Expect(star1).ToHaveAttributeAsync("transform", "translate(226,146)");
 
-        await TouchAsync("touchStart", (250, 170));
-        await MoveAsync([(250, 170)], [(250, 230)]);
+        await PullAsync((250, 170), (250, 230));
         await Expect(star1).Not.ToHaveAttributeAsync("transform", "translate(226,146)");
 
         await TouchAsync("touchStart", (250, 230), (450, 230));
@@ -241,8 +231,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var item = await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='star']").BoundingBoxAsync() ?? throw new InvalidOperationException("The item is not shown.");
         var from = (X: item.X + (item.Width / 2) - origin.X, Y: item.Y + (item.Height / 2) - origin.Y);
 
-        await TouchAsync("touchStart", from);
-        await MoveAsync([from], [(from.X + 60, from.Y)]);
+        await PullAsync(from, (from.X + 60, from.Y));
         await TouchAsync("touchEnd");
         await Expect(nodes).ToHaveCountAsync(13);
         await Task.Delay(1000, TestContext.Current.CancellationToken);
@@ -281,8 +270,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(nodes).ToHaveCountAsync(13);
 
         await opened.Page.Locator(".mussel-diagram-palette-item[data-mussel-type='rectangle']").TapAsync();
-        await TouchAsync("touchStart", (120, 520));
-        await MoveAsync([(120, 520)], [(120, 420)]);
+        await PullAsync((120, 520), (120, 420));
         await TouchAsync("touchEnd");
         await Expect(opened.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport")).ToHaveAttributeAsync("transform", new Regex(@"^translate\(0,-9\d\) scale\(1\)$"));
         await Expect(placing).ToHaveCountAsync(1);
@@ -362,8 +350,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(viewport).Not.ToHaveAttributeAsync("transform", "translate(0,0) scale(1)");
         var before = await viewport.GetAttributeAsync("transform") ?? string.Empty;
 
-        await TouchAsync("touchStart", near);
-        await TouchAsync("touchMove", (near.X - 12, near.Y));
+        await Task.WhenAll(TouchAsync("touchStart", near), TouchAsync("touchMove", (near.X - 12, near.Y)));
         await TouchAsync("touchMove", (near.X + 6, near.Y));
         await Task.Delay(300, TestContext.Current.CancellationToken);
         await Expect(viewport).ToHaveAttributeAsync("transform", before);
@@ -380,13 +367,11 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await OpenAsync(mode);
         var arrows = opened!.View.Locator(".mussel-diagram-overlay .mussel-diagram-arrow");
 
-        await TouchAsync("touchStart", (550, 340));
-        await TouchAsync("touchEnd");
+        await TapAsync((550, 340));
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='diamond'][data-selected]")).ToHaveCountAsync(1);
         await Expect(arrows).ToHaveCountAsync(4);
 
-        await TouchAsync("touchStart", (700, 470));
-        await TouchAsync("touchEnd");
+        await TapAsync((700, 470));
         await Expect(arrows).ToHaveCountAsync(0);
     }
 
@@ -414,14 +399,12 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var viewport = opened!.View.Locator("svg.mussel-diagram-canvas > g.mussel-diagram-viewport");
         var selected = opened.View.Locator("[data-selected]");
 
-        await TouchAsync("touchStart", (550, 340));
-        await TouchAsync("touchEnd");
+        await TapAsync((550, 340));
         await LongPressAsync((250, 170));
         await Expect(selected).ToHaveCountAsync(0);
         await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-arrow")).ToHaveCountAsync(0);
 
-        await TouchAsync("touchStart", (250, 170));
-        await MoveAsync([(250, 170)], [(250, 270)]);
+        await PullAsync((250, 170), (250, 270));
         await TouchAsync("touchEnd");
         await Expect(viewport).ToHaveAttributeAsync("transform", new Regex(@"^translate\(0,9\d\) scale\(1\)$"));
         await Expect(opened.View.Locator("g.mussel-diagram-node[data-id='star1']")).ToHaveAttributeAsync("transform", "translate(226,146)");
@@ -440,8 +423,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     {
         await OpenAsync(mode);
         var arrows = opened!.View.Locator(".mussel-diagram-overlay .mussel-diagram-arrow");
-        await TouchAsync("touchStart", (550, 340));
-        await TouchAsync("touchEnd");
+        await TapAsync((550, 340));
         await Expect(arrows).ToHaveCountAsync(4);
 
         await opened.Page.Locator("[data-tool='pan']").TapAsync();
@@ -498,8 +480,7 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await opened.Page.Mouse.DblClickAsync((float)origin.X + 250, (float)origin.Y + 204);
         await Expect(editor).ToHaveValueAsync("星 1");
 
-        await TouchAsync("touchStart", (700, 470));
-        await MoveAsync([(700, 470)], [(640, 470)]);
+        await PullAsync((700, 470), (640, 470));
         await TouchAsync("touchEnd");
         await Expect(viewport).ToHaveAttributeAsync("transform", new Regex(@"^translate\(-[1-9]\d*,0\) scale\(1\)$"));
         await Expect(editor).ToBeFocusedAsync();
@@ -542,6 +523,21 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await TouchAsync("touchStart", point).ConfigureAwait(true);
         await Task.Delay(600, TestContext.Current.CancellationToken).ConfigureAwait(true);
         await TouchAsync("touchEnd").ConfigureAwait(true);
+    }
+
+    private async Task PullAsync((double X, double Y) from, (double X, double Y) to)
+    {
+        var sent = new List<Task> { TouchAsync("touchStart", from) };
+        for (var step = 1; step <= 10; step++)
+        {
+            var (x, y) = ((to.X - from.X) * step / 10, (to.Y - from.Y) * step / 10);
+            sent.Add(TouchAsync("touchMove", (from.X + x, from.Y + y)));
+            if (Math.Sqrt((x * x) + (y * y)) >= 8)
+            {
+                await Task.WhenAll(sent).ConfigureAwait(true);
+                sent.Clear();
+            }
+        }
     }
 
     private async Task MoveAsync((double X, double Y)[] from, (double X, double Y)[] to)

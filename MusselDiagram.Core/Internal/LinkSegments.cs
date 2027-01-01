@@ -1,6 +1,11 @@
 namespace MusselDiagram.Internal;
 
-internal readonly record struct LinkSegment(string Id, double At, double From, double To);
+using System.Collections.Immutable;
+
+internal readonly record struct LinkSegment(string Id, double At, double From, double To)
+{
+    public bool Overlaps(LinkSegment line, double gap) => (Math.Abs(At - line.At) < gap) && (Math.Min(To, line.To) - Math.Max(From, line.From) > 1);
+}
 
 internal sealed class LinkSegments(SchemaIndex schema)
 {
@@ -55,7 +60,29 @@ internal sealed class LinkSegments(SchemaIndex schema)
         {
             foreach (var other in BandAt(isLevel, i))
             {
-                if ((Math.Abs(other.At - line.At) < gap) && (Math.Min(other.To, line.To) - Math.Max(other.From, line.From) > 1) && counts(other.Id))
+                if (other.Overlaps(line, gap) && counts(other.Id))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public bool Touches(DiagramLink link, ImmutableArray<DiagramPoint> route, double reach)
+    {
+        for (var i = 1; i < link.Route.Length; i++)
+        {
+            if (!TryRead(link, i, out var isLevel, out var segment))
+            {
+                continue;
+            }
+
+            for (var j = 0; j < route.Length - 1; j++)
+            {
+                var (level, line) = LinkSpacing.LineOf(route, j);
+                if ((level == isLevel) && segment.Overlaps(line with { From = line.From - reach, To = line.To + reach }, LinkSpacing.Gap + reach))
                 {
                     return true;
                 }

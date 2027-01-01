@@ -19,7 +19,7 @@ internal static class OrthogonalRouter
     public static ImmutableArray<DiagramPoint> Route(LinkAnchor start, LinkAnchor end, double stub, double margin, ObstacleIndex obstacles, string sourceId, string targetId, double grid, bool turnsBack)
     {
         var simple = LinkRouting.Line(start, end, stub, 0, grid, turnsBack);
-        return Find(Leaving(simple, start, end, 0), start, end, stub, margin, Math.Min(margin, stub / 2), obstacles, sourceId, targetId, grid) ?? simple;
+        return Find(RunsAlong(simple, start, end) ? null : Leaving(simple, start, end, 0), start, end, stub, margin, Math.Min(margin, stub / 2), obstacles, sourceId, targetId, grid) ?? simple;
     }
 
     public static ImmutableArray<DiagramPoint>? Wide(LaneRoute lane, ObstacleIndex obstacles)
@@ -248,6 +248,22 @@ internal static class OrthogonalRouter
         }
 
         return false;
+    }
+
+    public static bool RunsAlong(ImmutableArray<DiagramPoint> route, LinkAnchor start, LinkAnchor end)
+    {
+        for (var i = 1; i < route.Length; i++)
+        {
+            if (((i > 1) && Runs(route[i - 1], route[i], start.Box)) || ((i < route.Length - 1) && Runs(route[i - 1], route[i], end.Box)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+
+        static bool Runs(DiagramPoint a, DiagramPoint b, DiagramRect rect) =>
+            SegmentCrosses(a, b, a.Y.Equals(b.Y) ? new DiagramRect(rect.X, rect.Y - 0.01, rect.Width, rect.Height + 0.02) : new DiagramRect(rect.X - 0.01, rect.Y, rect.Width + 0.02, rect.Height));
     }
 
     private static bool IsOpen(DiagramPoint point, List<DiagramRect> blockers)

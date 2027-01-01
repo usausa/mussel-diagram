@@ -12,6 +12,7 @@ public sealed class NearestPortTests
         [
             .. Schema.NodeTypes,
             new DiagramNodeType { Name = "table", Ports = [Port("left", DiagramSide.Left, "side"), Port("right", DiagramSide.Right, "side"), Port("top", DiagramSide.Top, null)] },
+            new DiagramNodeType { Name = "corner", Ports = [Port("right", DiagramSide.Right, "side"), Port("bottom", DiagramSide.Bottom, "side")] },
             new DiagramNodeType { Name = "single", Ports = [Port("left", DiagramSide.Left, "side") with { MaxLinks = 1 }, Port("right", DiagramSide.Right, "side")] },
             new DiagramNodeType { Name = "flow", Ports = [Port("left", DiagramSide.Left, "side") with { Direction = DiagramPortDirection.In }, Port("right", DiagramSide.Right, "side") with { Direction = DiagramPortDirection.Out }, Port("bottom", DiagramSide.Bottom, "side") with { Direction = DiagramPortDirection.In }] },
             new DiagramNodeType { Name = "moves", Permissions = DiagramPermissions.Move, Ports = [Port("left", DiagramSide.Left, "side"), Port("right", DiagramSide.Right, "side")] },
@@ -263,6 +264,71 @@ public sealed class NearestPortTests
         diagram.Move(["g"], new DiagramPoint(-900, 0));
 
         Assert.Equal(["left right", "left right"], diagram.Snapshot.Links.Select(static x => $"{x.Source.PortId} {x.Target.PortId}"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALinkDrawnToAGroupFollowsThePortOfTheOtherEnd(bool ends)
+    {
+        var diagram = Grouped(ends, "table");
+        Assert.Equal("right left", Ports(diagram));
+        Assert.Equal(new DiagramPoint(400, 525), LinkOf(diagram).Route[^1]);
+
+        diagram.Write(null, DiagramChangeOrigin.User, static editor =>
+        {
+            editor.KeptFold = "g";
+            editor.Move(["a"], new DiagramPoint(750, 0));
+        });
+
+        Assert.Equal((!ends, "left right"), (((DiagramGroup)diagram.Find("g")!).Collapsed, Ports(diagram)));
+        Assert.Equal(new DiagramPoint(500, 525), LinkOf(diagram).Route[^1]);
+        diagram.Undo();
+        Assert.Equal(new DiagramPoint(400, 525), LinkOf(diagram).Route[^1]);
+    }
+
+    [Theory]
+    [InlineData(true, 400)]
+    [InlineData(false, 270)]
+    public void ALinkDrawnToAGroupStaysWhenOnlyThePortInsideSwitches(bool ends, double middle)
+    {
+        var diagram = Grouped(ends, "server", "corner", 1000);
+        diagram.Delete(["ab"]);
+        diagram.Add(Node("p", -400, middle - 25));
+        diagram.Add(Node("q", 1200, middle - 25));
+        diagram.Connect(Link("other", "p", "q", type: "line"));
+        diagram.Connect(Link("ab", "a", "b", "right"));
+        var route = LinkOf(diagram).Route;
+        Assert.Equal((4, true), (route.Length, Math.Abs(middle - route[1].Y) >= 5));
+        diagram.Delete(["other"]);
+
+        diagram.Write(null, DiagramChangeOrigin.User, static editor =>
+        {
+            editor.KeptFold = "g";
+            editor.Move(["a"], new DiagramPoint(810, 0));
+        });
+
+        Assert.Equal("bottom", Ports(diagram));
+        Assert.Equal(route, LinkOf(diagram).Route);
+    }
+
+    private static Diagram Grouped(bool ends, string target, string source = "table", double left = 400)
+    {
+        var diagram = new Diagram(Table with
+        {
+            GroupTypes = [.. Table.GroupTypes.Select(static x => x with { Collapsible = x.Kind == DiagramGroupKind.Tree })],
+            LinkTypes = [.. Table.LinkTypes.Select(x => x with { EndsAtGroup = ends })]
+        });
+        diagram.Add(Group("g", 0, 0, 1000, 300));
+        diagram.Add(Node("a", 50, 100, "g", source));
+        diagram.Add(Node("b", left, 500, null, target));
+        diagram.Connect(Link("ab", "a", "b", "right", target == "table" ? "left" : null));
+        if (!ends)
+        {
+            diagram.Replace((DiagramGroup)diagram.Find("g")! with { Collapsed = true });
+        }
+
+        return diagram;
     }
 
     private static DiagramPortDefinition Port(string id, DiagramSide side, string? group) => new() { Id = id, Side = side, SwitchGroup = group };

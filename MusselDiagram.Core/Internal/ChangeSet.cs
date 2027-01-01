@@ -20,13 +20,15 @@ internal sealed class ChangeSet
 
     public HashSet<string> Targets { get; } = new(StringComparer.Ordinal);
 
+    public List<string> OpenRoutes { get; private init; } = [];
+
     public IEnumerable<string> Ids => Added.Concat(Deleted).Concat(Updated.Keys).Distinct(StringComparer.Ordinal);
 
     public bool HasChanges => (Added.Count > 0) || (Deleted.Count > 0) || (Updated.Count > 0);
 
     public static ChangeSet Between(DiagramSnapshot from, DiagramSnapshot to, ChangeSet recorded)
     {
-        var result = new ChangeSet();
+        var result = new ChangeSet { OpenRoutes = recorded.OpenRoutes };
         result.Targets.UnionWith(recorded.Targets);
         foreach (var id in recorded.Ids)
         {
@@ -101,6 +103,7 @@ internal sealed class ChangeSet
     public void Merge(ChangeSet next)
     {
         Targets.UnionWith(next.Targets);
+        OpenRoutes.AddRange(next.OpenRoutes);
         foreach (var id in next.Deleted)
         {
             MarkDeleted(id);

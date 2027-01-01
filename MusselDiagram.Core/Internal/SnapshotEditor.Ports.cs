@@ -36,8 +36,14 @@ internal sealed partial class SnapshotEditor
             return;
         }
 
-        Put(link with { Source = ends.Source, Target = ends.Target, OpenRoute = null });
+        var switched = link with { Source = ends.Source, Target = ends.Target, OpenRoute = null };
+        Put(switched);
         Changes.MarkUpdated(link.Id, DiagramChangeParts.Ends | DiagramChangeParts.Route);
+        if (ShownEnds(switched) != ShownEnds(link))
+        {
+            staleLinks.Add(link.Id);
+        }
+
         trial = null;
 
         bool Allows(DiagramLinkEnd start, DiagramLinkEnd end)

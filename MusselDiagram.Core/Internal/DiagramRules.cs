@@ -73,7 +73,7 @@ internal static class DiagramRules
             return Reason(DiagramReasonKind.SelfOrDuplicate);
         }
 
-        if (!linkType.AllowDuplicate && snapshot.GetLinks(sourceEnd.ElementId, DiagramLinkDirection.Out).Any(x => (x.Source == sourceEnd) && (x.Target == targetEnd) && counts(x)))
+        if (!linkType.AllowDuplicate && IsLinked(snapshot, sourceEnd, targetEnd, counts))
         {
             return Reason(DiagramReasonKind.SelfOrDuplicate);
         }
@@ -183,6 +183,9 @@ internal static class DiagramRules
 
     private static bool AtLimit(DiagramSnapshot snapshot, DiagramLinkEnd end, PortPlacement? port, Func<DiagramLink, bool> counts) =>
         (port?.Definition.MaxLinks is { } max) && (snapshot.GetLinks(end.ElementId, DiagramLinkDirection.Both, end.PortId).Count(counts) >= max);
+
+    private static bool IsLinked(DiagramSnapshot snapshot, DiagramLinkEnd source, DiagramLinkEnd target, Func<DiagramLink, bool> counts) =>
+        snapshot.GetLinks(source.ElementId, DiagramLinkDirection.Out).Any(x => (x.Source == source) && (x.Target == target) && counts(x));
 
     private static bool Accepts(PortPlacement? port, string peerType)
     {

@@ -149,27 +149,29 @@ public sealed class HiddenIdsTests : BunitContext
         var ring = Table()["ring"];
 
         Assert.Equal(["b"], ring.GetProperty("members").EnumerateArray().Select(static x => x.GetString()));
-        Assert.True(ring.GetProperty("partial").GetBoolean());
+        Assert.Equal("""["a"]""", ring.GetProperty("hiddenFrames").GetRawText());
         Assert.Equal(((DiagramGroup)diagram.Find("ring")!).Bounds.Width, ring.GetProperty("w").GetDouble());
 
         cut.Render(static x => x.Add(static p => p.HiddenIds, null));
-        Assert.False(Table()["ring"].TryGetProperty("partial", out _));
+        Assert.False(Table()["ring"].TryGetProperty("hiddenFrames", out _));
     }
 
     [Fact]
-    public void AnOverlayIsPartialForAHiddenMemberInAFoldedGroup()
+    public void AnOverlayIsFramedByTheFoldedGroupOfAHiddenMember()
     {
         var diagram = CreateDiagram();
         diagram.Add(new DiagramGroup { Id = "around", Type = "ring", Kind = DiagramGroupKind.Overlay, Bounds = new DiagramRect(0, 0, 100, 50), MemberIds = ["b", "d"] });
         diagram.Replace((DiagramGroup)diagram.Find("g")! with { Collapsed = true });
         var cut = RenderView(diagram, null);
-        Assert.False(Table()["around"].TryGetProperty("partial", out _));
+        Assert.False(Table()["around"].TryGetProperty("hiddenFrames", out _));
 
         cut.Render(static x => x.Add(static p => p.HiddenIds, ["d"]));
-        Assert.True(Table()["around"].GetProperty("partial").GetBoolean());
+        Assert.False(Table()["around"].TryGetProperty("hiddenFrames", out _));
+        Assert.Equal("""["g"]""", Table()["around"].GetProperty("bands").GetRawText());
 
-        cut.Render(static x => x.Add(static p => p.HiddenIds, null));
-        Assert.False(Table()["around"].TryGetProperty("partial", out _));
+        cut.Render(static x => x.Add(static p => p.HiddenIds, ["g"]));
+        Assert.Equal("""["g"]""", Table()["around"].GetProperty("hiddenFrames").GetRawText());
+        Assert.False(Table()["around"].TryGetProperty("bands", out _));
     }
 
     [Fact]
@@ -204,6 +206,38 @@ public sealed class HiddenIdsTests : BunitContext
         Assert.Empty(cut.FindAll("[data-id='root'] .mussel-diagram-collapse"));
         cut.Render(static x => x.Add(static p => p.HiddenIds, null));
         Assert.Single(cut.FindAll("[data-id='root'] .mussel-diagram-collapse"));
+    }
+
+    [Fact]
+    public async Task AHiddenTreeLinkIsNotFollowedToTheFamily()
+    {
+        var diagram = CreateDiagram();
+        foreach (var (id, x, y) in new[] { ("root", 0, 1000), ("first", 200, 1000), ("second", 200, 1100), ("alone", 200, 1200) })
+        {
+            diagram.Add(new DiagramNode { Id = id, Type = "box", Bounds = new DiagramRect(x, y, 100, 50) });
+            if (x > 0)
+            {
+                diagram.Connect(new DiagramLink { Id = $"root-{id}", Type = "branch", Source = new DiagramLinkEnd("root"), Target = new DiagramLinkEnd(id) });
+            }
+        }
+
+        var cut = RenderView(diagram, null);
+        Assert.Equal((true, false, true, true), await FamilyAsync("second"));
+        Assert.Equal((true, false, true, false), await FamilyAsync("alone"));
+
+        cut.Render(static x => x.Add(static p => p.HiddenIds, ["root-alone"]));
+        Assert.Equal((true, false, true, false), await FamilyAsync("second"));
+        Assert.False((await FamilyAsync("alone")).Parent);
+
+        cut.Render(static x => x.Add(static p => p.HiddenIds, ["root-first", "root-second", "root-alone"]));
+        Assert.False((await FamilyAsync("root")).Child);
+
+        async Task<(bool Parent, bool Child, bool Previous, bool Next)> FamilyAsync(string id)
+        {
+            await SelectAsync(cut, id).ConfigureAwait(true);
+            var commands = cut.Instance.Commands;
+            return (commands[DiagramCommands.SelectParent].IsEnabled, commands[DiagramCommands.SelectFirstChild].IsEnabled, commands[DiagramCommands.SelectPreviousSibling].IsEnabled, commands[DiagramCommands.SelectNextSibling].IsEnabled);
+        }
     }
 
     [Fact]

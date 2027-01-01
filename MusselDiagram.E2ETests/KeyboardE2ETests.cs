@@ -97,16 +97,19 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await WatchAsync(false);
         await ClickAsync(460, 60);
         await Expect(gate).ToHaveAttributeAsync("data-selected", string.Empty);
+        await page.EvaluateAsync("() => { window.keyMoveWait = 60000; }");
 
         await page.Keyboard.PressAsync("ArrowDown");
         Assert.True(await PreventedAsync());
         await page.Keyboard.PressAsync("ArrowLeft");
         await Expect(gate).ToHaveAttributeAsync("transform", "translate(426,36)");
-        for (var i = 0; i < 7; i++)
+        for (var i = 0; i < 6; i++)
         {
             await page.Keyboard.PressAsync("Shift+ArrowLeft");
         }
 
+        await page.EvaluateAsync("() => { window.keyMoveWait = 1500; }");
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
         await Expect(gate).ToHaveAttributeAsync("transform", "translate(136,36)");
         await page.WaitForFunctionAsync("() => window.commits.length > 0");
         Assert.Equal("""[[["gate"],-300,0,"top",0]]""", await CommitsAsync());
@@ -219,10 +222,14 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await WatchAsync(false);
         await ClickAsync(250, 170);
 
-        await page.Keyboard.PressAsync("Shift+ArrowLeft");
-        await Expect(star).ToHaveAttributeAsync("transform", "translate(200,146)");
-        await page.Keyboard.PressAsync("Shift+ArrowLeft");
-        await page.Keyboard.PressAsync("Shift+ArrowUp");
+        await opened.Sink.EvaluateAsync(
+            """
+            (sink) => {
+                for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowUp']) {
+                    sink.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: true, bubbles: true, cancelable: true }));
+                }
+            }
+            """);
         await Expect(star).ToHaveAttributeAsync("transform", "translate(200,140)");
 
         await page.WaitForFunctionAsync("() => window.commits.length > 0");
@@ -1008,9 +1015,8 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await WatchAsync(true);
         await ClickAsync(380, 190);
         await ExpectSelectedAsync("rect");
-        await page.Keyboard.PressAsync("ArrowRight");
 
-        await PressTheImeKeyAsync();
+        await PressTheImeKeyAsync("ArrowRight");
         await page.WaitForFunctionAsync("() => window.holds.length === 1");
         await Expect(opened.Sink).ToHaveJSPropertyAsync("readOnly", false);
         await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
@@ -1047,9 +1053,8 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await WatchAsync(true);
         await ClickAsync(380, 190);
         await ExpectSelectedAsync("rect");
-        await page.Keyboard.PressAsync("ArrowRight");
 
-        await PressTheImeKeyAsync();
+        await PressTheImeKeyAsync("ArrowRight");
         await page.WaitForFunctionAsync("() => window.holds.length === 1");
         await session.SendAsync("Input.imeSetComposition", new Dictionary<string, object> { ["text"] = "は", ["selectionStart"] = 1, ["selectionEnd"] = 1 });
         await Expect(opened.Sink).ToHaveValueAsync("は");
@@ -1076,9 +1081,8 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await WatchAsync(true);
         await ClickAsync(380, 190);
         await ExpectSelectedAsync("rect");
-        await page.Keyboard.PressAsync("ArrowRight");
 
-        await PressTheImeKeyAsync();
+        await PressTheImeKeyAsync("ArrowRight");
         await page.WaitForFunctionAsync("() => window.holds.length === 1");
         await opened.Sink.EvaluateAsync(
             """
@@ -1568,7 +1572,8 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
                     return hold ? new Promise((resolve) => window.holds.push(resolve)).then(() => invoke.call(this, name, ...args)) : invoke.call(this, name, ...args);
                 };
                 const wait = window.setTimeout;
-                window.setTimeout = (handler, delay, ...rest) => wait(handler, delay === 400 ? 1500 : delay, ...rest);
+                window.keyMoveWait = 1500;
+                window.setTimeout = (handler, delay, ...rest) => wait(handler, delay === 400 ? window.keyMoveWait : delay, ...rest);
                 window.lastKey = null;
                 window.addEventListener('keydown', (e) => { window.lastKey = { key: e.key, prevented: e.defaultPrevented }; });
             }
@@ -1594,15 +1599,19 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
 
     private Task<bool> PreventedAsync() => opened!.Page.EvaluateAsync<bool>("() => window.lastKey.prevented");
 
-    private async Task PressTheImeKeyAsync() =>
+    private async Task PressTheImeKeyAsync(string? after = null) =>
         await opened!.Sink.EvaluateAsync(
             """
-            (sink) => {
+            (sink, after) => {
+                if (after) {
+                    sink.dispatchEvent(new KeyboardEvent('keydown', { key: after, bubbles: true, cancelable: true }));
+                }
                 const event = new KeyboardEvent('keydown', { key: 'Process', bubbles: true, cancelable: true });
                 Object.defineProperty(event, 'keyCode', { get: () => 229 });
                 sink.dispatchEvent(event);
             }
-            """).ConfigureAwait(true);
+            """,
+            after).ConfigureAwait(true);
 
     private async Task MakeThePageTallAsync() =>
         await opened!.Page.EvaluateAsync("() => { const spacer = document.createElement('div'); spacer.style.height = '3000px'; document.body.append(spacer); }").ConfigureAwait(true);

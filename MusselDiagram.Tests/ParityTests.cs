@@ -981,7 +981,7 @@ public sealed class ParityTests
 
     private static JsonObject End(DiagramLinkEnd end) => new() { ["element"] = end.ElementId, ["port"] = end.PortId };
 
-    private static async Task<(int? ExitCode, string Log)> RunNodeAsync(string file)
+    internal static async Task<(int? ExitCode, string Log)> RunNodeAsync(string file)
     {
         var startInfo = new ProcessStartInfo("node")
         {

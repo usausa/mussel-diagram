@@ -70,7 +70,7 @@ internal sealed class ObstacleIndex
         }
     }
 
-    public void Query(DiagramRect area, string exceptA, string exceptB, List<DiagramRect> output)
+    public void Query(DiagramRect area, string exceptA, string exceptB, List<DiagramRect> output, List<string>? names = null)
     {
         var (qx0, qy0, qx1, qy1) = Range(area);
         if (((long)(qx1 - qx0 + 1) * (qy1 - qy0 + 1)) > MaxCells)
@@ -118,6 +118,7 @@ internal sealed class ObstacleIndex
             }
 
             output.Add(rect);
+            names?.Add(ids[i]);
         }
     }
 

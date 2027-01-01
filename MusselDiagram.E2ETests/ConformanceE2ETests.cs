@@ -551,8 +551,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         opened = await OpenWithScriptArgumentsChangedAsync("(item) => { for (const box of Array.isArray(item.boxes) ? item.boxes : []) { if (box.id === 'rect') { box.ports.find((port) => port.id === 'in').direction = 'both'; } } }");
         var page = opened.Page;
         var preview = opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link");
-        await page.Locator("[data-tool='connect']").ClickAsync();
-        await Expect(page.Locator("[data-tool='connect']")).ToHaveAttributeAsync("aria-pressed", "true");
+        await UseTheConnectToolAsync();
 
         await DragAsync(345, 190, 0, 200, async () =>
         {
@@ -574,8 +573,7 @@ public sealed class ConformanceE2ETests(AppFixture app) : IClassFixture<AppFixtu
         opened = await OpenWithScriptArgumentsChangedAsync($"(item) => {{ for (const box of Array.isArray(item.boxes) ? item.boxes : []) {{ if (box.id === 'rect') {{ {change} }} }} }}");
         var page = opened.Page;
         var rect = opened.View.Locator("g.mussel-diagram-node[data-id='rect']");
-        await page.Locator("[data-tool='connect']").ClickAsync();
-        await Expect(page.Locator("[data-tool='connect']")).ToHaveAttributeAsync("aria-pressed", "true");
+        await UseTheConnectToolAsync();
 
         await DragAsync(360, 190, 0, 200, async () => await Expect(opened.View.Locator(".mussel-diagram-overlay .mussel-diagram-preview-link")).ToHaveCountAsync(0).ConfigureAwait(true));
         await page.WaitForTimeoutAsync(500);

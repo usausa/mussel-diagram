@@ -46,11 +46,22 @@ internal sealed class ScriptChangeQueue
             }
         }
 
-        foreach (var id in change.After.LanesOf(after.Schema).ChangedFrom(change.Before.LanesOf(after.Schema)).Concat(after.ReframedFrom(before)))
+        foreach (var id in change.After.LanesOf(after.Schema).ChangedFrom(change.Before.LanesOf(after.Schema)).Concat(after.ReframedFrom(before)).Concat(HoldersOfHidden(change, after)))
         {
             if (change.After.Contains(id) && listed.Add(id))
             {
                 order.Add(id);
+            }
+        }
+
+        if ((after.Hidden.Count > 0) && !before.SharesTrees(after) && after.Schema.Schema.NodeTypes.Any(static x => x.Attachable))
+        {
+            foreach (var node in change.After.Nodes)
+            {
+                if ((ScriptTables.HidesBranch(node, before) != ScriptTables.HidesBranch(node, after)) && listed.Add(node.Id))
+                {
+                    order.Add(node.Id);
+                }
             }
         }
     }
@@ -65,10 +76,21 @@ internal sealed class ScriptChangeQueue
 
     public ScriptChanges Take(long version, DiagramSnapshot snapshot, TreeIndex trees, DiagramTemplateSet? templates, DiagramGroup? root = null)
     {
-        var changes = ScriptTables.Changes(version, snapshot, order, measured.Where(x => !listed.Contains(x)), removed, trees, templates, root);
+        var changes = ScriptTables.Changes(version, snapshot, order, listed, measured.Where(x => !listed.Contains(x)), removed, trees, templates, root);
         Clear();
         return changes;
     }
+
+    private static IEnumerable<string> HoldersOfHidden(DiagramChangedEventArgs change, TreeIndex trees) =>
+        trees.Hidden.Count == 0 ? [] : change.Updated.Where(trees.IsHidden).SelectMany(x => HoldersOf(change.Before.Find(x), change.After.Find(x), id => (change.After.Find(id) is DiagramBox box) && !trees.Schema.IsFolded(box)));
+
+    private static IEnumerable<string> HoldersOf(DiagramElement? before, DiagramElement? after, Func<string, bool> isOpen) => (before, after) switch
+    {
+        (DiagramBox from, DiagramBox to) when !String.Equals(from.ParentId, to.ParentId, StringComparison.Ordinal) => new[] { from.ParentId, to.ParentId }.OfType<string>(),
+        (DiagramBox from, DiagramBox { ParentId: { } parentId } to) when (from.Bounds != to.Bounds) && isOpen(parentId) => [parentId],
+        (DiagramLink from, DiagramLink to) when (from.Source != to.Source) || (from.Target != to.Target) => [from.Source.ElementId, from.Target.ElementId, to.Source.ElementId, to.Target.ElementId],
+        _ => []
+    };
 
     private static bool IsOnlyMeasured(DiagramChangedEventArgs change, string id) =>
         change.IsFit && (change.GetChanges(id) == DiagramChangeParts.Label);

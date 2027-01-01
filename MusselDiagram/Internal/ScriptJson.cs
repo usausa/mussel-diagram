@@ -182,7 +182,7 @@ internal sealed record ScriptBox
 
     public IReadOnlyList<string>? Bands { get; init; }
 
-    public bool? Partial { get; init; }
+    public IReadOnlyList<string>? HiddenFrames { get; init; }
 
     public string? Outline { get; init; }
 
@@ -213,6 +213,14 @@ internal sealed record ScriptBox
     public IReadOnlyList<ScriptLabel>? Labels { get; init; }
 
     public ScriptAttachment? Attachment { get; init; }
+
+    public int? HiddenChildren { get; init; }
+
+    public double[]? HiddenBounds { get; init; }
+
+    public IReadOnlyDictionary<string, int>? HiddenLinks { get; init; }
+
+    public bool? HiddenBranch { get; init; }
 }
 
 internal sealed record ScriptLabel(string Side, double From, double To, double Far);
@@ -449,7 +457,7 @@ internal sealed record ScriptSchema(IReadOnlyList<ScriptType> Types, IReadOnlyLi
 
 internal sealed record ScriptPortKind(string Name, string? Style);
 
-internal sealed record ScriptTable(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptLink> Links, ScriptBox? Root = null);
+internal sealed record ScriptTable(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptLink> Links, ScriptBox? Root = null, IReadOnlyDictionary<string, int>? HiddenCounts = null, IReadOnlyDictionary<string, List<string>>? Carried = null);
 
 internal sealed record ScriptChanges(long Version, IReadOnlyList<ScriptBox> Boxes, IReadOnlyList<ScriptBoxLabels> Labels, IReadOnlyList<ScriptLink> Links, IReadOnlyList<string> Removed, ScriptBox? Root = null);
 

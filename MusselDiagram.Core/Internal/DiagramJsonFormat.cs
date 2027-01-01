@@ -138,9 +138,23 @@ internal static class DiagramJsonFormat
         Version = CurrentVersion,
         Groups = [.. snapshot.Groups.Select(x => ToJson(x, index))],
         Nodes = [.. snapshot.Nodes.Select(x => ToJson(x, index))],
-        Links = [.. snapshot.Links.Select(x => ToJson(x, index))],
+        Links = WriteLinks(snapshot, index),
         SharedItems = [.. snapshot.SharedItems.Select(x => ToJson(x, index))]
     };
+
+    private static List<DiagramJsonLink?> WriteLinks(DiagramSnapshot snapshot, SchemaIndex index)
+    {
+        SnapshotEditor? editor = null;
+        var links = new List<DiagramJsonLink?>(snapshot.Links.Length);
+        foreach (var link in snapshot.Links)
+        {
+            links.Add(ToJson(link, index, link.OpenRoute is null ? default : (editor ??= SnapshotEditor.Open(snapshot, index)).OpenRouteToSave(link)));
+        }
+
+        return links;
+    }
+
+    private static List<IReadOnlyList<double>> WriteRoute(ImmutableArray<DiagramPoint> route) => [.. route.Select(static x => (double[])[x.X, x.Y])];
 
     private static DiagramJsonBox ToJson(DiagramBox box, SchemaIndex index)
     {
@@ -177,13 +191,16 @@ internal static class DiagramJsonFormat
         _ => "top"
     };
 
-    private static DiagramJsonLink ToJson(DiagramLink link, SchemaIndex index) => new()
+    private static DiagramJsonLink ToJson(DiagramLink link, SchemaIndex index, SavedOpenRoute open = default) => new()
     {
         Id = link.Id,
         Type = link.Type,
         Source = new DiagramJsonEnd { Element = link.Source.ElementId, Port = link.Source.PortId },
         Target = new DiagramJsonEnd { Element = link.Target.ElementId, Port = link.Target.PortId },
-        Route = (link.RouteState is DiagramRouteState.Routed or DiagramRouteState.Manual) && !link.Route.IsEmpty ? [.. link.OwnRoute.Select(static x => (IReadOnlyList<double>)[x.X, x.Y])] : null,
+        Route = (link.RouteState is DiagramRouteState.Routed or DiagramRouteState.Manual) && !link.Route.IsEmpty ? WriteRoute(link.OwnRoute) : null,
+        OpenRoute = open.Route.IsDefaultOrEmpty ? null : (link.RouteState == DiagramRouteState.Routed) && open.Route.SequenceEqual(link.Route) ? [] : WriteRoute(open.Route),
+        OpenBeside = open.Beside.IsDefaultOrEmpty ? null : open.Beside,
+        OpenUnseen = open.Unseen.IsDefaultOrEmpty ? null : open.Unseen,
         Manual = link.IsManual,
         Label = String.IsNullOrEmpty(link.Label) ? null : link.Label,
         Texts = WriteTexts(link.Texts),
@@ -273,8 +290,10 @@ internal static class DiagramJsonFormat
         public DiagramLoadResult Read(DiagramJsonDocument document, long version, RouteBudget? budget, bool waitForRoutes, bool skipAppRouter)
         {
             var boxes = new List<DiagramBox>();
-            var links = new List<DiagramLink>();
+            var links = new List<DiagramLink>(document.Links?.Count ?? 0);
             var items = new List<DiagramSharedItem>();
+            Dictionary<string, SavedOpenRoute>? opens = null;
+            seen.EnsureCapacity((document.Nodes?.Count ?? 0) + links.Capacity);
             foreach (var json in document.Groups ?? [])
             {
                 if ((json is not null) && (Claim(json.Id) is { } id))
@@ -296,6 +315,10 @@ internal static class DiagramJsonFormat
                 if ((json is not null) && (Claim(json.Id) is { } id) && (ReadLink(json, id) is { } link))
                 {
                     links.Add(link);
+                    if (((json.OpenRoute is not null) || (json.OpenBeside is not null)) && !link.IsManual)
+                    {
+                        (opens ??= new Dictionary<string, SavedOpenRoute>(StringComparer.Ordinal)).Add(id, ReadOpenRoute(json, link));
+                    }
                 }
             }
 
@@ -352,7 +375,8 @@ internal static class DiagramJsonFormat
             }
 
             editor.Complete();
-            return new DiagramLoadResult(editor.Build(version), issues.ToImmutable()) { PendingRoutes = editor.PendingRoutes };
+            var snapshot = editor.Build(version);
+            return new DiagramLoadResult(opens is null ? snapshot : SnapshotEditor.LoadOpenRoutes(snapshot, index, opens), issues.ToImmutable()) { PendingRoutes = editor.PendingRoutes };
         }
 
         public DiagramElement Convert(DiagramElement element, SchemaIndex source) => element switch
@@ -410,6 +434,9 @@ internal static class DiagramJsonFormat
 
             return builder.MoveToImmutable();
         }
+
+        private static SavedOpenRoute ReadOpenRoute(DiagramJsonLink json, DiagramLink link) =>
+            new(json.OpenRoute is { Count: 0 } ? link.Route : ReadRoute(json.OpenRoute), [.. (json.OpenBeside ?? []).OfType<string>()], [.. (json.OpenUnseen ?? []).OfType<string>()]);
 
         private ImmutableDictionary<string, DiagramLinkLabelPosition> ReadLabelPositions(IReadOnlyDictionary<string, DiagramJsonLabelPosition?>? positions, string id)
         {

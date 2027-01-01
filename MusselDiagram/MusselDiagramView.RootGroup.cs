@@ -20,8 +20,10 @@ public sealed partial class MusselDiagramView
 
     private DiagramGroup? RootGroup => RootGroupOf(Snapshot, CurrentRootId);
 
-    private DiagramGroup? RootGroupOf(DiagramSnapshot snapshot, string? id) =>
-        (id is not null) && (snapshot.Find(id) is DiagramGroup { Kind: DiagramGroupKind.Tree } group) && !snapshot.TreesOf(Diagram.Index).IsInClosedBranch(id) ? group : null;
+    private DiagramGroup? RootGroupOf(DiagramSnapshot snapshot, string? id) => RootGroupOf(snapshot, Diagram.Index, id);
+
+    private static DiagramGroup? RootGroupOf(DiagramSnapshot snapshot, SchemaIndex index, string? id) =>
+        (id is not null) && (snapshot.Find(id) is DiagramGroup { Kind: DiagramGroupKind.Tree } group) && !snapshot.TreesOf(index).IsInClosedBranch(id) ? group : null;
 
     private void RefreshRoot()
     {
@@ -51,6 +53,20 @@ public sealed partial class MusselDiagramView
         DeselectHidden(Snapshot, Trees);
         commands?.Refresh();
         ShowRoot(former, current);
+    }
+
+    private void LeaveMissingRoot(DiagramGroup? former, Diagram diagram)
+    {
+        if ((former is null) || (RootGroupOf(diagram.Snapshot, diagram.Index, former.Id) is not null))
+        {
+            return;
+        }
+
+        CurrentRootId = null;
+        if (String.Equals(RootId, rootParameter, StringComparison.Ordinal))
+        {
+            _ = NotifyAsync(RootIdChanged, null);
+        }
     }
 
     private void FollowRoot(DiagramChangedEventArgs change)

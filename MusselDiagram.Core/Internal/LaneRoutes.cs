@@ -50,7 +50,7 @@ internal sealed class LaneRoutes
         return path;
 
         bool Fits(ImmutableArray<DiagramPoint> points) =>
-            OrthogonalRouter.Avoids(points, route.From, route.To, obstacles, route.FromId, route.ToId, route.Margin) && !shift.Crosses(new LanePath(points, default), route, obstacles);
+            OrthogonalRouter.Avoids(points, route.From, route.To, obstacles, route.FromId, route.ToId, route.Margin + route.Spread) && !shift.Crosses(new LanePath(points, default), route, obstacles);
     }
 
     private static LanePath PathOf(LaneRoute route, LaneShift shift, ObstacleIndex obstacles)

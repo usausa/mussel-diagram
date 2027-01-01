@@ -98,6 +98,12 @@ internal sealed record DiagramJsonLink
 
     public IReadOnlyList<IReadOnlyList<double>>? Route { get; init; }
 
+    public IReadOnlyList<IReadOnlyList<double>>? OpenRoute { get; init; }
+
+    public IReadOnlyList<string?>? OpenBeside { get; init; }
+
+    public IReadOnlyList<string?>? OpenUnseen { get; init; }
+
     public bool Manual { get; init; }
 
     public string? Label { get; init; }

@@ -343,7 +343,7 @@ When reconnecting, the link being moved does not count for limits, duplicates or
 
 | Declaration | Content |
 |---|---|
-| Maximum count | How many the diagram can have. At the limit, the type leaves the palette, and pasting is rejected |
+| Maximum count | How many the diagram can have, hidden elements included. At the limit, the type leaves the palette, and pasting is rejected |
 | Required | An error in the whole-diagram check when the diagram has none |
 | Undeletable | The user cannot delete it |
 | Start | Marks start elements. Queries use them to find unreachable elements |
@@ -443,7 +443,7 @@ These belong to one view. They are not in the diagram, not saved and not undone.
 
 - The elements in `HiddenIds` are not drawn, and neither are the descendants of groups among them, the links on them and the overlay groups with all members hidden. What tree links reach stays. IDs not in the diagram are ignored, and such an element is hidden once it is added
 - Hidden elements are left out of selection, keys, box selection, selecting along links, snapping, drop targets, fitting the view, the minimap and export. Hiding a selected element takes it out of the selection
-- Hiding does not change the diagram. Links keep the form that goes around hidden elements, and an overlay group keeps its size when some of its members are hidden
+- Hiding does not change the diagram. Links keep the form that goes around hidden elements, an overlay group keeps its size when some of its members are hidden, and the limits (`MaxCount`, `MaxChildren`, `MaxLinks`) count what is hidden
 - `HighlightedIds` dims everything else (the opacity is `--mussel-diagram-dimmed-opacity`, 0.25 by default). A group is only its frame and header; add `GetDescendants` to keep its contents too. For an element inside a collapsed group, the band is not dimmed. An empty list dims nothing
 - Dimmed elements are selected and edited as usual. The app decides when to dim, such as on hover or on selection
 
@@ -452,11 +452,11 @@ These belong to one view. They are not in the diagram, not saved and not undone.
 With the ID of a tree group in `RootId` (`@bind-RootId`), the view draws only what is in that group. With `null`, an ID that is not in the diagram or not of a tree group, or a group hidden in a collapsed branch, it draws the whole diagram.
 
 - The frame of the group, the elements on that frame, the links between the inside and the outside, and the overlay groups that also have members outside are not drawn. They are treated as those in `HiddenIds`, which also works inside
-- Elements that would go to the top level when placed, pasted, duplicated or grouped become children of the group
+- Elements that would go to the top level when placed, pasted, duplicated or grouped become children of the group. When the group is locked, placing, pasting and duplicating into it are rejected (`Nesting`); an unlocked group in it still takes elements
 - A collapsed group can be entered and stays collapsed. Changes inside do not expand it, and outside, the links around it stay at the band. When the contents make the group wider, its band becomes wider too
 - The commands are `EnterGroup` (into the one selected group) and `ExitGroup` (to the group around it, or to the whole diagram). They also work in a read-only view, and raise `RootIdChanged`
 - Entering shows all of the contents at a zoom of at most 100%. Leaving returns to the position and zoom before entering, and selects the group that was left
-- When the group is no longer in the diagram, the view goes to the nearest group around it that is left, or to the whole diagram, and raises `RootIdChanged`
+- When the group is no longer in the diagram, the view goes to the nearest group around it that is left, or to the whole diagram, and raises `RootIdChanged`. Another diagram without the group is shown whole, with `RootIdChanged` too, unless `RootId` is set together with it
 - Expand all and collapse all work on what is inside. Undo and redo work on the whole diagram
 - The app builds the display of the current place, such as breadcrumbs
 
@@ -582,7 +582,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 - Dragging a selected element moves the whole selection. Dragging an unselected element selects only it and moves it
 - With Ctrl (Cmd on Mac) held at the press, a drag duplicates instead of moving: the elements stay, the frame of the bounds of what it copies follows the pointer, and on release the copies are added there as a duplicate (`Pasting` and `Pasted` with `IsDuplicate`). The parent is decided as for a move, and nothing is spliced. Released without moving, it is a Ctrl+click
 - The descendants of tree groups and the members of overlay groups move with the group (Model). Links follow their end elements; dragging a link alone does not move it
-- Moving an element also moves the elements its tree links reach (Model), and on from each of them, each element once even in a cycle, with the descendants of the tree groups among them. Nodes on a frame neither follow nor carry along tree links. The followers move whatever their locks, permissions, `MoveAxis` and staying inside their parents say, keep their parents, and are checked at commit with the moved elements (Commit and validation). `Move` of the API, align and distribute do the same; duplicates (Ctrl), copies, deletion and layouts do not follow tree links. `Moving`, `Moved` and the selection after undo hold only the moved elements, and while followers move, a node does not snap onto a frame
+- Moving an element also moves the elements its tree links reach (Model), and on from each of them, each element once even in a cycle, with the descendants of the tree groups among them. Nodes on a frame neither follow nor carry along tree links. The followers move whatever their locks, permissions, `MoveAxis` and staying inside their parents say, keep their parents, and are checked at commit with the moved elements (Commit and validation). `Move` of the API, align and distribute do the same; duplicates (Ctrl), copies, deletion and layouts do not follow tree links. `Moving`, `Moved` and the selection after undo hold only the moved elements, and while followers move, hidden ones included, a node does not snap onto a frame
 - In a tree arranged by its root (Layout), a dragged node does not keep its position: the release decides the side of the root (horizontally) and the order among its siblings (vertically), and the node goes into its arranged place
 - When all the dragged outermost nodes have an incoming tree link, releasing over a node of an arranged tree reconnects the source of those links to that node and makes them its last children (on the lighter side of a root), as one change. It does not happen over the dragged nodes, their descendants or their current parent. While dragging, that node shows the drop target look and preview lines go from it to the dragged nodes. JS checks the connection rules while dragging and C# at commit. `Moving` and `Moved` have the new parent in `TargetId` (otherwise `null`), and `Reconnecting` and `Reconnected` are not raised
 - Dragging a label of a link moves it along and away from the line and selects the link; the labels at the same place move together. The link keeps the place, and the label follows the route when it changes. When the route changes during the drag, the place is taken on the route at the release. Esc cancels. Released over a node, which would hide it, the label goes back (`Nesting`). It needs the move permission of the link (a lock stops it) and `MoveEnabled`, and `ResetLabels` puts the labels of the selected links back
@@ -598,7 +598,7 @@ The browser handles the pointer and the keys, and sends only commits to C# (the 
 ### Resizing
 
 - A resizable element shows handles at its corners and the middle of its sides when selected (on each selected element). Only the element of the handle changes
-- An element never gets smaller than the minimum size of its type, or 10 when the type has none. It never gets larger than `MaxSize`, when the type has one, unless the minimum size or the children need more. An axis that is already outside these limits stays free to keep its size. Only resizing by hand is limited: elements sized to their contents, groups that grow with their children, and `Resize` of the API are not. A tree group never gets smaller than the bounds of its children without the elements on its frame plus its padding. The children neither move nor change size, except that the elements on its frame follow it (Model)
+- An element never gets smaller than the minimum size of its type, or 10 when the type has none. It never gets larger than `MaxSize`, when the type has one, unless the minimum size or the children need more. An axis that is already outside these limits stays free to keep its size. Only resizing by hand is limited: elements sized to their contents, groups that grow with their children, and `Resize` of the API are not. A tree group never gets smaller than the bounds of its children, hidden ones included, without the elements on its frame plus its padding. The children neither move nor change size, except that the elements on its frame follow it (Model)
 - Groups sized to their contents, groups collapsed to their band, overlay groups and elements on a frame show no handles
 - A handle in the middle of a side leaves the ports of the element, shown or not, and the badges that can be clicked free: it moves to the nearest free place on its side, and is not shown without one. A corner handle under a badge that can be clicked is not shown
 - Ports follow by ratio. While resizing, the edges snap to the grid and the guides
@@ -703,7 +703,7 @@ The view reports with `ContextMenuRequested` that a menu is asked for, and the a
 
 - `PickAsync(condition)` lets the user press one element that meets the condition, and returns its ID. The elements that do not meet it are dimmed. The selection does not change
 - Pressing an element that does not meet the condition chooses the innermost group around it that does. Without one, the view keeps waiting
-- While it waits, a drag and a one-finger drag pan from anywhere, and the wheel, pinching and the keys of the zoom commands work as usual. Other operations and keys are stopped, and `ElementClicked` is not raised. A text being edited is committed at the start
+- While it waits, a drag and a one-finger drag pan from anywhere, and the wheel, pinching and the keys of the zoom commands work as usual. Other operations and keys are stopped, drags from the palette and from outside too, and `ElementClicked` is not raised. A palette item pressed meanwhile can be placed after the wait. A text being edited is committed at the start
 - Esc, another `PickAsync`, passing another diagram and disposing the view end it with `null`. Canceling the `CancellationToken` ends it with `OperationCanceledException`
 - It also works in a read-only view and with `SelectionEnabled` false
 
@@ -857,7 +857,7 @@ The link type declares the form, and the `Look` of a link can change it for that
 ### Orthogonal routes
 
 - A route leaves each end straight out before it turns, for the stub length of the link type (default 20) from the bounds of the element, or from outside the label that the end stops in front of (Ends), and on to the next grid line. Where the other end or another element leaves no room for that extension, it turns at the stub length. Where another element leaves no room for that turn, the route turns closer to the element, just outside the margin
-- It avoids the nodes as rectangles with a margin (default 10). The two end elements are avoided too, beyond the stubs, with half the stub length as the margin when that is smaller. Groups, collapsed ones included, and the labels of other elements are not avoided, and routes may cross group frames
+- It avoids the nodes as rectangles with a margin (default 10). The two end elements are avoided too, beyond the stubs, with half the stub length as the margin when that is smaller, and a link outside a set of parallel links does not run along their edges. Groups, collapsed ones included, and the labels of other elements are not avoided, and routes may cross group frames
 - It takes the route with the lowest length plus a penalty per bend. The same layout always gives the same route
 - Bends lie on the grid of the schema (`GridSize`). The bend between the stubs is on the grid line nearest the middle, in the middle when no grid line is between the stubs, or halfway between the elements when they are so close that the grid line would touch one of them. Between ends on the same side, the bend is at the end of the outer stub. Turns around nodes are on the grid lines just outside the margin. Where the ends lie is in Line forms. `GridSize` 0 turns this off
 - Points on one straight line are removed
@@ -868,7 +868,7 @@ The link type declares the form, and the `Look` of a link can change it for that
 When an orthogonal link, or a curved one that goes around, is routed, its segments that lie on other links move to the next free grid line. The links that are already drawn stay.
 
 - A segment between the first and the last one moves when it runs less than 5 px beside a parallel segment of another link. A set of parallel links moves as a whole
-- It moves to the nearest grid line where nothing overlaps, up to 160 px to either side (in steps of 10 px when the grid is 0). When both sides are free, it takes the one that crosses fewer links, and then the nearer one. It keeps the margins of the elements and puts no other segment onto a link. Without such a line, the overlap stays
+- It moves to the nearest grid line where nothing overlaps, up to 160 px to either side (in steps of 10 px when the grid is 0). When both sides are free, it takes the one that crosses fewer links, and then the nearer one. It keeps the margins of the elements, for every link of a set, and puts no other segment onto a link. Without such a line, the overlap stays
 - Links that leave the same source, or enter the same target, may share a line (branches and joins). Hidden links, provisional routes and curves do not count. Straight links and hand-made routes count but never move
 - Routes given by the router of the app or a layout, loops and hand-made routes do not move. The form of a link can therefore depend on the order in which the links were routed
 - The lines JS draws while dragging do not look for overlaps. C# moves them after the commit
@@ -880,10 +880,10 @@ Links between the same two elements run side by side, and a link from an element
 - All links between the same two elements form one set, whatever their directions and types. A link drawn to the band of a collapsed group counts by the end it is drawn to. Hidden links and hand-made routes do not count
 - The links of a set follow one route in parallel, evenly on both sides of its middle and in their order in the diagram. Where they use ports, the order of the ports comes first, so that they do not cross
 - The spacing is 10. It is wider where labels at the middle would overlap (their size is estimated from the text, and labels the user moved do not count), and narrower where the side is too short
-- Where a set of orthogonal links does not fit between the nodes, the whole set goes around them. When there is no other way, the links come closer, and their labels can then overlap
+- Where a set of orthogonal links does not fit between the nodes, or a link of it would run through an element at its ends, the whole set goes around. When there is no other way, the links come closer, and their labels can then overlap
 - An end attached to a whole element moves along its side, or along the outline when the link is straight or curved, and keeps away from the ports there that other links of the set use. An end at a port stays
 - Links between the same two ports part beyond the stub when orthogonal, bend in the middle when straight, and bulge when curved. Other curved links with an end at a port stay as they are
-- When a set of orthogonal links turns, half of its width is added to the stubs after they reach the grid line
+- When a set of orthogonal links turns, half of its width is added to the stubs after they reach the grid line. Where an end has no room to turn, the links part with a step at right angles
 - A link from an element to itself loops around a corner: the first link at the top right, the next ones at the bottom right, the bottom left and the top left, and the fifth at the top right again, one lap further out. A free corner comes before one where the loop would hit a node
 - A loop leaves its side a quarter of the shorter side of the element away from the middle, runs around the corner at the stub length from the element and its outside labels, and comes back to the next side. It has right angles when the link is orthogonal or straight, and is round when curved. With one end at a port, it takes one of the two corners beside the port. With both ends at ports, the link is routed like any other
 
@@ -912,7 +912,7 @@ A link can jump over the other links it crosses. `Jump` of the link type, or of 
 ### When routes are computed again
 
 - When an element is added, deleted, moved or resized, the links attached to it, and the links whose routes pass within the margin of its rectangle before or after, are computed again. The routes of the other links do not change
-- When the ports of an element or the sizes of the labels outside it change, the links attached to it are computed again. When an element collapses or expands, the links whose drawn ends change are, and those passing the nodes that were hidden or show again. When a group expands, an automatic link that was drawn to its band gets back the route from before the collapse, if its ends, the nodes around it and its set of parallel links are the same and no link drawn meanwhile lies on it. That route is not saved
+- When the ports of an element or the sizes of the labels outside it change, the links attached to it are computed again. When an element collapses or expands, the links whose drawn ends change are, and those passing the nodes that were hidden or show again. On expanding, an automatic link that was hidden, drawn to a band or near a hidden node gets back the route from before the collapse, in whatever order the elements expand, if its ends, the nodes around it and its set of parallel links are the same and no link lies on it that did not before the collapse. It waits while a node that showed near that route at the collapse is still hidden. That route is saved (Saving routes), but not copied. A link that comes out of a closed branch without such a route is computed again if it lies on another link, and so is a shown link that it lies on and that the change has not computed, one that came out with its route included. Neither counts links that lay on each other before the collapse
 - When a link joins or leaves a set of parallel links, or their labels at the middle or their ports change, the whole set is computed again
 - The new routes are in the same change as the operation, for up to 20 ms of computing per change. Beyond that, a link whose simple route avoids the nodes gets it at once, and the others get a provisional simple route and are computed afterwards, 4 ms at a time with the browser drawing in between. Loading works the same way
 - The later results join the change without a new undo step. They are written together when all are done, or when the oldest has waited a second. A result that crosses a node added or moved in the meantime is computed again, and so are such links after undoing a step that moved nodes
@@ -1080,7 +1080,7 @@ Files, text and URLs dragged from the OS or from another page are given to the a
 
 - The event has the files (`IBrowserFile`, as with `InputFile`), whether there is text, the URL, the position in the diagram, the element under the pointer and the innermost tree group at the position that is neither locked nor collapsed. Folders are left out. A text that is only a web address is given as the URL too
 - Names, sizes and types are sent at once. The content of a file and the text are sent only when the app reads them, and can be read until the handler completes. Reading more than the maximum the app gives is an error
-- A view receives them when the app handles the event, unless it is read-only or `DropEnabled` is off. While they are over the view, a frame shows that it receives them (`mussel-diagram-receiving`). There is no preview, because the content is not known before the drop
+- A view receives them when the app handles the event, unless it is read-only, `DropEnabled` is off or it waits for `PickAsync`. While they are over the view, a frame shows that it receives them (`mussel-diagram-receiving`). There is no preview, because the content is not known before the drop
 - A view that does not receive them keeps the browser from opening a file or a URL dropped on it, and shows the "not allowed" cursor of the browser
 - Text and URLs dropped on a text field in the view, and files dropped on a file input, are left to it. A drag that the app handles itself (`preventDefault`) is left alone
 
@@ -1139,7 +1139,7 @@ A small list that opens over the view to find and choose a type. It has a search
 ### External drag sources
 
 - Wrapping an HTML element of the app in `MusselDiagramDragSource` lets a drag start from it, as from a palette item. Its parameters are the type and a value (a string); it takes no view
-- The view under the pointer takes the drag, again each time the pointer enters it, so one drag source places into any view. A view that does not register the type, is read-only, has `DropEnabled` off or awaits an answer does not take it: over it, the not-allowed cursor shows, the icon stays, and a release adds nothing and sends the icon back. A view that awaited an answer takes the drag at a move after the answer
+- The view under the pointer takes the drag, again each time the pointer enters it, so one drag source places into any view. A view that does not register the type, is read-only, has `DropEnabled` off, awaits an answer or waits for `PickAsync` does not take it: over it, the not-allowed cursor shows, the icon stays, and a release adds nothing and sends the icon back. A view that awaited an answer takes the drag at a move after the answer
 - When a view takes the drag, it commits its text editing and closes its type picker
 - The value goes to `Dropping`, `Dropped` and the function that makes the label and data of the placed element (Placing), for example to make an element from a row of a table of the app
 - Palette items work the same way, and only the view of the palette takes them. When that view does not take the drag, it does not start
@@ -1546,6 +1546,8 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - Computed routes are saved, only when they are results of the router. Provisional routes, and the fact that a route could not be made, are not written
 - Loading computes again only the links without a route, the links with a point beyond ±2e12, the links whose route end points no longer match the end positions computed from the elements, and parallel links that lie on each other
 - Hand-made routes are saved with `manual`, and loading keeps them (Link routes). One with fewer than 2 points, with a point beyond ±2e12 or on a curved link is computed instead
+- An automatic link with a route from before a collapse to get back (When routes are computed again) has it in `openRoute`, an empty list when it is the same as `route`, the IDs of the links that lay on it then in `openBeside`, and the IDs of the nodes near it that were already hidden then in `openUnseen`. A route that no longer fits the nodes around it or its set of parallel links is not written, only `openBeside`
+- Loading works out the nodes around that route and its parallel links again. An `openRoute` with fewer than 2 points, with a point beyond ±2e12 or that cannot be read is dropped, as are IDs of links and nodes that do not exist, and all three fields of a hand-made route or in a diagram with nothing collapsed. None of these is an issue
 - With an asynchronous router, where routes can be computed afterwards, the diagram loads with simple routes, and the results replace them when they arrive. The replacements are not recorded for undo
 
 ### Modified flag

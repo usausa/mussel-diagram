@@ -2,6 +2,7 @@ namespace MusselDiagram;
 
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json.Nodes;
 
 internal static class TestDiagrams
 {
@@ -49,6 +50,18 @@ internal static class TestDiagrams
     {
         var link = (DiagramLink)diagram.Find(id)!;
         diagram.Write(null, DiagramChangeOrigin.Api, editor => editor.ApplyRoutes([(link, link with { Route = route, RouteState = state }, diagram.Snapshot)]));
+    }
+
+    public static string WithoutOpenRoutes(string json)
+    {
+        var document = JsonNode.Parse(json)!;
+        foreach (var link in document["links"]!.AsArray())
+        {
+            link!.AsObject().Remove("openRoute");
+            link.AsObject().Remove("openBeside");
+        }
+
+        return document.ToJsonString();
     }
 
     public static DiagramRect Rect(string text)

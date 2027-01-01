@@ -8,18 +8,22 @@ internal static class ScriptTables
     public static ScriptTable Build(long version, DiagramSnapshot snapshot, TreeIndex trees, DiagramTemplateSet? templates = null, DiagramGroup? root = null)
     {
         var index = trees.Schema;
+        var hiddenLinks = HiddenLinks(snapshot, trees);
         return new(
             version,
-            [.. snapshot.Groups.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, snapshot, index, trees, templates)), .. snapshot.Nodes.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, snapshot, index, trees, templates))],
+            [.. snapshot.Groups.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, snapshot, index, trees, templates, hiddenLinks)), .. snapshot.Nodes.Where(x => !trees.IsHidden(x.Id)).Select(x => Box(x, snapshot, index, trees, templates, hiddenLinks))],
             [.. snapshot.Links.Where(x => !trees.IsHidden(x.Id)).Select(x => Link(x, snapshot, index, trees))],
-            root is null ? null : Outer(root, snapshot, index, trees));
+            root is null ? null : Outer(root, snapshot, index, trees),
+            HiddenCounts(snapshot, index, trees),
+            HiddenPassages.Find(snapshot, trees));
     }
 
-    public static ScriptChanges Changes(long version, DiagramSnapshot snapshot, IEnumerable<string> ids, IEnumerable<string> measured, IEnumerable<string> removed, TreeIndex trees, DiagramTemplateSet? templates = null, DiagramGroup? root = null)
+    public static ScriptChanges Changes(long version, DiagramSnapshot snapshot, IEnumerable<string> ids, IReadOnlySet<string> listed, IEnumerable<string> measured, IEnumerable<string> removed, TreeIndex trees, DiagramTemplateSet? templates = null, DiagramGroup? root = null)
     {
         var index = trees.Schema;
         var boxes = new List<ScriptBox>();
         var links = new List<ScriptLink>();
+        var hiddenLinks = HiddenLinks(snapshot, trees, listed);
         ScriptBox? outer = null;
         foreach (var id in ids)
         {
@@ -37,7 +41,7 @@ internal static class ScriptTables
             switch (snapshot.Find(id))
             {
                 case DiagramBox box:
-                    boxes.Add(Box(box, snapshot, index, trees, templates));
+                    boxes.Add(Box(box, snapshot, index, trees, templates, hiddenLinks));
                     break;
                 case DiagramLink link:
                     links.Add(Link(link, snapshot, index, trees));
@@ -52,6 +56,43 @@ internal static class ScriptTables
     public static bool SameTrees(DiagramChangedEventArgs change, TreeIndex before, TreeIndex after) =>
         ReferenceEquals(before, after) ||
         (before.SameShown(after) && before.SameConflicts(after) && Flows(change.Before, before).SetEquals(Flows(change.After, after)));
+
+    public static bool SameHiddenTypes(DiagramChangedEventArgs change, TreeIndex after)
+    {
+        if (after.Hidden.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (var id in change.Updated)
+        {
+            if (after.IsHidden(id) && (change.After.Find(id) is DiagramBox box) && !String.Equals((change.Before.Find(id) as DiagramBox)?.Type, box.Type, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool HidesBranch(DiagramBox box, TreeIndex trees)
+    {
+        if ((trees.Hidden.Count == 0) || (trees.Schema.FindBoxType(box) is not DiagramNodeType { Attachable: true }))
+        {
+            return false;
+        }
+
+        var children = trees.ChildrenOf(box.Id);
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (trees.IsHidden(children[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public static bool KeepsOrder(DiagramChangedEventArgs change)
     {
@@ -158,9 +199,9 @@ internal static class ScriptTables
     }
 
     private static ScriptBox Outer(DiagramGroup root, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees) =>
-        Box(root with { Collapsed = false }, snapshot, index, trees, null);
+        Box(root with { Collapsed = false }, snapshot, index, trees, null, null);
 
-    private static ScriptBox Box(DiagramBox box, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, DiagramTemplateSet? templates)
+    private static ScriptBox Box(DiagramBox box, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees, DiagramTemplateSet? templates, Dictionary<string, Dictionary<string, int>>? hiddenLinks)
     {
         var type = index.FindBoxType(box);
         var bounds = trees.ShownBounds(box);
@@ -188,7 +229,7 @@ internal static class ScriptTables
             TreeFlow = trees.PartsBranches ? HiddenFlow(box.Id, snapshot, index, trees) : null,
             Members = members.IsEmpty ? null : [.. members.Where(x => !trees.IsHidden(x))],
             Bands = bands.Count > 0 ? bands : null,
-            Partial = members.Any(trees.IsLeftOut) ? true : null,
+            HiddenFrames = (trees.Hidden.Count > 0) && !members.IsEmpty && (HiddenPassages.FramesOf(members, trees) is { Count: > 0 } frames) ? frames : null,
             Outline = OutlineName(index.ShapeOf(box)),
             Radius = RadiusOrNull(index.RadiusOf(box)),
             Style = Svg.ShapeStyle(box.Look?.Fill, box.Look?.Stroke),
@@ -203,8 +244,73 @@ internal static class ScriptTables
             Ports = ports.IsEmpty ? null : [.. ports.Select(Port)],
             Texts = (box is DiagramNode) && (type is not null) && (templates?.Find(box.Type) is not null) ? SlotTexts(box, type) : null,
             Labels = Labels(box, index),
-            Attachment = box is DiagramNode { Attachment: { } attachment } ? new ScriptAttachment(Side(attachment.Side), attachment.Ratio) : null
+            Attachment = box is DiagramNode { Attachment: { } attachment } ? new ScriptAttachment(Side(attachment.Side), attachment.Ratio) : null,
+            HiddenChildren = (type is DiagramGroupType { MaxChildren: not null }) && (HiddenChildrenOf(box, snapshot, trees).Count() is > 0 and var count) ? count : null,
+            HiddenBounds = (box is DiagramGroup { Kind: DiagramGroupKind.Tree }) && !index.IsFolded(box) ? HiddenBounds(box, snapshot, index, trees) : null,
+            HiddenLinks = hiddenLinks?.GetValueOrDefault(box.Id),
+            HiddenBranch = HidesBranch(box, trees) ? true : null
         };
+    }
+
+    private static Dictionary<string, int>? HiddenCounts(DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees)
+    {
+        if ((trees.Hidden.Count == 0) || !index.Schema.NodeTypes.Concat<DiagramBoxType>(index.Schema.GroupTypes).Any(static x => x.MaxCount is not null))
+        {
+            return null;
+        }
+
+        var counts = trees.Hidden.Select(snapshot.Find).OfType<DiagramBox>().Select(index.FindBoxType).Where(static x => x?.MaxCount is not null).CountBy(static x => x!.Name, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+        return counts.Count == 0 ? null : counts;
+    }
+
+    private static IEnumerable<DiagramBox> HiddenChildrenOf(DiagramBox box, DiagramSnapshot snapshot, TreeIndex trees) =>
+        (trees.Hidden.Count > 0) && snapshot.TryGetChildren(box.Id, out var children) ? children.Where(x => trees.IsHidden(x.Id)) : [];
+
+    private static double[]? HiddenBounds(DiagramBox box, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees)
+    {
+        var bounds = HiddenChildrenOf(box, snapshot, trees).Where(static x => x is not DiagramNode { Attachment: not null }).Select(index.ShownBounds).ToList();
+        return bounds.Count == 0 ? null : [bounds.Min(static x => x.X), bounds.Min(static x => x.Y), bounds.Max(static x => x.Right), bounds.Max(static x => x.Bottom)];
+    }
+
+    private static Dictionary<string, Dictionary<string, int>>? HiddenLinks(DiagramSnapshot snapshot, TreeIndex trees, IReadOnlySet<string>? ids = null)
+    {
+        if (trees.Hidden.Count == 0)
+        {
+            return null;
+        }
+
+        Dictionary<string, Dictionary<string, int>>? counts = null;
+        foreach (var id in trees.Hidden)
+        {
+            if (snapshot.Find(id) is DiagramLink link)
+            {
+                Count(link.Source);
+                if (link.Source != link.Target)
+                {
+                    Count(link.Target);
+                }
+            }
+        }
+
+        return counts;
+
+        void Count(DiagramLinkEnd end)
+        {
+            if (trees.IsHidden(end.ElementId) || (ids?.Contains(end.ElementId) == false))
+            {
+                return;
+            }
+
+            counts ??= new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+            if (!counts.TryGetValue(end.ElementId, out var ports))
+            {
+                ports = new Dictionary<string, int>(StringComparer.Ordinal);
+                counts.Add(end.ElementId, ports);
+            }
+
+            var port = end.PortId ?? string.Empty;
+            ports[port] = ports.GetValueOrDefault(port) + 1;
+        }
     }
 
     private static string? HiddenFlow(string id, DiagramSnapshot snapshot, SchemaIndex index, TreeIndex trees) =>
