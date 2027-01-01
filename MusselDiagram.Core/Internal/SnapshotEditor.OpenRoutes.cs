@@ -1,6 +1,7 @@
 namespace MusselDiagram.Internal;
 
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 internal sealed partial class SnapshotEditor
@@ -31,7 +32,7 @@ internal sealed partial class SnapshotEditor
         bool? opens = null;
         bool? shows = null;
         var hiding = HidingBounds(trees, former);
-        Func<string, DiagramElement?> findBefore = source.Find;
+        var findBefore = source.Find;
         foreach (var link in links.AsSpan())
         {
             if (link.IsManual)
@@ -375,27 +376,22 @@ internal sealed partial class SnapshotEditor
 
     private void FindLinksUnder(List<FoldedLink> folded, TreeIndex trees, LinkSegments drawn)
     {
-        var current = folded[0];
+        var current = new StrongBox<FoldedLink>(folded[0]);
         var spacing = new LinkSpacing(drawn, 0, static _ => false, Note);
         foreach (var link in folded)
         {
-            current = link;
+            current.Value = link;
             var together = source.LanesOf(index).SetOf(link.Before.Id);
-            if (together.IsEmpty)
-            {
-                spacing.Overlaps([link.Before.Route]);
-            }
-            else
-            {
-                spacing.Overlaps(RoutesAlong(together, link.Ends.Source, trees, source.Find));
-            }
+            ReadOnlySpan<ImmutableArray<DiagramPoint>> own = [link.Before.Route];
+            spacing.Overlaps(together.IsEmpty ? own : RoutesAlong(together, link.Ends.Source, trees, source.Find));
         }
 
         bool Note(string id)
         {
-            if (!current.Beside.Contains(id) && IsApart(current, id, trees))
+            var link = current.Value!;
+            if (!link.Beside.Contains(id) && IsApart(link, id, trees))
             {
-                current.Beside.Add(id);
+                link.Beside.Add(id);
             }
 
             return false;

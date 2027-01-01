@@ -119,7 +119,7 @@ internal sealed class TreeIndex
 
     public bool IsTreeLink(DiagramLink link) => (Schema.FindLinkType(link.Type) is { Tree: true }) && !conflicts.Contains(link.Id);
 
-    public IReadOnlyList<string> ChildrenOf(string id) => children.GetValueOrDefault(id, NoChildren);
+    public List<string> ChildrenOf(string id) => children.GetValueOrDefault(id, NoChildren);
 
     public bool HasChildren(string id) => children.ContainsKey(id);
 

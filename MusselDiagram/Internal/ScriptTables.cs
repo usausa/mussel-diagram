@@ -82,10 +82,9 @@ internal static class ScriptTables
             return false;
         }
 
-        var children = trees.ChildrenOf(box.Id);
-        for (var i = 0; i < children.Count; i++)
+        foreach (var child in trees.ChildrenOf(box.Id))
         {
-            if (trees.IsHidden(children[i]))
+            if (trees.IsHidden(child))
             {
                 return true;
             }

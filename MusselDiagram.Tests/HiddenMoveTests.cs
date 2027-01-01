@@ -435,7 +435,7 @@ public sealed class HiddenMoveTests : BunitContext
 
             try
             {
-                await cut.InvokeAsync(() => Change(kind, box, other)).ConfigureAwait(true);
+                await cut.InvokeAsync(() => Apply(kind, box, other)).ConfigureAwait(true);
             }
             catch (DiagramException)
             {
@@ -445,7 +445,7 @@ public sealed class HiddenMoveTests : BunitContext
             return $"{kind} {box.Id} {other.Id}";
         }
 
-        void Change(int kind, DiagramBox box, DiagramBox other)
+        void Apply(int kind, DiagramBox box, DiagramBox other)
         {
             var links = diagram.Snapshot.Links;
             var link = links[random.Next(links.Length)];

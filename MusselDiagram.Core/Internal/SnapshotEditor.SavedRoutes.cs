@@ -101,9 +101,9 @@ internal sealed partial class SnapshotEditor
             }
         }
 
-        return new DiagramSnapshot(snapshot.Version, elements.ToImmutable(), [.. snapshot.Nodes.Select(Open)], [.. snapshot.Groups.Select(Open)], links, snapshot.SharedItems);
+        return new DiagramSnapshot(snapshot.Version, elements.ToImmutable(), [.. snapshot.Nodes.Select(OpenBox)], [.. snapshot.Groups.Select(OpenBox)], links, snapshot.SharedItems);
 
-        T Open<T>(T box)
+        T OpenBox<T>(T box)
             where T : DiagramBox
         {
             if (!box.Collapsed)

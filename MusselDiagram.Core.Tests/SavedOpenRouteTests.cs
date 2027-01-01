@@ -560,8 +560,6 @@ public sealed class SavedOpenRouteTests
                 diagram.SetParent(["a", "b"], "g");
                 Fold(diagram, true);
                 break;
-            default:
-                break;
         }
 
         var route = Text(LinkOf(diagram, "s").Route);

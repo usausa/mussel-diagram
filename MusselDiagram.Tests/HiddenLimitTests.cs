@@ -2,8 +2,6 @@ namespace MusselDiagram;
 
 using System.Text.Json;
 
-using MusselDiagram.Internal;
-
 public sealed class HiddenLimitTests : BunitContext
 {
     private static readonly DiagramSchema Schema = new()

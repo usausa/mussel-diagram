@@ -830,7 +830,8 @@ public sealed class CrowdedFoldTests
         diagram.Add(Node("root", -400, 0));
         for (var i = 0; i < 16; i++)
         {
-            diagram.Add(Node($"n{i}", (i % 4) * width, (i / 4) * height, "g"));
+            var (row, column) = Math.DivRem(i, 4);
+            diagram.Add(Node($"n{i}", column * width, row * height, "g"));
         }
 
         for (var i = 0; i < 3; i++)

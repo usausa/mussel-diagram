@@ -86,7 +86,7 @@ internal sealed partial class SnapshotEditor
         var (from, to) = ShownEnds(link);
         var fold = FoldOf(link);
         var together = KnowsLanes ? Lanes().Find(link.Id) is LinkLane lane ? lane.Set.Ids : [] : [];
-        return new LinkSpacing(Segments(), index.Schema.GridSize, IsShown, IsApart);
+        return new LinkSpacing(Segments(), index.Schema.GridSize, IsShown, IsSeparate);
 
         bool IsShown(string id) =>
             !String.Equals(id, link.Id, StringComparison.Ordinal) && !waiting.Contains(id) && !together.Contains(id) &&
@@ -94,7 +94,7 @@ internal sealed partial class SnapshotEditor
 
         bool IsBeside(string id) => !KnowsTrees || (!Trees().IsInClosedBranch(id) && String.Equals(Trees().FoldOf(id), fold, StringComparison.Ordinal));
 
-        bool IsApart(string id)
+        bool IsSeparate(string id)
         {
             if (!IsShown(id) || (beside?.Contains(id) == true))
             {

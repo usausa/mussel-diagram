@@ -680,7 +680,7 @@ public sealed class OpenRouteTests
     [InlineData(2, 3, 10)]
     [InlineData(3, 2, 10)]
     public void LinesAmongTheLinesOfASetComeBackInAnyOrder(int inner, int count, double x) =>
-        ComesBackInAnyOrder(Rect(x, 100), Rect(600 + x, 300), Enumerable.Repeat("arrow", inner), Enumerable.Repeat("arrow", count));
+        ComesBackInAnyOrder(Rect(x, 100), Rect(600 + x, 300), [.. Enumerable.Repeat("arrow", inner)], [.. Enumerable.Repeat("arrow", count)]);
 
     [Fact]
     public void ALineOnTheFirstPartOfAnotherComesBackInAnyOrder() =>
@@ -1012,7 +1012,7 @@ public sealed class OpenRouteTests
         Assert.Empty(LinkOf(diagram).OpenRoute!.Beside);
     }
 
-    private static void ComesBackInAnyOrder(DiagramRect c, DiagramRect d, IEnumerable<string> inner, IEnumerable<string> outer)
+    private static void ComesBackInAnyOrder(DiagramRect c, DiagramRect d, string[] inner, string[] outer)
     {
         foreach (var order in new[] { "g far g far", "g far far g", "far g g far", "far g far g" })
         {
